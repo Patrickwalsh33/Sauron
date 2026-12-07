@@ -6,6 +6,7 @@ from dataclasses import replace
 
 import numpy as np
 
+from common.ballistics import position_at, velocity_at
 from common.contracts import CameraId, SegmentKind
 from common.geometry import project
 from tools.synthetic_serve import (
@@ -14,8 +15,6 @@ from tools.synthetic_serve import (
     SyntheticServe,
     make_synthetic_serve,
     planned_cameras,
-    position_at,
-    velocity_at,
 )
 
 NOISE_FREE = CaptureSettings(pixel_noise_sd_px=0.0)

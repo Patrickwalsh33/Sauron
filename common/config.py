@@ -69,6 +69,13 @@ class BallDetectionSettings(JsonRecord):
 
 
 @dataclass(frozen=True)
+class BallFitSettings(JsonRecord):
+    """Stage 5: how far a detection may sit from the fitted curve before it is rejected."""
+
+    max_reprojection_error_px: float
+
+
+@dataclass(frozen=True)
 class SkeletonSettings(JsonRecord):
     """Stage 5: which pose keypoints to trust and how many frames to smooth each joint over."""
 
@@ -101,6 +108,7 @@ class JudgeConfig(JsonRecord):
 
     segmentation: SegmentationSettings
     ball_detection: BallDetectionSettings
+    ball_fit: BallFitSettings
     skeleton: SkeletonSettings
     hit_rules: HitRuleSettings
     verdict: VerdictSettings
