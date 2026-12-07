@@ -51,10 +51,19 @@ class CourtConfig(JsonRecord):
 
 @dataclass(frozen=True)
 class SegmentationSettings(JsonRecord):
-    """Stage 3: how much video to keep around each serve."""
+    """Stage 3: how serves are found in the stream and how much video to keep around each."""
 
     seconds_before_drop: float
     seconds_after_service_line: float
+    downscale: int
+    roi_height_m: float
+    background_rate: float
+    min_fall_frames: int
+    min_fall_px: float
+    min_rise_frames: int
+    end_missing_frames: int
+    max_serve_s: float
+    merge_s: float
 
 
 @dataclass(frozen=True)
