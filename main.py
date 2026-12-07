@@ -2,10 +2,12 @@
 
 import sys
 
+from server.ingest import ingest
 from tools import synthetic_serve
 
 COMMANDS = {
     "synthetic-serve": synthetic_serve.main,
+    "ingest": ingest.main,
 }
 
 

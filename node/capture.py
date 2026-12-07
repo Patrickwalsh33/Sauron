@@ -288,7 +288,7 @@ def main():
     finally:
         picam2.stop_recording()
         if publisher is not None:
-            publisher.close(linger=0)  # don't hang on exit waiting for an absent server
+            publisher.close(linger=1000)  # deliver the tail if a server is there, never hang
             print(f"published {recorder.published} frame(s)")
 
     if args.check:
