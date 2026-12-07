@@ -1,0 +1,57 @@
+"""RTMPose through rtmlib, as the stage 4 PoseModel (chosen in docs/pose-model-comparison.md)."""
+
+import numpy as np
+import onnxruntime
+from rtmlib import YOLOX, Body, RTMPose
+
+from common.config import PoseSettings
+from server.detect.pose import most_confident_person
+
+
+def fastest_onnx_device() -> str:
+    """Return the fastest rtmlib device onnxruntime offers here: cuda, mps (Apple GPU) or cpu."""
+    providers = onnxruntime.get_available_providers()
+    if "CUDAExecutionProvider" in providers:
+        return "cuda"
+    if "CoreMLExecutionProvider" in providers:
+        return "mps"
+    return "cpu"
+
+
+class RtmPoseModel:
+    """PoseModel adapter: a small YOLOX person detector, then RTMPose-m on each person box."""
+
+    def __init__(self, settings: PoseSettings, device: str | None = None):
+        device = device or fastest_onnx_device()
+        detector_mode = Body.MODE["lightweight"]
+        pose_mode = Body.MODE["balanced"]
+        self.settings = settings
+        self.person_detector = YOLOX(
+            detector_mode["det"],
+            model_input_size=detector_mode["det_input_size"],
+            backend="onnxruntime",
+            # YOLOX crashes under CoreML (Apple GPU), so on a Mac it stays on the CPU.
+            device="cpu" if device == "mps" else device,
+        )
+        self.pose_estimator = RTMPose(
+            pose_mode["pose"],
+            model_input_size=pose_mode["pose_input_size"],
+            backend="onnxruntime",
+            device=device,
+        )
+        self.person_boxes = []
+        self.frames_since_detection = settings.detect_every_n_frames
+
+    def estimate(self, image: np.ndarray) -> tuple[np.ndarray, np.ndarray] | None:
+        """Return the server's points and scores in this image, or None if nobody is found."""
+        if self.frames_since_detection >= self.settings.detect_every_n_frames:
+            self.person_boxes = list(self.person_detector(image))
+            self.frames_since_detection = 0
+        self.frames_since_detection += 1
+        # RTMPose treats an empty box list as one box covering the whole image.
+        if not self.person_boxes:
+            return None
+        people_points, people_scores = self.pose_estimator(image, bboxes=self.person_boxes)
+        return most_confident_person(
+            people_points, people_scores, self.settings.min_person_confidence
+        )
