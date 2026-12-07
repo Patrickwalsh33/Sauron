@@ -1,0 +1,7 @@
+# Stage 2 clock check (architecture §7, issue #13). Used by: python main.py sync-check
+
+line_time_us: 21.0         # PLACEHOLDER until #72: time between one sensor row and the next. Upper bound is
+                           # frame time / rows (21.7 ms / 972 = 22.3 us). Measure it: film an LED
+                           # flickering at a known rate, line_time = period / stripe spacing in rows
+flash_jump: 40             # a row counts as lit when it brightens by this much (0-255 grey)
+max_spread_ms: 1.0         # issue #13 done-when: a shared event within 1 ms across cameras
