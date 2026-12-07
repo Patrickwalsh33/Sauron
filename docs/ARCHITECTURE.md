@@ -221,7 +221,7 @@ Contact time and height:
 ### Stage 8: Store and publish
 
 - Per serve, save a folder: the raw clips from both cameras, detections, fitted segments, skeleton, contact and verdict as JSON.
-- Publish the verdict to the umpire screen over a WebSocket.
+- Publish the verdict to the umpire screen: pushed over Server-Sent Events (one-way, standard library; `python main.py umpire`).
 
 ## 8. Calibration
 
@@ -254,7 +254,7 @@ padel-serve-judge/
 │   ├── fuse/              # stage 5: ballistic fit, triangulation, skeleton
 │   ├── contact/           # stage 6: hit rules, path intersection
 │   ├── judge/             # stage 7
-│   └── publish/           # stage 8: storage, WebSocket
+│   └── publish/           # stage 8: storage, umpire screen (SSE)
 ├── common/                # data contracts (§6), geometry helpers, config loading
 ├── calib/                 # ChArUco and court-point calibration scripts
 ├── replay/                # three.js front end

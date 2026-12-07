@@ -370,6 +370,7 @@ python main.py calibrate-pose data/raw/<recording>_0001.jsonl --camera-id side_l
 python main.py sync-check <left>_0001.jsonl <right>_0001.jsonl       # LED flash clock check
 python main.py height-check <left>_0001.jsonl <right>_0001.jsonl --heights 0.3 0.6 0.9
 python main.py segment data/sessions/<date_time> --out data/serves    # cut a clip per serve
+python main.py umpire --serves data/serves --port 8000               # umpire screen on :8000
 ```
 
 ## 9. Status and what's next
@@ -386,7 +387,8 @@ python main.py segment data/sessions/<date_time> --out data/serves    # cut a cl
 | #12 Camera pose | Done. Real run on the demo court is #69 |
 | #13 Sync | Done. Real two-camera check is #71; per-row timing is #72 |
 | #14 Height check | Done. The real run, the M1 exit, is #74 |
-| #18 Serve segmentation | Code in review. Tuning on the dev clips is #76 (needs #10) |
+| #18 Serve segmentation | Done. Tuning on the dev clips is #76 (needs #10) |
+| #35 Umpire screen | Code in review |
 
 **Hardware still needed for M0:** a second Pi 4 with an OV5647 camera, a gigabit PoE switch and
 two PoE HATs.
