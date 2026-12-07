@@ -1,6 +1,6 @@
 # Roadmap
 
-Generated from `tools/roadmap_issues.py`. Build reference: [ARCHITECTURE.md](ARCHITECTURE.md). Live progress: the repo's Issues, Milestones and Project board.
+Generated from `tools/roadmap/roadmap_issues.py`. Build reference: [ARCHITECTURE.md](ARCHITECTURE.md). Live progress: the repo's Issues, Milestones and Project board.
 
 ## Tracks
 

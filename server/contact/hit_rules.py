@@ -11,9 +11,9 @@ from itertools import pairwise
 
 import numpy as np
 
-from common.ballistics import NANOSECONDS_PER_SECOND, velocity_at
-from common.config import CourtConfig, HitRuleSettings
-from common.contracts import Joint, Skeleton3D
+from lib.ballistics import NANOSECONDS_PER_SECOND, velocity_at
+from lib.config import CourtConfig, HitRuleSettings
+from lib.contracts import Joint, Skeleton3D
 from server.fuse.ballistic_fit import BallFit
 from server.fuse.track_split import Y_AXIS, Z_AXIS, BreakKind, TrackBreak, TrackSplit
 

@@ -9,8 +9,8 @@ from dataclasses import replace
 
 import numpy as np
 
-from common.ballistics import NANOSECONDS_PER_SECOND, position_at, velocity_at
-from common.contracts import BallSegment3D, Contact, ContactMethod
+from lib.ballistics import NANOSECONDS_PER_SECOND, position_at, velocity_at
+from lib.contracts import BallSegment3D, Contact, ContactMethod
 from server.fuse.ballistic_fit import PARAMETER_COUNT, BallFit
 from server.fuse.track_split import Z_AXIS
 

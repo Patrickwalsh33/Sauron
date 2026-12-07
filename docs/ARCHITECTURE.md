@@ -2,7 +2,7 @@
 
 Dylan, Eddie and Paddy · CS6524 Computer Vision · December 2026
 
-This is the build reference for development. The camera layout and the reasoning behind each decision are in the design doc ("Padel serve judge: camera layouts and system architecture", Tab 1 and the "Two-camera layout" tab). This file says what to build. The work plan is in [ROADMAP.md](ROADMAP.md). How capture works as built: [CAPTURE.md](CAPTURE.md).
+This is the build reference for development. The camera layout and the reasoning behind each decision are in the design doc ("Padel serve judge: camera layouts and system architecture", Tab 1 and the "Two-camera layout" tab). This file says what to build. The work plan is in [ROADMAP.md](ROADMAP.md). How capture works as built: [client/README.md](../client/README.md).
 
 ## 1. What the system does
 
@@ -71,7 +71,7 @@ Runs on each Pi. Keep it small: no vision runs here.
 
 ## 6. Data contracts
 
-Define these once in a shared `common/` package and use them everywhere. All world coordinates are in metres: origin at the centre of the back wall, X across the court, Y toward the net, Z up. All times are in nanoseconds on the server clock.
+Define these once in the shared `lib/` package and use them everywhere. All world coordinates are in metres: origin at the centre of the back wall, X across the court, Y toward the net, Z up. All times are in nanoseconds on the server clock.
 
 ### Frame message (Pi → server)
 
@@ -225,7 +225,7 @@ Contact time and height:
 
 ## 8. Calibration
 
-How to run it, with the printable board: [CALIBRATION.md](CALIBRATION.md).
+How to run it, with the printable board: [tools/calib/README.md](../tools/calib/README.md).
 
 - **Lens:** ChArUco board, once per camera before mounting. Save intrinsics and distortion to `config/cameras/<camera_id>.yaml`.
 - **Pose:** solvePnP from court points with known floor positions (service line ends, centre line, corners, side glass end). In the demo room, use a taped grid on the floor.
@@ -242,28 +242,35 @@ How to run it, with the printable board: [CALIBRATION.md](CALIBRATION.md).
 ## 10. Repository layout
 
 ```
-padel-serve-judge/
-├── node/                  # runs on each Pi
-│   ├── capture.py         # Picamera2 setup, fixed controls, header, ZeroMQ
-│   └── ringbuffer.py
-├── server/
-│   ├── ingest/            # stage 1
-│   ├── sync/              # stage 2: clock, calibration loading
+Sauron/
+├── client/                # runs on each Pi: Picamera2 capture, header, ZeroMQ (README = capture guide)
+├── server/                # the pipeline (README = how ball tracking works)
+│   ├── ingest/            # stage 1: receive, record, decode
+│   ├── sync/              # stage 2: clock, LED-flash check
 │   ├── segment/           # stage 3
-│   ├── detect/            # stage 4: opencv_ball.py, wasb_ball.py, pose.py
-│   ├── fuse/              # stage 5: ballistic fit, triangulation, skeleton
+│   ├── detect/            # stage 4: ball + pose (pose-model-comparison.md)
+│   ├── fuse/              # stage 5: ballistic fit, skeleton, waist (waist-definition.md)
 │   ├── contact/           # stage 6: hit rules, path intersection
 │   ├── judge/             # stage 7
-│   └── publish/           # stage 8: storage, umpire screen (SSE)
-├── common/                # data contracts (§6), geometry helpers, config loading
-├── calib/                 # ChArUco and court-point calibration scripts
-├── replay/                # three.js front end
-├── tools/                 # labelling helpers, Rerun viewers, clip cutters
-├── eval/                  # metrics and test runners on labelled clips
+│   ├── publish/           # stage 8: storage, umpire screen (SSE)
+│   └── pipeline.py        # stages 5-7 for one serve
+├── lib/                   # shared by client, server and tools: data contracts (§6), geometry,
+│   │                      # camera model, config loading, transport
+│   └── testing/           # synthetic serves for tests and planned camera poses
+├── tools/                 # operator and dev scripts; may import server, nothing imports tools
+│   ├── calib/             # ChArUco, court-point and height calibration (README = how-to)
+│   ├── roadmap/           # roadmap_issues.py: writes ROADMAP.md and the GitHub issues
+│   └── label_ball.py
+├── tests/                 # mirrors the tree: client/, server/, lib/, tools/
+├── docs/                  # cross-cutting: this file, ROADMAP.md
 ├── config/                # cameras/*.yaml, court.yaml, judge.yaml (thresholds), node.yaml
 ├── main.py                # single entry point: python main.py <command>
 └── data/                  # recordings and labels (not committed)
 ```
+
+Import rules, enforced by `tests/test_packages.py`: `lib` imports nothing else from the repo;
+`client` and `server` import only `lib`; `tools` may import `lib` and `server`.
+Docs live next to the code they describe; `docs/` holds only what spans the whole system.
 
 Keep every threshold (ball size, colour range, hit speed, wrist distance, `k`) in `config/judge.yaml`, not in code, so it can be tuned against the test set.
 

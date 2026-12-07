@@ -1,11 +1,11 @@
-"""RTMPose through rtmlib, as the stage 4 PoseModel (chosen in docs/pose-model-comparison.md)."""
+"""RTMPose through rtmlib, as the stage 4 PoseModel (see pose-model-comparison.md)."""
 
 import numpy as np
 import onnxruntime
 from rtmlib import YOLOX, Body, RTMPose
 
-from common.config import PoseSettings
-from common.contracts import CameraId
+from lib.config import PoseSettings
+from lib.contracts import CameraId
 from server.detect.pose import most_confident_person
 
 

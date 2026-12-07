@@ -1,6 +1,6 @@
 # Camera node settings (architecture §4). Same file on both Pis; camera_id is a CLI argument.
 # Exposure, gain and colour gains were tuned in the demo room on 2026-12-07 (side_left Pi) with
-#   python -m node.capture --auto
+#   python -m client.capture --auto
 # Re-run it and paste the printed values here if the lighting or the room changes.
 
 sensor:

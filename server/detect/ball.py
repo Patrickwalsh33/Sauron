@@ -14,8 +14,8 @@ from typing import Protocol
 import cv2
 import numpy as np
 
-from common.config import BallDetectionSettings
-from common.contracts import BallDetection2D, CameraId, Frame
+from lib.config import BallDetectionSettings
+from lib.contracts import BallDetection2D, CameraId, Frame
 
 FOREGROUND = 255
 

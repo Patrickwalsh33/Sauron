@@ -26,8 +26,8 @@ from collections.abc import Iterable
 import cv2
 import numpy as np
 
-from calib.pose import in_view, project
-from common.config import (
+from lib.camera import in_view, project
+from lib.config import (
     BallDetectionSettings,
     CameraConfig,
     CourtConfig,
@@ -36,7 +36,7 @@ from common.config import (
     load_court_config,
     load_judge_config,
 )
-from common.contracts import CameraId, Frame
+from lib.contracts import CameraId, Frame
 from server.detect.ball import blobs_in, is_ball_shaped
 
 NS_PER_S = 1_000_000_000
@@ -226,7 +226,7 @@ def main():
     args = p.parse_args()
     config = load_judge_config()
 
-    from calib.lens import frames_from  # pulls in ingest/PyAV only when run
+    from server.ingest.ingest import frames_from  # pulls in PyAV only when run
     from server.publish.store import save_replay_clip
 
     windows = find_serves(

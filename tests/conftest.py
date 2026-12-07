@@ -2,7 +2,7 @@
 
 import pytest
 
-from tools.synthetic_serve import (
+from lib.testing.synthetic_serve import (
     CaptureSettings,
     ServeScenario,
     SyntheticServe,
