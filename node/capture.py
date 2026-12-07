@@ -53,22 +53,27 @@ def camera_controls(cfg):
     }
 
 
-def frame_stats(sensor_ts_ns, encoder_ts_us, fps, gap_factor):
-    """Timing report from the sensor timestamps; the encoder ones check frame/metadata pairing."""
+def frame_stats(sensor_ts_ns, encoder_ts_us, durations_us, gap_factor):
+    """Timing report from the sensor timestamps; the encoder ones check frame/metadata pairing.
+
+    Compared against the frame duration the sensor reports, not the nominal fps: the OV5647
+    sets timing in line-length steps, so 46 fps comes out as ~21712 us (46.057 fps).
+    """
     intervals_us = [(b - a) / 1000 for a, b in pairwise(sensor_ts_ns)]
     span_s = (sensor_ts_ns[-1] - sensor_ts_ns[0]) / 1e9
     skew_us = max(
         abs((s - sensor_ts_ns[0]) / 1000 - (e - encoder_ts_us[0]))
         for s, e in zip(sensor_ts_ns, encoder_ts_us, strict=True)
     )
-    nominal_us = 1_000_000 / fps
+    reported_us = statistics.fmean(durations_us)
     return {
         "frames": len(sensor_ts_ns),
         "fps": (len(sensor_ts_ns) - 1) / span_s,
+        "reported_fps": 1_000_000 / reported_us,
         "mean_interval_us": statistics.fmean(intervals_us),
         "jitter_us": statistics.pstdev(intervals_us),
         "max_interval_us": max(intervals_us),
-        "gaps": sum(i > gap_factor * nominal_us for i in intervals_us),
+        "gaps": sum(i > gap_factor * reported_us for i in intervals_us),
         "encoder_skew_us": skew_us,
     }
 
@@ -77,8 +82,15 @@ def check_failures(stats, cfg, unmatched=0, leftover=0):
     """Issue #4 'done when': 46 fps with no drift or drops. Returns the failed checks."""
     c = cfg["check"]
     failures = []
-    if abs(stats["fps"] - cfg["sensor"]["fps"]) > c["max_fps_error"]:
-        failures.append(f"fps {stats['fps']:.3f}, expected {cfg['sensor']['fps']}")
+    if abs(stats["fps"] - stats["reported_fps"]) > c["max_fps_error"]:
+        failures.append(
+            f"measured fps {stats['fps']:.3f}, sensor reports {stats['reported_fps']:.3f}"
+        )
+    if abs(stats["reported_fps"] - cfg["sensor"]["fps"]) > c["max_mode_error"]:
+        failures.append(
+            f"sensor runs at {stats['reported_fps']:.3f} fps, config asks for "
+            f"{cfg['sensor']['fps']}: wrong sensor mode"
+        )
     if stats["jitter_us"] > c["max_jitter_us"]:
         failures.append(f"jitter {stats['jitter_us']:.0f} us > {c['max_jitter_us']}")
     if stats["gaps"]:
@@ -109,6 +121,7 @@ class FrameRecorder(Output):
         self.frame_number = 0
         self.unmatched = 0
         self.sensor_ts = []
+        self.durations = []
         self.encoder_ts = []
 
     def on_request(self, request):
@@ -120,6 +133,7 @@ class FrameRecorder(Output):
         if self.pending:
             sensor_ts, exposure_us, duration_us = self.pending.popleft()
             self.sensor_ts.append(sensor_ts)
+            self.durations.append(duration_us)
             self.encoder_ts.append(timestamp)
         else:  # keep the video, flag the frame; --check fails on it
             sensor_ts = exposure_us = duration_us = None
@@ -228,7 +242,7 @@ def main():
         stats = frame_stats(
             recorder.sensor_ts,
             recorder.encoder_ts,
-            cfg["sensor"]["fps"],
+            recorder.durations,
             cfg["check"]["gap_factor"],
         )
         for k, v in stats.items():

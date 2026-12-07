@@ -5,16 +5,18 @@ import unittest
 from node.capture import camera_controls, check_failures, frame_stats, load_config
 
 CFG = load_config()
-FPS = CFG["sensor"]["fps"]
 GAP = CFG["check"]["gap_factor"]
-STEP_NS = round(1e9 / FPS)
+OV5647_US = 21712  # what the sensor actually runs at when asked for 46 fps (measured on the Pi)
 
 
-def timestamps(n, drop=None):
-    """n perfect frames at the configured fps, optionally with frame index `drop` missing."""
-    sensor = [10**12 + i * STEP_NS for i in range(n) if i != drop]
+def run(n, step_us=OV5647_US, drop=None):
+    """n steady frames at step_us, optionally with frame index `drop` missing.
+
+    Returns (sensor_ts_ns, encoder_ts_us, durations_us) as FrameRecorder collects them.
+    """
+    sensor = [10**12 + i * step_us * 1000 for i in range(n) if i != drop]
     encoder = [(s - sensor[0]) // 1000 for s in sensor]
-    return sensor, encoder
+    return sensor, encoder, [step_us] * len(sensor)
 
 
 class ControlsTest(unittest.TestCase):
@@ -27,34 +29,38 @@ class ControlsTest(unittest.TestCase):
 
 
 class FrameStatsTest(unittest.TestCase):
-    def test_clean_run_passes(self):
-        stats = frame_stats(*timestamps(60 * FPS), FPS, GAP)
-        self.assertAlmostEqual(stats["fps"], FPS, places=2)
-        self.assertEqual(stats["gaps"], 0)
+    def test_real_ov5647_run_passes(self):
+        """The 2026-12-07 Pi run: 46.057 fps, steady, no drops. Must pass."""
+        stats = frame_stats(*run(2756), GAP)
+        self.assertAlmostEqual(stats["fps"], 46.057, places=2)
         self.assertEqual(check_failures(stats, CFG), [])
 
     def test_dropped_frame_is_caught(self):
-        stats = frame_stats(*timestamps(100, drop=50), FPS, GAP)
+        stats = frame_stats(*run(100, drop=50), GAP)
         self.assertEqual(stats["gaps"], 1)
         self.assertTrue(any("dropped" in f for f in check_failures(stats, CFG)))
 
-    def test_wrong_frame_rate_is_caught(self):
-        sensor = [i * round(1e9 / 30) for i in range(300)]
-        encoder = [s // 1000 for s in sensor]
-        failures = check_failures(frame_stats(sensor, encoder, FPS, GAP), CFG)
-        self.assertTrue(any("fps" in f for f in failures))
+    def test_wrong_sensor_mode_is_caught(self):
+        failures = check_failures(frame_stats(*run(300, step_us=33333), GAP), CFG)
+        self.assertTrue(any("wrong sensor mode" in f for f in failures))
+
+    def test_frames_slower_than_sensor_reports_is_caught(self):
+        sensor, encoder, _ = run(300, step_us=22000)  # frames arrive late...
+        durations = [OV5647_US] * len(sensor)  # ...but the sensor claims 46.057 fps
+        failures = check_failures(frame_stats(sensor, encoder, durations, GAP), CFG)
+        self.assertTrue(any("sensor reports" in f for f in failures))
 
     def test_pairing_slip_mid_stream_is_caught(self):
-        sensor, _ = timestamps(100, drop=50)  # sensor skipped a frame...
-        _, encoder = timestamps(99)  # ...but the encoder timestamps did not
-        failures = check_failures(frame_stats(sensor, encoder, FPS, GAP), CFG)
+        sensor, _, durations = run(100, drop=50)  # sensor skipped a frame...
+        _, encoder, _ = run(99)  # ...but the encoder timestamps did not
+        failures = check_failures(frame_stats(sensor, encoder, durations, GAP), CFG)
         self.assertTrue(any("pairing" in f for f in failures))
 
     def test_frame_never_encoded_is_caught(self):
-        stats = frame_stats(*timestamps(100), FPS, GAP)
+        stats = frame_stats(*run(100), GAP)
         failures = check_failures(stats, CFG, leftover=1)
         self.assertTrue(any("never encoded" in f for f in failures))
 
     def test_unmatched_frames_fail(self):
-        stats = frame_stats(*timestamps(100), FPS, GAP)
+        stats = frame_stats(*run(100), GAP)
         self.assertTrue(check_failures(stats, CFG, unmatched=2))
