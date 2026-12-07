@@ -37,6 +37,9 @@ skeleton:
   smoothing_window_frames: 5
   # A joint whose two views disagree by more than this is dropped (e.g. one camera on the partner).
   max_reprojection_error_px: 10.0
+  # Consecutive frames further apart than this mean frames were lost (ingest skips to the next
+  # keyframe); the skeleton is neither interpolated nor smoothed across them (~1.5 frames at 46 fps).
+  max_frame_gap_s: 0.035
 
 hit_rules:
   min_break_height_m: 0.3

@@ -4,8 +4,10 @@ The hit is the first break after which the ball leaves fast toward the net. Only
 flight just before it count, so a bounce-and-catch routine before the serve is ignored.
 """
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from enum import StrEnum
+from itertools import pairwise
 
 import numpy as np
 
@@ -90,13 +92,41 @@ def bounce_rule(bounce: TrackBreak | None, court: CourtConfig) -> RuleResult:
     return RuleResult(RuleStatus.PASS, f"bounce behind the service line at y = {bounce_y_m:.2f} m")
 
 
+def has_lost_frames(
+    frame_times_ns: Sequence[int], start_ns: int, end_ns: int, max_spacing_s: float
+) -> bool:
+    """Return whether no frame was decoded for longer than max_spacing_s from start to end."""
+    times_ns = [start_ns, *sorted(t for t in frame_times_ns if start_ns < t < end_ns), end_ns]
+    max_spacing_ns = max_spacing_s * NANOSECONDS_PER_SECOND
+    return any(later - earlier > max_spacing_ns for earlier, later in pairwise(times_ns))
+
+
 def free_flight_rule(
-    post_bounce: BallFit, outgoing: BallFit, settings: HitRuleSettings
+    post_bounce: BallFit,
+    outgoing: BallFit,
+    settings: HitRuleSettings,
+    frame_times_ns: Sequence[int] | None,
 ) -> RuleResult:
-    """Return whether the ball goes straight from free flight to the outgoing flight."""
-    gap_s = (outgoing.segment.t_start_ns - post_bounce.segment.t_end_ns) / NANOSECONDS_PER_SECOND
+    """Return whether the ball goes straight from free flight to the outgoing flight.
+
+    A long gap is a carry only if frames kept arriving through it. Frames lost on the network
+    (ingest then waits for the next keyframe) leave a gap too, and that is skipped instead.
+    """
+    gap_start_ns, gap_end_ns = post_bounce.segment.t_end_ns, outgoing.segment.t_start_ns
+    gap_s = (gap_end_ns - gap_start_ns) / NANOSECONDS_PER_SECOND
     gap_ms = gap_s * MILLISECONDS_PER_SECOND
-    if gap_s > settings.max_gap_between_flights_s:
+    max_gap_s = settings.max_gap_between_flights_s
+    if (
+        gap_s > max_gap_s
+        and frame_times_ns is not None
+        and has_lost_frames(frame_times_ns, gap_start_ns, gap_end_ns, max_gap_s)
+    ):
+        return RuleResult(
+            RuleStatus.SKIP,
+            f"{gap_ms:.0f} ms between the flights, but frames were lost there: "
+            "a carry can't be told from a strike",
+        )
+    if gap_s > max_gap_s:
         return RuleResult(
             RuleStatus.FAIL,
             f"{gap_ms:.0f} ms between the post-bounce and outgoing flights: "
@@ -164,8 +194,13 @@ def check_hit(
     court: CourtConfig,
     settings: HitRuleSettings,
     skeleton: Skeleton3D | None = None,
+    frame_times_ns: Sequence[int] | None = None,
 ) -> HitDecision:
-    """Return whether the track holds a valid racket hit, with a reason for every rule."""
+    """Return whether the track holds a valid racket hit, with a reason for every rule.
+
+    frame_times_ns are the times of every frame decoded from either camera; without them,
+    frames lost at the hit can't be told from a carried ball.
+    """
     hit_index = first_hit_index(track)
     if hit_index is None:
         return HitDecision(False, None, None, None, None, [no_hit_result(track).as_reason()])
@@ -175,7 +210,7 @@ def check_hit(
     drop = track.segments[hit_index - 1] if hit_index > 0 else None
     results = [
         bounce_rule(bounce, court),
-        free_flight_rule(post_bounce, outgoing, settings),
+        free_flight_rule(post_bounce, outgoing, settings, frame_times_ns),
         single_strike_rule(track, hit_index, settings),
         height_rule(hit_break, settings),
         outgoing_direction_result(outgoing),

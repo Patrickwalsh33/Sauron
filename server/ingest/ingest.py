@@ -38,12 +38,18 @@ def live(socket: zmq.Socket) -> Iterator[FrameMessage]:
 
 
 def replay(session: pathlib.Path) -> Iterator[FrameMessage]:
-    """Every recorded frame in the folder, all cameras merged in sensor-time order."""
+    """Every recorded frame in the folder, all cameras merged in the order they arrived live.
+
+    Each Pi's sensor timestamps are on its own kernel clock, so they can't order two cameras.
+    ponytail: Pi SD-card recordings carry no arrival order, so two of them still merge by sensor
+    time; order those by server time once stage 2 (#13) can convert it.
+    """
     streams = [_read_recording(jsonl) for jsonl in sorted(pathlib.Path(session).glob("*.jsonl"))]
-    return heapq.merge(*streams, key=lambda m: m.header.sensor_timestamp_ns)
+    for _, message in heapq.merge(*streams, key=lambda ordered: ordered[0]):
+        yield message
 
 
-def _read_recording(jsonl: pathlib.Path) -> Iterator[FrameMessage]:
+def _read_recording(jsonl: pathlib.Path) -> Iterator[tuple[int, FrameMessage]]:
     with open(jsonl) as lines, open(jsonl.with_suffix(".h264"), "rb") as h264:
         for line in lines:
             saved = json.loads(line)
@@ -51,7 +57,7 @@ def _read_recording(jsonl: pathlib.Path) -> Iterator[FrameMessage]:
             if saved["sensor_timestamp_ns"] is None:  # Pi frame with no metadata: skip it
                 continue
             header = FrameHeader.from_dict({k: saved[k] for k in HEADER_FIELDS})
-            yield FrameMessage(header=header, payload=payload)
+            yield saved.get("arrival", header.sensor_timestamp_ns), FrameMessage(header, payload)
 
 
 # ---- recording ----
@@ -64,6 +70,7 @@ class SessionRecorder:
         self.folder = pathlib.Path(folder)
         self.folder.mkdir(parents=True, exist_ok=True)
         self.files = {}
+        self.arrivals = 0  # one count across cameras, so replay can restore the live order
 
     def write(self, message: FrameMessage):
         camera = message.header.camera_id
@@ -74,7 +81,9 @@ class SessionRecorder:
             )
         h264, jsonl = self.files[camera]
         h264.write(message.payload)
-        jsonl.write(json.dumps({**message.header.as_dict(), "size": len(message.payload)}) + "\n")
+        saved = {**message.header.as_dict(), "size": len(message.payload), "arrival": self.arrivals}
+        jsonl.write(json.dumps(saved) + "\n")
+        self.arrivals += 1
 
     def close(self, counts: dict):
         for h264, jsonl in self.files.values():
