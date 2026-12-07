@@ -55,3 +55,9 @@ verdict:
   uncertainty_multiplier_k: 2.0
   # A first guess: an ankle joint sits about 0.1 m up when the foot is flat. Tune in #30.
   max_ankle_height_on_ground_m: 0.15
+
+storage:
+  # The replay clip saved in each serve folder for the UI; analysis uses the shorter
+  # segmentation window above.
+  replay_seconds_before_drop: 3.0
+  replay_seconds_after_service_line: 3.0
