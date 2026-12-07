@@ -80,7 +80,8 @@ Lessons from the first run: of about 2000 frames, 874 were rejected because the 
 878 had no board in view, and only 11 views were used. Holding still and tilting harder are what
 make the difference.
 
-It prints the recording's name, for example `data/raw/side_left_20261208_101500.h264`.
+It prints the recording's name, for example `data/raw/side_left_20261208_101500_NNNN.h264`. The
+recording is cut into 60 s segments (`_0001`, `_0002`, ...); give calibration all of them.
 
 ### 3. Calibrate
 
@@ -89,17 +90,17 @@ capture environment's NumPy:
 
 ```bash
 python3 -m venv .venv-calib && .venv-calib/bin/pip install -e .     # first time only
-.venv-calib/bin/python main.py calibrate-lens data/raw/side_right_<time>.jsonl --camera-id side_right
+.venv-calib/bin/python main.py calibrate-lens data/raw/side_right_<time>_*.jsonl --camera-id side_right
 cat config/cameras/side_right.yaml
 ```
 
 **Or on the Mac**, if it can reach the Pi:
 
-Copy the recording (both the `.jsonl` and the `.h264`) to the Mac, then run calibration:
+Copy the recording (every segment's `.jsonl` and `.h264`) to the Mac, then run calibration:
 
 ```bash
-scp edmund-phelan@<pi-ip>:Sauron/data/raw/side_left_<time>.* data/raw/
-.venv/bin/python main.py calibrate-lens data/raw/side_left_<time>.jsonl --camera-id side_left
+scp edmund-phelan@<pi-ip>:Sauron/data/raw/side_left_<time>_* data/raw/
+.venv/bin/python main.py calibrate-lens data/raw/side_left_<time>_*.jsonl --camera-id side_left
 ```
 
 Find the Pi's address with `hostname -I` on the Pi. A good run looks like this:

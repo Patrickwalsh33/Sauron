@@ -17,6 +17,10 @@ encoder:
   bitrate: 8000000         # about 8 Mbit/s per camera (§5)
   keyframe_interval: 46    # one IDR frame per second, so a late subscriber can start decoding
 
+recording:                 # rolling local copy on the SD card (issue #6)
+  segment_s: 60            # one .h264 + .jsonl pair per minute, cut at a keyframe
+  keep_s: 600              # keep the last 10 minutes (~600 MB at 8 Mbit/s), delete older segments
+
 publish:
   hwm_frames: 92           # 2 s of frames queued for a slow server, then drop (PUB/SUB)
 

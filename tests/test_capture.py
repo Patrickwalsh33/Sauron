@@ -113,6 +113,29 @@ class FrameRecorderTest(unittest.TestCase):
             self.assertLess(time.monotonic() - start, 0.25)  # encoder side never waited
             rec.stop()
             self.assertEqual(rec.h264.chunks, [bytes([i]) * 10 for i in range(50)])
-            lines = (pathlib.Path(d) / "cam.jsonl").read_text().splitlines()
+            lines = (pathlib.Path(d) / "cam_0001.jsonl").read_text().splitlines()
             self.assertEqual([json.loads(x)["frame_number"] for x in lines], list(range(50)))
             self.assertGreater(rec.max_backlog, 1)
+
+    def test_segments_cut_at_keyframes_and_oldest_deleted(self):
+        with tempfile.TemporaryDirectory() as d:
+            stem = pathlib.Path(d) / "cam"
+            rec = FrameRecorder(stem, "side_left", segment_frames=10, keep_segments=2)
+            for i in range(50):  # keyframe every 4 frames: cuts land on 12, 24, 36, 48
+                rec.on_request(FakeRequest(10**12 + i * OV5647_US * 1000))
+                rec.outputframe(bytes([i]), keyframe=i % 4 == 0, timestamp=i * OV5647_US)
+            rec.stop()
+            left = sorted(p.name for p in pathlib.Path(d).iterdir())
+            self.assertEqual(
+                left, ["cam_0004.h264", "cam_0004.jsonl", "cam_0005.h264", "cam_0005.jsonl"]
+            )
+            numbers = []
+            for seg in ("cam_0004", "cam_0005"):
+                lines = [
+                    json.loads(x) for x in (stem.parent / f"{seg}.jsonl").read_text().splitlines()
+                ]
+                self.assertTrue(lines[0]["keyframe"])  # each segment decodes on its own
+                h264 = (stem.parent / f"{seg}.h264").read_bytes()
+                self.assertEqual(len(h264), sum(x["size"] for x in lines))
+                numbers += [x["frame_number"] for x in lines]
+            self.assertEqual(numbers, list(range(36, 50)))  # no frame lost across the cut
