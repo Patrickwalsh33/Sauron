@@ -20,7 +20,7 @@ def foot_on_ground(skeleton: Skeleton3D, max_ankle_height_m: float) -> bool | No
     ]
     if not ankle_heights_m:
         return None
-    return min(ankle_heights_m) <= max_ankle_height_m
+    return bool(min(ankle_heights_m) <= max_ankle_height_m)
 
 
 def call_from_heights(
