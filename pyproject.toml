@@ -3,12 +3,12 @@ name = "padel-serve-judge"
 version = "0.1.0"
 description = "Judges whether a padel serve is struck at or below the waist, from two side cameras."
 requires-python = ">=3.11"
-dependencies = ["numpy>=1.26", "pyyaml>=6", "pyzmq>=25", "av>=12"]
+dependencies = ["numpy>=1.26", "pyyaml>=6", "pyzmq>=25", "av>=12", "opencv-python>=4.9"]
 
 [project.optional-dependencies]
 dev = ["pytest>=8", "ruff>=0.6"]
 # Stage 4 pose model; kept optional so CI does not download model weights.
-pose = ["rtmlib>=0.0.13", "onnxruntime>=1.18", "opencv-python>=4.9"]
+pose = ["rtmlib>=0.0.13", "onnxruntime>=1.18"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
