@@ -70,6 +70,20 @@ class FrameMessage(JsonRecord):
     payload: bytes
 
 
+@dataclass(frozen=True, eq=False)
+class Frame:
+    """Stage 1 output, stage 4 input: one decoded camera frame.
+
+    image is H x W x 3 uint8 in BGR order (OpenCV's convention, and what RTMPose expects).
+    Times stay on the Pi clock in header.sensor_timestamp_ns; stage 2 (server/sync) turns them
+    into server-clock exposure midpoints (t_ns). Not a JsonRecord: images are never saved as
+    JSON; the raw H.264 is recorded instead and replayed through ingest.
+    """
+
+    header: FrameHeader
+    image: np.ndarray
+
+
 @dataclass(frozen=True)
 class BallDetection2D(JsonRecord):
     """Stage 4: the ball in one camera frame; uv is the centre of the blur streak in pixels."""

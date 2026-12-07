@@ -3,7 +3,7 @@
     python -m server.ingest.receiver tcp://<left-pi>:5555 tcp://<right-pi>:5555
 
 Prints one header line per camera per second (--every) and every gap. Ctrl-C prints a summary.
-Stage 1 ingest (#9) builds on receive(): decode, buffer and record.
+Stage 1 ingest (server/ingest/ingest.py, #9) reuses subscribe(); this stays as a quick probe.
 """
 
 import argparse

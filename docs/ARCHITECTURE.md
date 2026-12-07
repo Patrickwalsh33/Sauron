@@ -88,6 +88,11 @@ Define these once in a shared `common/` package and use them everywhere. All wor
 
 ```python
 @dataclass
+class Frame:                    # stage 1 output, stage 4 input
+    header: FrameHeader         # times still on the Pi clock; stage 2 gives t_ns
+    image: np.ndarray           # H x W x 3 uint8, BGR
+
+@dataclass
 class BallDetection2D:          # stage 4 output, one per camera per frame (or none)
     camera_id: str
     t_ns: int                   # exposure midpoint on server clock
@@ -141,9 +146,9 @@ Python 3.11 on a machine with an NVIDIA GPU. Each stage is a module with a plain
 
 ### Stage 1: Ingest
 
-- One receiver per camera. Decode H.264 (PyAV or OpenCV with FFmpeg).
-- Keep a per-camera buffer keyed by `sensor_timestamp_ns`. Flag gaps in `frame_number`.
-- Record every stream to disk, so every stage can be re-run offline.
+- One ZeroMQ SUB socket connected to both Pis; everything after it is per camera (decoder, gap check, recording, buffer). Decode H.264 with PyAV into `Frame`s.
+- Keep a per-camera buffer keyed by `sensor_timestamp_ns` (the last few seconds of decoded frames). Flag gaps in `frame_number`. After a gap, wait for the next keyframe (one per second), because P-frames that refer to a lost frame decode into corrupted images.
+- Record every stream to disk, so every stage can be re-run offline: per camera, raw H.264 plus one header line per frame, the same format the Pi writes locally. Live and replayed sessions go through the same code (`python main.py ingest`, `--replay`).
 
 ### Stage 2: Sync and calibration
 
@@ -253,7 +258,8 @@ padel-serve-judge/
 ├── replay/                # three.js front end
 ├── tools/                 # labelling helpers, Rerun viewers, clip cutters
 ├── eval/                  # metrics and test runners on labelled clips
-├── config/                # cameras/*.yaml, court.yaml, judge.yaml (thresholds)
+├── config/                # cameras/*.yaml, court.yaml, judge.yaml (thresholds), node.yaml
+├── main.py                # single entry point: python main.py <command>
 └── data/                  # recordings and labels (not committed)
 ```
 
