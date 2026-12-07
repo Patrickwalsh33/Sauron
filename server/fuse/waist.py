@@ -1,14 +1,14 @@
 """Stage 5 body: the server's waist height, from the hip midpoint plus a per-player offset.
 
 The hip joints a pose model finds sit below the waist the FIP rule refers to, by an amount that
-differs per player and per clothing; docs/waist-definition.md explains the definition we use.
+differs per player and per clothing; server/fuse/waist-definition.md explains the definition we use.
 """
 
 from collections.abc import Sequence
 
 import numpy as np
 
-from common.contracts import Joint, Skeleton3D
+from lib.contracts import Joint, Skeleton3D
 
 
 def hip_midpoint_height_m(skeleton: Skeleton3D) -> float | None:

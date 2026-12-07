@@ -17,11 +17,12 @@ pythonpath = ["."]
 [tool.ruff]
 target-version = "py311"
 line-length = 100
-# docs/ is the written spec; roadmap_issues.py is a one-off script that created the GitHub issues.
-extend-exclude = ["docs/", "tools/roadmap_issues.py"]
+# docs/ is the written spec; tools/roadmap/roadmap_issues.py is a one-off
+# script that created the GitHub issues.
+extend-exclude = ["docs/", "tools/roadmap/roadmap_issues.py"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "B", "UP", "N"]
 
 [tool.setuptools.packages.find]
-include = ["node*", "server*", "common*", "calib*", "tools*", "eval*"]
+include = ["client*", "server*", "lib*", "tools*"]

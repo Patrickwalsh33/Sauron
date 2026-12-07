@@ -8,8 +8,8 @@ from collections.abc import Sequence
 
 import numpy as np
 
-from common.config import CourtConfig, JudgeConfig
-from common.contracts import BallDetection2D, CameraId, Skeleton3D
+from lib.config import CourtConfig, JudgeConfig
+from lib.contracts import BallDetection2D, CameraId, Skeleton3D
 from server.contact.contact import find_contact
 from server.contact.hit_rules import check_hit, first_hit_index
 from server.fuse.skeleton import skeleton_at

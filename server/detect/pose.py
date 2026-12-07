@@ -5,7 +5,7 @@ from typing import Protocol
 
 import numpy as np
 
-from common.contracts import CameraId, Joint, Keypoints2D
+from lib.contracts import CameraId, Joint, Keypoints2D
 
 # COCO-17 keypoint order, used by RTMPose body models; eyes and ears are not in the contract.
 COCO_17_JOINT_INDEX: Mapping[Joint, int] = {

@@ -5,8 +5,8 @@ LEGAL if contact + k sigma <= waist, FAULT if contact - k sigma > waist, otherwi
 ground at contact the serve is a FAULT whatever the height (FIP Rule 6.4).
 """
 
-from common.config import VerdictSettings
-from common.contracts import Contact, Joint, Skeleton3D, Verdict, VerdictResult
+from lib.config import VerdictSettings
+from lib.contracts import Contact, Joint, Skeleton3D, Verdict, VerdictResult
 from server.contact.hit_rules import HitDecision
 from server.fuse.track_split import Z_AXIS
 

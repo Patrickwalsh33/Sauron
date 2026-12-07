@@ -18,8 +18,8 @@ from pathlib import Path
 
 import cv2
 
-from common.contracts import CameraId, Frame, FrameHeader, VerdictResult
-from common.labels import (
+from lib.contracts import CameraId, Frame, FrameHeader, VerdictResult
+from lib.labels import (
     BallLabel,
     ServeLabel,
     load_serve_label,

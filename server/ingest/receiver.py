@@ -12,8 +12,8 @@ from collections.abc import Iterator
 
 import zmq
 
-from common.contracts import FrameMessage
-from common.transport import GapDetector, unpack
+from lib.contracts import FrameMessage
+from lib.transport import GapDetector, unpack
 
 
 def subscribe(endpoints: list[str], context: zmq.Context | None = None) -> zmq.Socket:

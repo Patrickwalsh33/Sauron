@@ -7,8 +7,8 @@ from dataclasses import replace
 
 import numpy as np
 
-from common.contracts import CameraId, Joint, Keypoints2D, Skeleton3D
-from common.geometry import project, triangulate
+from lib.contracts import CameraId, Joint, Keypoints2D, Skeleton3D
+from lib.geometry import project, triangulate
 
 
 def interpolate_keypoints(

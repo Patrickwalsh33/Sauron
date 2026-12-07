@@ -8,10 +8,10 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from common.ballistics import NANOSECONDS_PER_SECOND
-from common.config import BallFitSettings
-from common.contracts import BallDetection2D, BallSegment3D, CameraId, SegmentKind
-from common.geometry import GRAVITY_M_PER_S2
+from lib.ballistics import NANOSECONDS_PER_SECOND
+from lib.config import BallFitSettings
+from lib.contracts import BallDetection2D, BallSegment3D, CameraId, SegmentKind
+from lib.geometry import GRAVITY_M_PER_S2
 
 PARAMETER_COUNT = 6
 MIN_CAMERAS = 2

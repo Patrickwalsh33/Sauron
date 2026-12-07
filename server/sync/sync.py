@@ -28,8 +28,8 @@ from collections.abc import Iterable
 import cv2
 import numpy as np
 
-from common.config import CONFIG_DIR, CameraConfig, read_yaml
-from common.contracts import CameraId, Frame, FrameHeader
+from lib.config import CONFIG_DIR, CameraConfig, read_yaml
+from lib.contracts import CameraId, Frame, FrameHeader
 
 NS_PER_US = 1000
 MIN_ROWS = 8  # a flash must light at least this many rows at the bottom, so noise can't trigger
@@ -130,21 +130,6 @@ def spreads_ns(flashes: list[dict[CameraId, int]], corrections: dict[CameraId, i
 # ---- camera geometry ----
 
 
-def undistort(camera: CameraConfig, uv: np.ndarray) -> np.ndarray:
-    """Raw image pixels (N x 2) -> pixels of an ideal pinhole camera, which P works in.
-
-    Every detection must go through this before it meets camera.projection_matrix: with
-    k1 ~ -0.42 a point near the edge moves by tens of pixels.
-    """
-    pts = np.asarray(uv, float).reshape(-1, 1, 2)
-    criteria = (cv2.TERM_CRITERIA_COUNT | cv2.TERM_CRITERIA_EPS, 100, 1e-6)  # strong distortion
-    k = camera.camera_matrix
-    out = cv2.undistortPoints(
-        pts, k, camera.distortion_coefficients, R=None, P=k, criteria=criteria
-    )
-    return out.reshape(-1, 2)
-
-
 def projections(cameras: dict[CameraId, CameraConfig]) -> dict[CameraId, np.ndarray]:
     """P = K [R | t] per camera, for undistorted pixels (what server.pipeline takes)."""
     return {cam: config.projection_matrix for cam, config in cameras.items()}
@@ -160,7 +145,7 @@ def main():
     args = p.parse_args()
     settings = load_settings(args.settings)
 
-    from calib.lens import frames_from  # pulls in ingest/PyAV only when run
+    from server.ingest.ingest import frames_from  # pulls in PyAV only when run
 
     onsets = {}
     for jsonl in args.recordings:

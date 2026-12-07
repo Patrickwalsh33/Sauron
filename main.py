@@ -2,12 +2,13 @@
 
 import sys
 
-from calib import height, lens, pose
+from lib.testing import synthetic_serve
 from server.ingest import ingest
 from server.publish import umpire
 from server.segment import segment
 from server.sync import sync
-from tools import label_ball, synthetic_serve
+from tools import label_ball
+from tools.calib import height, lens, pose
 
 COMMANDS = {
     "synthetic-serve": synthetic_serve.main,

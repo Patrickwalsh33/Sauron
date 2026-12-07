@@ -11,10 +11,10 @@ from enum import StrEnum
 
 import numpy as np
 
-from common.ballistics import position_at, velocity_at
-from common.config import BallFitSettings, TrackSplitSettings
-from common.contracts import BallDetection2D, BallSegment3D, CameraId, SegmentKind
-from common.geometry import project
+from lib.ballistics import position_at, velocity_at
+from lib.config import BallFitSettings, TrackSplitSettings
+from lib.contracts import BallDetection2D, BallSegment3D, CameraId, SegmentKind
+from lib.geometry import project
 from server.fuse.ballistic_fit import BallFit, fit_ballistic_segment, has_enough_views
 
 Y_AXIS = 1

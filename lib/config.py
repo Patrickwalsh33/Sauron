@@ -1,0 +1,183 @@
+"""Typed loaders for config/cameras/*.yaml, config/court.yaml and config/judge.yaml.
+
+Every tunable threshold lives in judge.yaml, so code reads it from JudgeConfig, never a literal.
+"""
+
+from dataclasses import dataclass
+from functools import cached_property
+from pathlib import Path
+
+import numpy as np
+import yaml
+
+from lib.contracts import CameraId
+from lib.geometry import projection_matrix
+from lib.serialisation import JsonRecord
+
+CONFIG_DIR = Path(__file__).resolve().parent.parent / "config"
+
+
+@dataclass(frozen=True, eq=False)
+class CameraConfig(JsonRecord):
+    """Lens and pose of one camera; the pose maps world points into camera coordinates."""
+
+    camera_id: CameraId
+    image_width_px: int
+    image_height_px: int
+    camera_matrix: np.ndarray
+    distortion_coefficients: np.ndarray
+    rotation_matrix: np.ndarray
+    translation_m: np.ndarray
+
+    @cached_property
+    def projection_matrix(self) -> np.ndarray:
+        """Return P = K [R | t] for undistorted pixels."""
+        return projection_matrix(self.camera_matrix, self.rotation_matrix, self.translation_m)
+
+
+@dataclass(frozen=True)
+class CourtConfig(JsonRecord):
+    """Court dimensions in metres, measured in the world frame."""
+
+    width_m: float
+    net_y_m: float
+    service_line_distance_from_net_m: float
+
+    @property
+    def service_line_y_m(self) -> float:
+        """Return the service line's distance from the back wall."""
+        return self.net_y_m - self.service_line_distance_from_net_m
+
+
+@dataclass(frozen=True)
+class SegmentationSettings(JsonRecord):
+    """Stage 3: how serves are found in the stream and how much video to keep around each."""
+
+    seconds_before_drop: float
+    seconds_after_service_line: float
+    downscale: int
+    roi_height_m: float
+    background_rate: float
+    min_fall_frames: int
+    min_fall_px: float
+    min_rise_frames: int
+    end_missing_frames: int
+    max_serve_s: float
+    merge_s: float
+
+
+@dataclass(frozen=True)
+class BallDetectionSettings(JsonRecord):
+    """Stage 4: OpenCV colour, size and shape limits for the ball (HSV in OpenCV's 0-179 hue)."""
+
+    hsv_lower: tuple[int, int, int]
+    hsv_upper: tuple[int, int, int]
+    min_diameter_px: int
+    max_diameter_px: int
+    min_roundness: float
+    min_background_change: int
+
+
+@dataclass(frozen=True)
+class BallFitSettings(JsonRecord):
+    """Stage 5: how far a detection may sit from the fitted curve before it is rejected."""
+
+    max_reprojection_error_px: float
+
+
+@dataclass(frozen=True)
+class TrackSplitSettings(JsonRecord):
+    """Stage 5: when the ball track breaks into a new segment, and when a break is a bounce."""
+
+    min_detections_to_start_segment: int
+    consecutive_misses_for_break: int
+    max_bounce_height_m: float
+    min_hit_speed_toward_net_m_per_s: float
+
+
+@dataclass(frozen=True)
+class PoseSettings(JsonRecord):
+    """Stage 4: when a pose detection counts as a person, and how often to re-find people."""
+
+    min_person_confidence: float
+    detect_every_n_frames: int
+
+
+@dataclass(frozen=True)
+class SkeletonSettings(JsonRecord):
+    """Stage 5: which pose keypoints to trust and how many frames to smooth each joint over."""
+
+    min_joint_confidence: float
+    smoothing_window_frames: int
+    max_reprojection_error_px: float
+    max_frame_gap_s: float
+
+
+@dataclass(frozen=True)
+class HitRuleSettings(JsonRecord):
+    """Stage 6: limits a segment break must meet to count as the racket hitting the ball."""
+
+    min_break_height_m: float
+    max_gap_between_flights_s: float
+    max_speed_gain_after_hit_m_per_s: float
+    min_wrist_distance_m: float
+    max_wrist_distance_m: float
+    min_outgoing_frames_for_intersection: int
+
+
+@dataclass(frozen=True)
+class VerdictSettings(JsonRecord):
+    """Stage 7: the uncertainty band and the foot-on-ground check."""
+
+    uncertainty_multiplier_k: float
+    max_ankle_height_on_ground_m: float
+
+
+@dataclass(frozen=True)
+class StorageSettings(JsonRecord):
+    """Stage 8: how much video either side of the serve to keep as the replay clip."""
+
+    replay_seconds_before_drop: float
+    replay_seconds_after_service_line: float
+
+
+@dataclass(frozen=True)
+class JudgeConfig(JsonRecord):
+    """Every tunable threshold in the pipeline, grouped by stage."""
+
+    segmentation: SegmentationSettings
+    ball_detection: BallDetectionSettings
+    ball_fit: BallFitSettings
+    track_split: TrackSplitSettings
+    pose: PoseSettings
+    skeleton: SkeletonSettings
+    hit_rules: HitRuleSettings
+    verdict: VerdictSettings
+    storage: StorageSettings
+
+
+def read_yaml(path: Path) -> dict:
+    """Return the parsed contents of a YAML file."""
+    with open(path, encoding="utf-8") as yaml_file:
+        return yaml.safe_load(yaml_file)
+
+
+def load_court_config(path: Path = CONFIG_DIR / "court.yaml") -> CourtConfig:
+    """Return the court dimensions from court.yaml."""
+    return CourtConfig.from_dict(read_yaml(path))
+
+
+def load_judge_config(path: Path = CONFIG_DIR / "judge.yaml") -> JudgeConfig:
+    """Return every pipeline threshold from judge.yaml."""
+    return JudgeConfig.from_dict(read_yaml(path))
+
+
+def load_camera_configs(cameras_dir: Path = CONFIG_DIR / "cameras") -> dict[CameraId, CameraConfig]:
+    """Return every camera in cameras_dir, keyed by id; each file must be named <camera_id>.yaml."""
+    cameras = {}
+    for path in sorted(cameras_dir.glob("*.yaml")):
+        camera = CameraConfig.from_dict(read_yaml(path))
+        if path.stem != camera.camera_id:
+            raise ValueError(f"{path.name} holds camera {camera.camera_id}")
+        cameras[camera.camera_id] = camera
+    return cameras

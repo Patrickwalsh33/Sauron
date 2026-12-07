@@ -21,8 +21,8 @@ from collections.abc import Iterable, Iterator
 import av
 import zmq
 
-from common.contracts import Frame, FrameHeader, FrameMessage
-from common.transport import GapDetector, unpack
+from lib.contracts import Frame, FrameHeader, FrameMessage
+from lib.transport import GapDetector, unpack
 from server.ingest.receiver import subscribe
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
@@ -226,6 +226,13 @@ def _keep(frame, buffer, c):
     if buffer is not None:
         buffer.add(frame)
     yield frame
+
+
+def frames_from(path: pathlib.Path) -> Iterator[Frame]:
+    """Decoded frames from one <stem>.jsonl recording or a whole session folder."""
+    path = pathlib.Path(path)
+    messages = read_recording(path) if path.suffix == ".jsonl" else replay(path)
+    return ingest(messages)
 
 
 # ---- command line ----

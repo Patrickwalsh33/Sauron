@@ -11,8 +11,8 @@ import pathlib
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 
-from common.config import StorageSettings
-from common.contracts import (
+from lib.config import StorageSettings
+from lib.contracts import (
     BallDetection2D,
     BallSegment3D,
     CameraId,
@@ -21,7 +21,7 @@ from common.contracts import (
     Skeleton3D,
     Verdict,
 )
-from common.serialisation import JsonRecord
+from lib.serialisation import JsonRecord
 from server.ingest.ingest import SessionRecorder, is_keyframe, replay
 
 SERVE_FILE = "serve.json"
