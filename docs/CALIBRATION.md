@@ -1,7 +1,7 @@
 # Camera calibration
 
-How to calibrate each camera's lens (issue #11) and pose (issue #12), architecture §8. The
-height check (#14) will be added here when it is built.
+How to calibrate each camera's lens (issue #11) and pose (issue #12), then check both with the
+height check (issue #14), architecture §8.
 
 ## Lens calibration
 
@@ -194,3 +194,42 @@ The real run on the demo court is issue #69.
      pose. They should sit on the tape and the real lines
 5. Commit `side_right.yaml` (the pose is written in, the lens is unchanged) and the
    `.points.yaml` clicks.
+
+## Height check
+
+The **M1 exit test**: a ball held still is triangulated from both cameras, and its height must
+match a tape to **±1 cm** at every height. It checks the lens, the pose, undistortion and the 3D
+maths all at once. The real run is issue #74.
+
+### You need
+
+- Both cameras with their lens and pose calibrated (above), recording at the same time.
+- A pole marked every 10 cm, standing upright on the court where both cameras see it.
+- A ball. Heights are measured to the ball's **centre**.
+
+### Steps
+
+1. Record both cameras. Hold the ball against the pole at 4-6 heights, low to high, from about
+   0.2 m to 1.6 m. Keep it **completely still for 2+ seconds** at each height, and move quickly
+   between heights. Write the heights down in order.
+2. Run:
+   ```bash
+   python main.py height-check data/raw/side_left_<t>_0001.jsonl data/raw/side_right_<t>_0001.jsonl \
+       --heights 0.20 0.50 0.80 1.10 1.40
+   ```
+3. Each height prints the tape value, the measured value and the error. All within ±1 cm is a
+   PASS.
+
+### If it fails
+
+- **"cameras saw different numbers of holds"**: one camera missed a hold (ball hidden or not
+  still long enough), or saw an extra one. Holds are paired in order, so every hold must be seen
+  by both cameras.
+- **Errors that grow with height**: usually the pose. Check the camera positions
+  `calibrate-pose` printed against a tape measure.
+- **A constant offset**: check the floor points' Z and how the heights were measured (to the
+  ball's centre).
+- **The ball isn't found**: the yellow range and ball size are in `config/judge.yaml`
+  (`ball_detection`), shared with the ball detector.
+- Settings for what counts as a hold and the ±1 cm limit are in `config/calibration.yaml`
+  (`height`).

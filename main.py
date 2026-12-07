@@ -2,7 +2,7 @@
 
 import sys
 
-from calib import lens, pose
+from calib import height, lens, pose
 from server.ingest import ingest
 from server.sync import sync
 from tools import label_ball, synthetic_serve
@@ -14,6 +14,7 @@ COMMANDS = {
     "sync-check": sync.main,
     "calibrate-lens": lens.main,
     "calibrate-pose": pose.main,
+    "height-check": height.main,
 }
 
 

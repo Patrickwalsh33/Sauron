@@ -348,7 +348,7 @@ python main.py calibrate-lens data/raw/<recording>_*.jsonl --camera-id side_left
 | #8 Stagger spike | Needs two cameras and #7 |
 | #12 Camera pose | Code in review. Real run on the demo court is #69 |
 | #13 Sync | Code in review. Real two-camera check needs #7 and the second Pi |
-| #14 Height check | Next on the critical path to real 3D (M1) |
+| #14 Height check | Code in review. The real run, the M1 exit, is #74 |
 
 **Hardware still needed for M0:** a second Pi 4 with an OV5647 camera, a gigabit PoE switch and
 two PoE HATs.
