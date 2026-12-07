@@ -1,0 +1,10 @@
+# Recordings and labels are large and stay local (architecture §10).
+data/*
+!data/.gitkeep
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+.venv/
+*.egg-info/
+.DS_Store
