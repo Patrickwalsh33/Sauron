@@ -225,6 +225,8 @@ Contact time and height:
 
 ## 8. Calibration
 
+How to run it, with the printable board: [CALIBRATION.md](CALIBRATION.md).
+
 - **Lens:** ChArUco board, once per camera before mounting. Save intrinsics and distortion to `config/cameras/<camera_id>.yaml`.
 - **Pose:** solvePnP from court points with known floor positions (service line ends, centre line, corners, side glass end). In the demo room, use a taped grid on the floor.
 - **Height check:** a pole marked every 10 cm, then a ball held still at measured heights. Hitting ±1 cm on the stationary ball is the first milestone.

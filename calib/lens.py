@@ -1,5 +1,7 @@
 """Lens calibration with a ChArUco board (architecture §8, issue #11).
 
+Step-by-step guide with the printable board: docs/CALIBRATION.md
+
 1. Print the board at 100 % scale ("actual size"), then measure one square with a ruler and put
    it in config/calibration.yaml (board.square_m):
        python main.py calibrate-lens --print-board data/charuco_board.png
@@ -16,7 +18,9 @@ Then tape the focus ring: refocusing invalidates the calibration.
 import argparse
 import itertools
 import pathlib
+import struct
 import time
+import zlib
 from collections.abc import Iterator
 
 import cv2
@@ -50,7 +54,17 @@ def print_board(board_cfg, path, dpi=300):
         round(columns * board_cfg["square_m"] * px_per_m) + 2 * margin,
         round(rows * board_cfg["square_m"] * px_per_m) + 2 * margin,
     )
-    cv2.imwrite(str(path), board.generateImage(size, marginSize=margin))
+    _, png = cv2.imencode(".png", board.generateImage(size, marginSize=margin))
+    pathlib.Path(path).write_bytes(with_dpi(png.tobytes(), dpi))
+
+
+def with_dpi(png: bytes, dpi: int) -> bytes:
+    """Add a pHYs chunk so "print at actual size" uses `dpi` (OpenCV writes none: 72 dpi)."""
+    px_per_m = round(dpi / 0.0254)
+    data = b"pHYs" + struct.pack(">IIB", px_per_m, px_per_m, 1)
+    chunk = struct.pack(">I", 9) + data + struct.pack(">I", zlib.crc32(data))
+    end_of_header = 8 + 25  # signature, then the IHDR chunk
+    return png[:end_of_header] + chunk + png[end_of_header:]
 
 
 # ---- choosing views ----

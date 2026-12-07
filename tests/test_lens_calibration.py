@@ -13,6 +13,7 @@ from calib.lens import (
     existing_or_planned_pose,
     load_settings,
     make_board,
+    print_board,
     select_views,
     write_camera_yaml,
 )
@@ -124,3 +125,18 @@ class LensCalibrationTest(unittest.TestCase):
             kept_pose, kept_note = existing_or_planned_pose(path, "side_left")  # recalibrate
             np.testing.assert_allclose(kept_pose[0], pose[0])
             self.assertEqual(kept_note, note)
+
+
+class PrintBoardTest(unittest.TestCase):
+    def test_png_declares_300_dpi_and_still_decodes(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = pathlib.Path(d) / "board.png"
+            print_board(BOARD_CFG, path, dpi=300)
+            png = path.read_bytes()
+            image = cv2.imread(str(path), cv2.IMREAD_GRAYSCALE)
+        at = png.index(b"pHYs")
+        px_per_m = int.from_bytes(png[at + 4 : at + 8], "big")
+        self.assertAlmostEqual(px_per_m * 0.0254, 300, delta=0.1)
+        columns, _ = BOARD_CFG["squares"]
+        printed_m = (image.shape[1] - 2 * round(0.01 * px_per_m)) / px_per_m
+        self.assertAlmostEqual(printed_m, columns * BOARD_CFG["square_m"], delta=0.0005)

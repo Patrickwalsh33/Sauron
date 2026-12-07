@@ -1,0 +1,135 @@
+# Camera calibration
+
+How to calibrate each camera's lens (issue #11, architecture §8). Camera pose (#12) and the
+height check (#14) will be added here when they are built.
+
+## Lens calibration
+
+**What it does:** measures the lens's focal length, optical centre and distortion from a
+recording of a printed ChArUco board. The result goes into `config/cameras/<camera_id>.yaml`,
+which every 3D stage reads.
+
+**When:** once per camera, **before mounting** it (it is easier to move the board around a
+camera on a desk). Redo it only if someone turns the focus ring. Moving the camera or changing
+the lighting does not matter: the lens stays the same.
+
+**Takes:** about 10 minutes per camera.
+
+### What a ChArUco board is
+
+A chessboard with a small ArUco marker (like a tiny QR code with an ID) in every white square.
+The chessboard corners can be located to a fraction of a pixel. The markers say which corner is
+which, so even a board that is partly out of the picture still counts. That matters because
+lens distortion is strongest at the edges of the image.
+
+### You need
+
+- The board below, printed (or shown on a tablet, see [Using a screen](#using-a-screen))
+- Something flat and stiff to tape it to: cardboard, a clipboard, a hardback book
+- A ruler
+- The Pi with the camera, and the Mac with this repo
+
+### The board
+
+![ChArUco board: 7 x 5 squares, 33 mm, DICT_4X4_50](../calib/charuco_board.png)
+
+File: [`calib/charuco_board.png`](../calib/charuco_board.png). 7 × 5 squares, 33 mm each,
+markers from `DICT_4X4_50`. The file is set to 300 dpi, so it prints at 251 × 185 mm.
+
+## Steps
+
+### 1. Print the board
+
+1. Print `calib/charuco_board.png` on **A4, landscape**, at **100 % / "Actual size"**. Not
+   "Fit to page", which shrinks it.
+2. Tape it **flat** to something stiff. A board that bends gives a bad calibration.
+3. Measure the edge of one black square with a ruler, in metres. It should be about **0.033**.
+   If it is not exactly 0.033, put your measurement in `config/calibration.yaml`:
+   ```yaml
+   board:
+     square_m: 0.0331   # what you measured
+   ```
+   Every distance in the calibration is scaled from this number, so measure carefully (across
+   several squares and divide, for example 7 squares = 231 mm → 0.033).
+
+### 2. Record the board on the Pi
+
+On the Pi:
+
+```bash
+cd ~/Sauron && git pull
+.venv/bin/python -m node.capture --camera-id side_left       # Ctrl-C after 60-90 s
+```
+
+Use `--camera-id side_right` for the other camera. While it records, hold the board at about
+**20 different poses** and **keep it still for about a second at each one**. Only still frames
+are used, because moving frames are blurred. Cover:
+
+- **near and far**: about 30 cm to 1 m from the camera
+- **all four corners and every edge of the picture**, not just the middle. This is where the
+  distortion is, so it matters most
+- **tilted**: up to about 45° left, right, up and down
+
+It prints the recording's name, for example `data/raw/side_left_20261208_101500.h264`.
+
+### 3. Calibrate on the Mac
+
+Copy the recording (both the `.jsonl` and the `.h264`) to the Mac, then run calibration:
+
+```bash
+scp edmund-phelan@<pi-ip>:Sauron/data/raw/side_left_<time>.* data/raw/
+.venv/bin/python main.py calibrate-lens data/raw/side_left_<time>.jsonl --camera-id side_left
+```
+
+Find the Pi's address with `hostname -I` on the Pi. A good run looks like this:
+
+```
+22 views selected
+RMS 0.31 px over 21 views (1 dropped)
+fx 1301.2  fy 1300.8  cx 650.3  cy 478.9
+distortion [ 0.1532 -0.2741  0.0004 -0.0011  0.    ]
+coverage 94% of the image
+wrote config/cameras/side_left.yaml (pose: PLANNED placeholder ...)
+PASS
+```
+
+**PASS** needs RMS of at most 0.5 px and the board seen over at least 75 % of the image.
+
+### 4. Tape the focus ring
+
+Put a piece of tape across the lens's focus ring and the camera body. Turning it changes the
+lens and invalidates the calibration.
+
+### 5. Commit the result
+
+```bash
+git add config/cameras/side_left.yaml
+git commit -m "Lens calibration for side_left"   # paste the PASS output into the PR
+```
+
+## If it fails
+
+| Message | Fix |
+|---|---|
+| `fewer than 10 still views` | Hold the board still for longer at each pose (a full second) |
+| `coverage ...%: show the board in the corners and edges too` | Re-record, spending more poses near the corners and edges of the picture |
+| `RMS ... > 0.5 px` | Check the board is flat and `square_m` was measured correctly; re-record with more varied tilts |
+
+## Using a screen
+
+A tablet or laptop screen also works, and is perfectly flat. Open `calib/charuco_board.png`
+full screen and measure one square **on the screen** for `square_m`. If the recording shows dark
+bands (screen flicker caught by the 2 ms exposure), set `exposure_us: 10000` in
+`config/node.yaml` for the calibration recording only, then set it back. Exposure does not
+affect the lens measurement.
+
+## Notes
+
+- **The pose in the file is a placeholder.** Until camera pose calibration (#12) exists, the
+  yaml gets the *planned* camera position from `tools/synthetic_serve.py`, labelled `PLANNED` in
+  its header. Recalibrating the lens later keeps whatever pose is already in the file.
+- **Changing the board:** the board's size and dictionary are in `config/calibration.yaml`. If
+  you change them, regenerate the image with
+  `python main.py calibrate-lens --print-board calib/charuco_board.png` and print it again.
+- **Settings** for which frames are used and what counts as PASS are in
+  `config/calibration.yaml` (`selection`, `model`, `accept`).
