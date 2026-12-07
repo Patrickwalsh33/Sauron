@@ -181,7 +181,9 @@ real recording: identical counts).
 Each live run saves to `data/sessions/<date_time>/`:
 
 - `<camera>.h264` and `<camera>.jsonl`, the same format the Pi writes to its SD card, so a
-  recording from the Pi replays here too
+  recording from the Pi replays here too. Each header line also gets an `arrival` count, shared
+  across cameras, so replay merges the cameras in the order they arrived. Sensor timestamps
+  can't do that: each Pi's is its own kernel clock (§4)
 - `session.json` with per-camera counts: received, lost (gaps), skipped (not decodable) and decoded
 
 Raw H.264 is recorded rather than decoded images: about 1 MB/s per camera instead of about

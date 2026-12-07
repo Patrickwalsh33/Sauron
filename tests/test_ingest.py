@@ -92,6 +92,18 @@ class RecordReplayTest(unittest.TestCase):
         )
         self.assertEqual(replayed[1].header, right[0].header)
 
+    def test_replay_keeps_the_arrival_order_when_the_pis_clocks_differ(self):
+        with tempfile.TemporaryDirectory() as d:
+            recorder = SessionRecorder(pathlib.Path(d))
+            left = list(messages(CameraId.SIDE_LEFT))
+            # Each Pi's sensor clock is its own kernel clock; here the right one is an hour ahead.
+            right = list(messages(CameraId.SIDE_RIGHT, offset_ns=3_600 * 10**9))
+            for message in [m for pair in zip(left, right, strict=True) for m in pair]:
+                recorder.write(message)
+            recorder.close({})
+            cameras = [m.header.camera_id for m in replay(pathlib.Path(d))]
+        self.assertEqual(cameras, [CameraId.SIDE_LEFT, CameraId.SIDE_RIGHT] * 30)
+
     def test_pi_recording_replays_skipping_frames_without_metadata(self):
         with tempfile.TemporaryDirectory() as d:
             stem = pathlib.Path(d) / "side_left_20261207_142146"

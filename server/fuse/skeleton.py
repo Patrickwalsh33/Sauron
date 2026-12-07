@@ -12,9 +12,11 @@ from common.geometry import project, triangulate
 
 
 def interpolate_keypoints(
-    keypoints_sequence: Sequence[Keypoints2D], t_ns: int
+    keypoints_sequence: Sequence[Keypoints2D], t_ns: int, max_frame_gap_ns: int
 ) -> Keypoints2D | None:
-    """Return one camera's keypoints linearly interpolated to t_ns, or None outside its frames."""
+    """Return one camera's keypoints linearly interpolated to t_ns, or None if it has no frames
+    around t_ns: outside the recording, or where frames were lost (a gap over max_frame_gap_ns).
+    """
     frame_times_ns = [keypoints.t_ns for keypoints in keypoints_sequence]
     after_index = bisect_left(frame_times_ns, t_ns)
     if after_index < len(frame_times_ns) and frame_times_ns[after_index] == t_ns:
@@ -23,6 +25,8 @@ def interpolate_keypoints(
         return None
     before = keypoints_sequence[after_index - 1]
     after = keypoints_sequence[after_index]
+    if after.t_ns - before.t_ns > max_frame_gap_ns:
+        return None
     fraction = (t_ns - before.t_ns) / (after.t_ns - before.t_ns)
     points = {}
     for joint, (before_u, before_v, before_confidence) in before.points.items():
@@ -148,17 +152,21 @@ def triangulate_skeletons(
     keypoints_by_camera: Mapping[CameraId, Sequence[Keypoints2D]],
     min_joint_confidence: float,
     max_reprojection_error_px: float,
+    max_frame_gap_ns: int,
 ) -> list[Skeleton3D]:
     """Return one skeleton per frame of the first camera, at times every other camera covers.
 
     The other cameras' keypoints are interpolated to each of those times, so staggered
-    or free-running cameras need no frame-by-frame alignment.
+    or free-running cameras need no frame-by-frame alignment. Times where another camera lost
+    frames are skipped rather than interpolated across.
     """
     reference_camera, *other_cameras = keypoints_by_camera
     skeletons = []
     for reference_view in keypoints_by_camera[reference_camera]:
         other_views = [
-            interpolate_keypoints(keypoints_by_camera[camera_id], reference_view.t_ns)
+            interpolate_keypoints(
+                keypoints_by_camera[camera_id], reference_view.t_ns, max_frame_gap_ns
+            )
             for camera_id in other_cameras
         ]
         if None in other_views:
@@ -173,8 +181,20 @@ def triangulate_skeletons(
     return skeletons
 
 
-def smooth_skeletons(skeletons: Sequence[Skeleton3D], window_frames: int) -> list[Skeleton3D]:
-    """Return the skeletons with each joint averaged over a centred window of frames."""
+def continuous_runs(
+    skeletons: Sequence[Skeleton3D], max_frame_gap_ns: int
+) -> list[list[Skeleton3D]]:
+    """Return the skeletons split wherever consecutive ones are more than max_frame_gap_ns apart."""
+    runs = []
+    for skeleton in skeletons:
+        if not runs or skeleton.t_ns - runs[-1][-1].t_ns > max_frame_gap_ns:
+            runs.append([])
+        runs[-1].append(skeleton)
+    return runs
+
+
+def smooth_run(skeletons: Sequence[Skeleton3D], window_frames: int) -> list[Skeleton3D]:
+    """Return one run of consecutive skeletons with each joint averaged over a centred window."""
     smoothed = []
     for index, skeleton in enumerate(skeletons):
         # Narrow the window near the ends so it stays centred; a one-sided window lags motion.
@@ -189,3 +209,14 @@ def smooth_skeletons(skeletons: Sequence[Skeleton3D], window_frames: int) -> lis
         }
         smoothed.append(Skeleton3D(t_ns=skeleton.t_ns, joints=joints))
     return smoothed
+
+
+def smooth_skeletons(
+    skeletons: Sequence[Skeleton3D], window_frames: int, max_frame_gap_ns: int
+) -> list[Skeleton3D]:
+    """Return the skeletons smoothed over a centred window that never reaches across lost frames."""
+    return [
+        smoothed
+        for run in continuous_runs(skeletons, max_frame_gap_ns)
+        for smoothed in smooth_run(run, window_frames)
+    ]

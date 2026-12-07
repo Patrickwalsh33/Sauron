@@ -18,6 +18,7 @@ from tools.synthetic_serve import (
     CaptureSettings,
     Finish,
     ServeScenario,
+    frame_times_ns,
     make_synthetic_serve,
     planned_cameras,
 )
@@ -39,6 +40,8 @@ HIT_SETTINGS = HitRuleSettings(
 )
 COURT = CourtConfig(width_m=10.0, net_y_m=10.0, service_line_distance_from_net_m=6.95)
 WIDE_LENS = CaptureSettings(focal_length_px=525.0)
+# Frames lost on the network either side of the contact (ingest then waits for a keyframe).
+LOST_FRAMES_HALF_WIDTH_NS = 50_000_000
 
 
 def judge_hit(scenario, settings=WIDE_LENS, skeleton=None):
@@ -145,3 +148,77 @@ class WristRuleTest(unittest.TestCase):
             )
             with self.subTest(wrist_offset_m=wrist_offset_m):
                 self.assertEqual(decision.is_hit, should_hit, decision.reasons)
+
+
+def decoded_frame_times_ns(serve, settings):
+    """Return the time of every frame both cameras captured over the serve."""
+    start_ns, end_ns = serve.segments[0].t_start_ns, serve.segments[-1].t_end_ns
+    offsets_frames = (0.0, settings.second_camera_offset_frames)
+    return sorted(
+        time_ns
+        for offset_frames in offsets_frames
+        for time_ns in frame_times_ns(start_ns, end_ns, settings, offset_frames)
+    )
+
+
+def judge_with_lost_frames(scenario, settings, frame_times_known):
+    """Return stage 6's decision when frames around the contact were lost.
+
+    frame_times_known says whether check_hit is told which frames were decoded.
+    """
+    serve = make_synthetic_serve(scenario, settings)
+    lost_start_ns = serve.contact_t_ns - LOST_FRAMES_HALF_WIDTH_NS
+    lost_end_ns = serve.contact_t_ns + LOST_FRAMES_HALF_WIDTH_NS
+    projections = {
+        camera_id: camera.projection_matrix
+        for camera_id, camera in planned_cameras(settings.focal_length_px).items()
+    }
+    detections = [
+        detection
+        for camera_detections in serve.detections.values()
+        for detection in camera_detections
+        if not lost_start_ns < detection.t_ns < lost_end_ns
+    ]
+    decoded_ns = [
+        time_ns
+        for time_ns in decoded_frame_times_ns(serve, settings)
+        if not lost_start_ns < time_ns < lost_end_ns
+    ]
+    track = split_track(detections, projections, FIT_SETTINGS, SPLIT_SETTINGS)
+    return check_hit(
+        track, COURT, HIT_SETTINGS, frame_times_ns=decoded_ns if frame_times_known else None
+    )
+
+
+class LostFramesTest(unittest.TestCase):
+    def test_frames_lost_at_the_hit_are_not_called_a_carry(self):
+        for seed in range(5):
+            settings = replace(WIDE_LENS, seed=seed)
+            decision = judge_with_lost_frames(ServeScenario(), settings, frame_times_known=True)
+            with self.subTest(seed=seed):
+                self.assertTrue(decision.is_hit)
+                self.assertTrue(any("frames were lost" in reason for reason in decision.reasons))
+
+    def test_without_frame_times_a_long_gap_still_fails(self):
+        decision = judge_with_lost_frames(ServeScenario(), WIDE_LENS, frame_times_known=False)
+        self.assertIn("carried", " ".join(failed_reasons(decision)))
+
+    def test_a_carried_ball_with_every_frame_decoded_still_fails(self):
+        throw = replace(ServeScenario(), finish=Finish.CATCH_AND_THROW, throw_carry_duration_s=0.15)
+        for seed in range(5):
+            settings = replace(WIDE_LENS, seed=seed)
+            serve, _ = judge_hit(throw, settings)
+            projections = {
+                camera_id: camera.projection_matrix
+                for camera_id, camera in planned_cameras(settings.focal_length_px).items()
+            }
+            detections = [d for ds in serve.detections.values() for d in ds]
+            track = split_track(detections, projections, FIT_SETTINGS, SPLIT_SETTINGS)
+            decision = check_hit(
+                track,
+                COURT,
+                HIT_SETTINGS,
+                frame_times_ns=decoded_frame_times_ns(serve, settings),
+            )
+            with self.subTest(seed=seed):
+                self.assertFalse(decision.is_hit)

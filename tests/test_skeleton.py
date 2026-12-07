@@ -23,6 +23,10 @@ MAX_REPROJECTION_ERROR_PX = 10.0
 # Where a second person (the partner) stands when one camera's pose model picks them instead.
 OTHER_PERSON_SHIFT_M = np.array([0.0, 1.5, 0.0])
 SMOOTHING_WINDOW_FRAMES = 5
+# About 1.5 frames at 46 fps: a longer wait means frames were lost (ingest skips to a keyframe).
+MAX_FRAME_GAP_NS = 35_000_000
+LOST_FRAMES_START_S = 0.2
+LOST_FRAMES_END_S = 0.7
 MAX_JOINT_ERROR_M = 0.03
 MAX_BONE_LENGTH_SPREAD_M = 0.03
 # Hip width lies across the court, the axis the facing side cameras pin down least (about 2x
@@ -128,13 +132,17 @@ def camera_projections() -> dict[CameraId, np.ndarray]:
 def raw_skeletons(observations) -> list[Skeleton3D]:
     """Return the triangulated, unsmoothed skeletons for the given observations."""
     return triangulate_skeletons(
-        camera_projections(), observations, MIN_JOINT_CONFIDENCE, MAX_REPROJECTION_ERROR_PX
+        camera_projections(),
+        observations,
+        MIN_JOINT_CONFIDENCE,
+        MAX_REPROJECTION_ERROR_PX,
+        MAX_FRAME_GAP_NS,
     )
 
 
 def fused_skeletons(observations) -> list[Skeleton3D]:
     """Return the triangulated then smoothed skeletons for the given observations."""
-    return smooth_skeletons(raw_skeletons(observations), SMOOTHING_WINDOW_FRAMES)
+    return smooth_skeletons(raw_skeletons(observations), SMOOTHING_WINDOW_FRAMES, MAX_FRAME_GAP_NS)
 
 
 def bone_length_spread_m(skeletons, bone) -> float:
@@ -153,18 +161,24 @@ class InterpolateKeypointsTest(unittest.TestCase):
     def test_halfway_between_frames_gives_the_midpoint(self):
         before = Keypoints2D(CameraId.SIDE_RIGHT, 0, {Joint.NOSE: (100.0, 200.0, 0.9)})
         after = Keypoints2D(CameraId.SIDE_RIGHT, 20, {Joint.NOSE: (110.0, 220.0, 0.7)})
-        halfway = interpolate_keypoints([before, after], 10)
+        halfway = interpolate_keypoints([before, after], 10, MAX_FRAME_GAP_NS)
         self.assertEqual(halfway.t_ns, 10)
         self.assertEqual(halfway.points[Joint.NOSE], (105.0, 210.0, 0.7))
 
     def test_returns_none_outside_the_recorded_frames(self):
         only_frame = Keypoints2D(CameraId.SIDE_RIGHT, 0, {Joint.NOSE: (100.0, 200.0, 0.9)})
-        self.assertIsNone(interpolate_keypoints([only_frame], 10))
+        self.assertIsNone(interpolate_keypoints([only_frame], 10, MAX_FRAME_GAP_NS))
 
     def test_drops_a_joint_missing_from_either_frame(self):
         before = Keypoints2D(CameraId.SIDE_RIGHT, 0, {Joint.NOSE: (100.0, 200.0, 0.9)})
         after = Keypoints2D(CameraId.SIDE_RIGHT, 20, {})
-        self.assertNotIn(Joint.NOSE, interpolate_keypoints([before, after], 10).points)
+        halfway = interpolate_keypoints([before, after], 10, MAX_FRAME_GAP_NS)
+        self.assertNotIn(Joint.NOSE, halfway.points)
+
+    def test_returns_none_across_lost_frames(self):
+        before = Keypoints2D(CameraId.SIDE_RIGHT, 0, {Joint.NOSE: (100.0, 200.0, 0.9)})
+        after = Keypoints2D(CameraId.SIDE_RIGHT, 500_000_000, {Joint.NOSE: (110.0, 220.0, 0.9)})
+        self.assertIsNone(interpolate_keypoints([before, after], 250_000_000, MAX_FRAME_GAP_NS))
 
 
 class TriangulateSkeletonsTest(unittest.TestCase):
@@ -207,6 +221,19 @@ class TriangulateSkeletonsTest(unittest.TestCase):
         self.assertEqual(len(skeletons_missing_ankle), 2)
         self.assertTrue(all(Joint.LEFT_HIP in skeleton.joints for skeleton in skeletons))
 
+    def test_no_skeleton_is_made_up_while_one_camera_has_lost_frames(self):
+        observations = staggered_observations()
+        right_views = observations[CameraId.SIDE_RIGHT]
+        first_ns = right_views[0].t_ns
+        lost_start_ns = first_ns + int(LOST_FRAMES_START_S * NANOSECONDS_PER_SECOND)
+        lost_end_ns = first_ns + int(LOST_FRAMES_END_S * NANOSECONDS_PER_SECOND)
+        observations[CameraId.SIDE_RIGHT] = [
+            view for view in right_views if not lost_start_ns < view.t_ns < lost_end_ns
+        ]
+        skeleton_times_ns = [skeleton.t_ns for skeleton in raw_skeletons(observations)]
+        self.assertFalse(any(lost_start_ns < t < lost_end_ns for t in skeleton_times_ns))
+        self.assertTrue(any(t > lost_end_ns for t in skeleton_times_ns))
+
 
 class SmoothSkeletonsTest(unittest.TestCase):
     def jittery_still_nose(self):
@@ -218,15 +245,34 @@ class SmoothSkeletonsTest(unittest.TestCase):
 
     def test_keeps_every_time_step(self):
         skeletons = self.jittery_still_nose()
-        smoothed = smooth_skeletons(skeletons, SMOOTHING_WINDOW_FRAMES)
+        smoothed = smooth_skeletons(skeletons, SMOOTHING_WINDOW_FRAMES, MAX_FRAME_GAP_NS)
         smoothed_times_ns = [skeleton.t_ns for skeleton in smoothed]
         self.assertEqual(smoothed_times_ns, [skeleton.t_ns for skeleton in skeletons])
 
     def test_reduces_jitter_on_a_still_joint(self):
-        smoothed = smooth_skeletons(self.jittery_still_nose(), SMOOTHING_WINDOW_FRAMES)
+        smoothed = smooth_skeletons(
+            self.jittery_still_nose(), SMOOTHING_WINDOW_FRAMES, MAX_FRAME_GAP_NS
+        )
         # Away from the ends, a 5-frame window averages 3 ups and 2 downs, or the reverse.
         for skeleton in smoothed[2:-2]:
             self.assertAlmostEqual(skeleton.joints[Joint.NOSE][2], 1.6, delta=0.0021)
+
+    def test_does_not_average_across_lost_frames(self):
+        before_gap = [
+            Skeleton3D(t_ns=i * 20_000_000, joints={Joint.NOSE: np.array([0.0, 0.0, 1.0])})
+            for i in range(5)
+        ]
+        after_gap = [
+            Skeleton3D(
+                t_ns=1_000_000_000 + i * 20_000_000, joints={Joint.NOSE: np.array([0.0, 0.0, 2.0])}
+            )
+            for i in range(5)
+        ]
+        smoothed = smooth_skeletons(
+            before_gap + after_gap, SMOOTHING_WINDOW_FRAMES, MAX_FRAME_GAP_NS
+        )
+        heights_m = [skeleton.joints[Joint.NOSE][2] for skeleton in smoothed]
+        self.assertEqual(heights_m, [1.0] * 5 + [2.0] * 5)
 
 
 class FacingCamerasTest(unittest.TestCase):
