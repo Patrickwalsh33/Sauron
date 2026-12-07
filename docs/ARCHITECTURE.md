@@ -2,7 +2,7 @@
 
 Dylan, Eddie and Paddy · CS6524 Computer Vision · December 2026
 
-This is the build reference for development. The camera layout and the reasoning behind each decision are in the design doc ("Padel serve judge: camera layouts and system architecture", Tab 1 and the "Two-camera layout" tab). This file says what to build. The work plan is in [ROADMAP.md](ROADMAP.md).
+This is the build reference for development. The camera layout and the reasoning behind each decision are in the design doc ("Padel serve judge: camera layouts and system architecture", Tab 1 and the "Two-camera layout" tab). This file says what to build. The work plan is in [ROADMAP.md](ROADMAP.md). How capture works as built: [CAPTURE.md](CAPTURE.md).
 
 ## 1. What the system does
 
