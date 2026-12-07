@@ -17,6 +17,9 @@ encoder:
   bitrate: 8000000         # about 8 Mbit/s per camera (§5)
   keyframe_interval: 46    # one IDR frame per second, so a late subscriber can start decoding
 
+publish:
+  hwm_frames: 92           # 2 s of frames queued for a slow server, then drop (PUB/SUB)
+
 check:
   max_fps_error: 0.05      # measured fps vs the fps the sensor reports (FrameDuration)
   max_mode_error: 0.5      # sensor-reported fps vs sensor.fps; catches a wrong sensor mode

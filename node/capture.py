@@ -6,6 +6,7 @@ Runs on the Pi. Picamera2 comes from apt (python3-picamera2), so create the venv
     python -m node.capture --auto                              # print AE/AWB values for config
     python -m node.capture --camera-id side_left --check 60    # record 60 s, report frame timing
     python -m node.capture --camera-id side_left               # record until Ctrl-C
+    python -m node.capture --camera-id side_left --publish tcp://*:5555   # also stream (§5)
 
 Each run writes to data/raw/: <camera_id>_<start>.h264, a .jsonl with one metadata line per frame,
 and a .session.json with the config used and a sample of the Pi's clocks (for stage 2 sync).
@@ -23,6 +24,9 @@ import time
 from itertools import pairwise
 
 import yaml
+
+from common.contracts import CameraId, FrameHeader
+from common.transport import pack
 
 try:
     from picamera2.outputs import Output
@@ -122,9 +126,13 @@ class FrameRecorder(Output):
     grows RAM until the process is stopped.
     """
 
-    def __init__(self, stem, camera_id):
+    def __init__(self, stem, camera_id, publisher=None):
         super().__init__()
         self.camera_id = camera_id
+        # ZeroMQ PUB socket or None. Used only from the encoder thread (outputframe); PUB send
+        # never blocks: past the high-water mark it drops, and the server sees the frame_number gap.
+        self.publisher = publisher
+        self.published = 0
         self.pending = collections.deque()  # filled by on_request in the camera thread
         self.h264 = open(f"{stem}.h264", "wb")
         self.meta = open(f"{stem}.jsonl", "w")
@@ -161,7 +169,18 @@ class FrameRecorder(Output):
             "keyframe": keyframe,
             "size": len(frame),
         }
-        self.writes.put((bytes(frame), line))  # copy: the encoder may reuse its buffer
+        payload = bytes(frame)  # copy: the encoder may reuse its buffer
+        if self.publisher is not None and sensor_ts is not None:  # unmatched: no header to send
+            header = FrameHeader(
+                camera_id=CameraId(self.camera_id),
+                frame_number=self.frame_number,
+                sensor_timestamp_ns=sensor_ts,
+                exposure_us=exposure_us,
+                frame_duration_us=duration_us,
+            )
+            self.publisher.send_multipart(pack(header, payload))
+            self.published += 1
+        self.writes.put((payload, line))
         self.max_backlog = max(self.max_backlog, self.writes.qsize())
         self.frame_number += 1
 
@@ -222,6 +241,7 @@ def main():
     p.add_argument("--out", default=ROOT / "data" / "raw")
     p.add_argument("--check", type=float, metavar="SECONDS", help="record, then report timing")
     p.add_argument("--auto", action="store_true", help="print AE/AWB values and exit")
+    p.add_argument("--publish", metavar="ENDPOINT", help="stream frames, e.g. tcp://*:5555")
     args = p.parse_args()
     cfg = load_config(args.config)
 
@@ -240,7 +260,15 @@ def main():
     session = {"camera_id": args.camera_id, "config": cfg, "clocks": sample_clocks()}
     pathlib.Path(f"{stem}.session.json").write_text(json.dumps(session, indent=1))
 
-    recorder = FrameRecorder(stem, args.camera_id)
+    publisher = None
+    if args.publish:
+        import zmq
+
+        publisher = zmq.Context.instance().socket(zmq.PUB)
+        publisher.setsockopt(zmq.SNDHWM, cfg["publish"]["hwm_frames"])
+        publisher.bind(args.publish)
+        print(f"publishing on {args.publish}")
+    recorder = FrameRecorder(stem, args.camera_id, publisher)
     picam2.pre_callback = recorder.on_request
     encoder = H264Encoder(
         bitrate=cfg["encoder"]["bitrate"],
@@ -259,6 +287,9 @@ def main():
         pass
     finally:
         picam2.stop_recording()
+        if publisher is not None:
+            publisher.close(linger=0)  # don't hang on exit waiting for an absent server
+            print(f"published {recorder.published} frame(s)")
 
     if args.check:
         stats = frame_stats(
