@@ -9,6 +9,7 @@ dependencies = ["numpy>=1.26", "pyyaml>=6", "pyzmq>=25", "av>=12"]
 dev = ["pytest>=8", "ruff>=0.6"]
 # Stage 4 pose model; kept optional so CI does not download model weights.
 pose = ["rtmlib>=0.0.13", "onnxruntime>=1.18", "opencv-python>=4.9"]
+calib = ["opencv-python>=4.9"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

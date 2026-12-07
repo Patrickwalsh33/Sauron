@@ -39,11 +39,12 @@ def live(socket: zmq.Socket) -> Iterator[FrameMessage]:
 
 def replay(session: pathlib.Path) -> Iterator[FrameMessage]:
     """Every recorded frame in the folder, all cameras merged in sensor-time order."""
-    streams = [_read_recording(jsonl) for jsonl in sorted(pathlib.Path(session).glob("*.jsonl"))]
+    streams = [read_recording(jsonl) for jsonl in sorted(pathlib.Path(session).glob("*.jsonl"))]
     return heapq.merge(*streams, key=lambda m: m.header.sensor_timestamp_ns)
 
 
-def _read_recording(jsonl: pathlib.Path) -> Iterator[FrameMessage]:
+def read_recording(jsonl: pathlib.Path) -> Iterator[FrameMessage]:
+    """One camera recording (<stem>.jsonl + <stem>.h264), from the server or a Pi."""
     with open(jsonl) as lines, open(jsonl.with_suffix(".h264"), "rb") as h264:
         for line in lines:
             saved = json.loads(line)

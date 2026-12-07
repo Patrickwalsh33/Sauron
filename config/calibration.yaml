@@ -1,0 +1,23 @@
+# Lens calibration (architecture §8, issue #11). Used by: python main.py calibrate-lens
+
+board:                     # ChArUco board, 251 x 185 mm: fits A4 landscape inside printer margins.
+                           # Print with --print-board, then MEASURE square_m
+  squares: [7, 5]          # columns, rows
+  square_m: 0.033          # edge of one chessboard square, measured with a ruler after printing
+  marker_m: 0.024          # edge of one ArUco marker (keeps the printed ratio to square_m)
+  dictionary: DICT_4X4_50
+
+selection:                 # which recorded frames become calibration views
+  every_nth_frame: 2       # detect on every 2nd frame (23 per second is plenty)
+  min_corners: 12          # of 24 inner corners
+  still_px: 1.0            # mean corner movement since the previous frame; rejects blur
+  min_view_spacing: 0.08   # views must differ by this fraction of the image (box corners)
+  max_views: 40
+
+model:
+  fix_k3: true             # OV5647's lens is not wide: k3 only fits noise, so hold it at 0
+
+accept:
+  max_rms_px: 0.5          # issue #11 done-when
+  outlier_factor: 2.0      # drop views with error above 2x the median, then recalibrate once
+  min_coverage: 0.75       # share of a 4x4 image grid that has corners in some view
