@@ -4,6 +4,7 @@ import sys
 
 from calib import height, lens, pose
 from server.ingest import ingest
+from server.segment import segment
 from server.sync import sync
 from tools import label_ball, synthetic_serve
 
@@ -12,6 +13,7 @@ COMMANDS = {
     "ingest": ingest.main,
     "label-ball": label_ball.main,
     "sync-check": sync.main,
+    "segment": segment.main,
     "calibrate-lens": lens.main,
     "calibrate-pose": pose.main,
     "height-check": height.main,

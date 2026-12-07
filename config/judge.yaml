@@ -3,6 +3,16 @@
 segmentation:
   seconds_before_drop: 0.5
   seconds_after_service_line: 0.5
+  # Stage 3 trigger (#18). First guesses: tune on the dev clips (#10).
+  downscale: 2             # watch frames at half size; the ball is then 3-9 px
+  roi_height_m: 2.5        # watch the box behind the service line, floor to this height
+  background_rate: 0.05    # running-average background; a ball still for ~1 s fades into it
+  min_fall_frames: 5       # the drop: the ball moves down the image this many frames running,
+  min_fall_px: 1.0         # ... by at least this much each frame (downscaled pixels)
+  min_rise_frames: 2       # the bounce: then moves up this many frames running
+  end_missing_frames: 5    # the serve ends when the ball has left the box for this many frames
+  max_serve_s: 2.0         # ... or this long after the drop
+  merge_s: 1.0             # triggers from both cameras this close together are one serve
 
 ball_detection:
   # OpenCV HSV, hue 0-179. A first guess at ball yellow; tune on the dev clips (#17).

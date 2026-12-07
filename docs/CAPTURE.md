@@ -1,9 +1,10 @@
 # Capture: from camera to server
 
 How video gets from each Raspberry Pi camera to the server, ready for the vision stages. This
-covers the capture track's work so far: issues #4 (Pi capture), #5 (frame transport), #9
-(server ingest) and #11 (lens calibration). The build reference is
-[ARCHITECTURE.md](ARCHITECTURE.md) §4, §5, §7 stage 1 and §8. How to calibrate a camera is in
+covers the capture track's work so far: issues #4 (Pi capture), #5 (frame transport), #6
+(rolling recording), #9 (server ingest), #11-#14 (calibration, sync, height check) and #18 (serve
+segmentation). The build reference is [ARCHITECTURE.md](ARCHITECTURE.md) §4, §5, §7 stages 1-3
+and §8. How to calibrate a camera is in
 [CALIBRATION.md](CALIBRATION.md).
 
 ```
@@ -282,9 +283,41 @@ centre and distortion to `config/cameras/<camera>.yaml`. `python main.py calibra
 then solves where the camera is from measured floor points; until that is run on the demo court
 (#69), the file holds the planned camera pose as a labelled placeholder.
 
-**How to do it, with the printable board: [CALIBRATION.md](CALIBRATION.md).**
+**How to do it, with the printable board: [CALIBRATION.md](CALIBRATION.md).** It also covers the
+pose and the height check (#14), the ±1 cm M1 exit test.
 
-## 6. Packages
+## 6. Serve segmentation (#18)
+
+Code: `server/segment/segment.py`, settings under `segmentation` in `config/judge.yaml`.
+
+The cameras record all the time, but the heavy stages (ball detector, pose, 3D fit) should only
+run on the 1-2 s around each serve. Stage 3 is a cheap watcher that finds the serves and cuts a
+clip for each, from 0.5 s before the drop to 0.5 s after the ball crosses the service line:
+
+```bash
+python main.py segment data/sessions/<session> --out data/serves
+```
+
+- **Only the serving area is watched**: the box behind the service line, floor to 2.5 m,
+  projected into each camera's image with its pose. So every camera needs its yaml in
+  `config/cameras/`; a camera without one is skipped.
+- **The ball** is the biggest yellow, ball-sized, round blob that differs from a running
+  background (the same colour and shape filter as the OpenCV ball detector), on frames shrunk to
+  half size.
+- **A serve starts with a drop and a bounce**: the ball moves down the image for 5+ frames, then
+  up. Carrying, rolling or tossing a ball rarely does that. It **ends** when the ball leaves the
+  box (crosses the service line after the hit), or 2 s after the drop.
+- **Either camera can trigger.** Each Pi's sensor clock counts from its own boot, so the cameras
+  can be hours apart. The offset is estimated from the order frames arrived at the server, which is
+  accurate to tens of milliseconds: plenty for cutting clips, though not for 3D (that's stage 2).
+- The drop is seen about 4 frames late, because a ball held still fades into the background; the
+  0.5 s before the drop covers it.
+
+The heavy ball detector (OpenCV or WASB, decided in #38) then runs only on these clips. The
+thresholds are first guesses: tuning them on the dev clips (#10) is what meets the done-when
+(every serve found, at most 1 false trigger per 5 minutes): issue #76.
+
+## 7. Packages
 
 | Package | Where | Used for |
 |---|---|---|
@@ -314,7 +347,7 @@ Calibration on the Pi uses its own environment instead (see [CALIBRATION.md](CAL
 process that imports both prints `objc ... implemented in both`. It only matters when capturing
 from a device through those libraries, which we never do.
 
-## 7. Commands
+## 8. Commands
 
 On the Pi (from `~/Sauron`):
 
@@ -333,9 +366,13 @@ python main.py ingest --replay data/sessions/<date_time>              # run a se
 python -m server.ingest.receiver tcp://<pi>:5555                      # quick look at a stream
 python main.py calibrate-lens --print-board calib/charuco_board.png  # see CALIBRATION.md
 python main.py calibrate-lens data/raw/<recording>_*.jsonl --camera-id side_left
+python main.py calibrate-pose data/raw/<recording>_0001.jsonl --camera-id side_left
+python main.py sync-check <left>_0001.jsonl <right>_0001.jsonl       # LED flash clock check
+python main.py height-check <left>_0001.jsonl <right>_0001.jsonl --heights 0.3 0.6 0.9
+python main.py segment data/sessions/<date_time> --out data/serves    # cut a clip per serve
 ```
 
-## 8. Status and what's next
+## 9. Status and what's next
 
 | Issue | Status |
 |---|---|
@@ -343,12 +380,13 @@ python main.py calibrate-lens data/raw/<recording>_*.jsonl --camera-id side_left
 | #5 Frame transport | Done |
 | #9 Server ingest | Code merged. Open until the M0 test: **two cameras, 5 minutes, zero dropped frames**, which needs the second Pi and the wired network |
 | #11 Lens calibration | Done. side_right calibrated; recalibration with more views is #66 ([CALIBRATION.md](CALIBRATION.md)) |
-| #6 Rolling recording | Code in review. Open until the cable-pull test on the Pi |
+| #6 Rolling recording | Done. Passed the network-drop test on the Pi |
 | #7 Wired network + chrony | Needs the switch and PoE HATs |
 | #8 Stagger spike | Needs two cameras and #7 |
-| #12 Camera pose | Code in review. Real run on the demo court is #69 |
-| #13 Sync | Code in review. Real two-camera check needs #7 and the second Pi |
-| #14 Height check | Code in review. The real run, the M1 exit, is #74 |
+| #12 Camera pose | Done. Real run on the demo court is #69 |
+| #13 Sync | Done. Real two-camera check is #71; per-row timing is #72 |
+| #14 Height check | Done. The real run, the M1 exit, is #74 |
+| #18 Serve segmentation | Code in review. Tuning on the dev clips is #76 (needs #10) |
 
 **Hardware still needed for M0:** a second Pi 4 with an OV5647 camera, a gigabit PoE switch and
 two PoE HATs.
