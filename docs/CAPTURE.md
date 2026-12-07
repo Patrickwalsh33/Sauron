@@ -271,8 +271,9 @@ recorded.
 Each lens is measured once, before mounting, from a recording of a printed **ChArUco board** (a
 chessboard with ID markers in the white squares). `python main.py calibrate-lens` reads a normal
 Pi recording, keeps still and varied views of the board, and writes the focal length, optical
-centre and distortion to `config/cameras/<camera>.yaml`. Until camera pose calibration (#12)
-exists, that file also holds the planned camera pose as a labelled placeholder.
+centre and distortion to `config/cameras/<camera>.yaml`. `python main.py calibrate-pose` (#12)
+then solves where the camera is from measured floor points; until that is run on the demo court
+(#69), the file holds the planned camera pose as a labelled placeholder.
 
 **How to do it, with the printable board: [CALIBRATION.md](CALIBRATION.md).**
 
@@ -338,7 +339,8 @@ python main.py calibrate-lens data/raw/<recording>_*.jsonl --camera-id side_left
 | #6 Rolling recording | Code in review. Open until the cable-pull test on the Pi |
 | #7 Wired network + chrony | Needs the switch and PoE HATs |
 | #8 Stagger spike | Needs two cameras and #7 |
-| #12 Camera pose, #13 Sync, #14 Height check | Next on the critical path to real 3D (M1) |
+| #12 Camera pose | Code in review. Real run on the demo court is #69 |
+| #13 Sync, #14 Height check | Next on the critical path to real 3D (M1) |
 
 **Hardware still needed for M0:** a second Pi 4 with an OV5647 camera, a gigabit PoE switch and
 two PoE HATs.

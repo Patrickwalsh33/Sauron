@@ -2,7 +2,7 @@
 
 import sys
 
-from calib import lens
+from calib import lens, pose
 from server.ingest import ingest
 from tools import label_ball, synthetic_serve
 
@@ -11,6 +11,7 @@ COMMANDS = {
     "ingest": ingest.main,
     "label-ball": label_ball.main,
     "calibrate-lens": lens.main,
+    "calibrate-pose": pose.main,
 }
 
 
