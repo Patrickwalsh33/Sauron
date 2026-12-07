@@ -33,6 +33,8 @@ skeleton:
   # Pose model confidence below which a joint is ignored; out-of-view joints scored 0.3+ (#27).
   min_joint_confidence: 0.5
   smoothing_window_frames: 5
+  # A joint whose two views disagree by more than this is dropped (e.g. one camera on the partner).
+  max_reprojection_error_px: 10.0
 
 hit_rules:
   min_break_height_m: 0.3

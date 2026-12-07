@@ -10,6 +10,7 @@ from common.geometry import project
 from server.fuse.skeleton import (
     interpolate_keypoints,
     smooth_skeletons,
+    swap_left_and_right,
     triangulate_skeletons,
 )
 from tools.synthetic_serve import NANOSECONDS_PER_SECOND, planned_cameras
@@ -18,6 +19,9 @@ FRAME_RATE_HZ = 46.0
 DURATION_S = 1.0
 PIXEL_NOISE_SD_PX = 2.0
 MIN_JOINT_CONFIDENCE = 0.5
+MAX_REPROJECTION_ERROR_PX = 10.0
+# Where a second person (the partner) stands when one camera's pose model picks them instead.
+OTHER_PERSON_SHIFT_M = np.array([0.0, 1.5, 0.0])
 SMOOTHING_WINDOW_FRAMES = 5
 MAX_JOINT_ERROR_M = 0.03
 MAX_BONE_LENGTH_SPREAD_M = 0.03
@@ -123,7 +127,9 @@ def camera_projections() -> dict[CameraId, np.ndarray]:
 
 def raw_skeletons(observations) -> list[Skeleton3D]:
     """Return the triangulated, unsmoothed skeletons for the given observations."""
-    return triangulate_skeletons(camera_projections(), observations, MIN_JOINT_CONFIDENCE)
+    return triangulate_skeletons(
+        camera_projections(), observations, MIN_JOINT_CONFIDENCE, MAX_REPROJECTION_ERROR_PX
+    )
 
 
 def fused_skeletons(observations) -> list[Skeleton3D]:
@@ -221,3 +227,35 @@ class SmoothSkeletonsTest(unittest.TestCase):
         # Away from the ends, a 5-frame window averages 3 ups and 2 downs, or the reverse.
         for skeleton in smoothed[2:-2]:
             self.assertAlmostEqual(skeleton.joints[Joint.NOSE][2], 1.6, delta=0.0021)
+
+
+class FacingCamerasTest(unittest.TestCase):
+    """The two side cameras look at the server from opposite sides of the court."""
+
+    def test_clean_views_keep_every_joint(self):
+        for skeleton in raw_skeletons(staggered_observations()):
+            self.assertEqual(set(skeleton.joints), set(Joint))
+
+    def test_a_camera_that_swaps_left_and_right_still_gives_the_true_skeleton(self):
+        observations = staggered_observations()
+        right_camera = observations[CameraId.SIDE_RIGHT]
+        observations[CameraId.SIDE_RIGHT] = [swap_left_and_right(view) for view in right_camera]
+        clean_skeletons = raw_skeletons(staggered_observations())
+        for swapped, clean in zip(raw_skeletons(observations), clean_skeletons, strict=True):
+            self.assertEqual(set(swapped.joints), set(Joint))
+            for joint in Joint:
+                np.testing.assert_allclose(swapped.joints[joint], clean.joints[joint])
+
+    def test_a_joint_seen_on_a_different_person_is_dropped(self):
+        observations = staggered_observations()
+        projection = camera_projections()[CameraId.SIDE_RIGHT]
+        mixed_up_views = []
+        for view in observations[CameraId.SIDE_RIGHT]:
+            other_person_wrist_m = true_joint_positions_m(view.t_ns)[Joint.LEFT_WRIST]
+            u, v = project(projection, other_person_wrist_m + OTHER_PERSON_SHIFT_M)
+            points = {**view.points, Joint.LEFT_WRIST: (u, v, OBSERVED_CONFIDENCE)}
+            mixed_up_views.append(Keypoints2D(view.camera_id, view.t_ns, points))
+        observations[CameraId.SIDE_RIGHT] = mixed_up_views
+        skeletons = raw_skeletons(observations)
+        self.assertTrue(all(Joint.LEFT_WRIST not in skeleton.joints for skeleton in skeletons))
+        self.assertTrue(all(Joint.LEFT_HIP in skeleton.joints for skeleton in skeletons))
