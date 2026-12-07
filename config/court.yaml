@@ -1,4 +1,32 @@
-# Court dimensions in metres (FIP). World origin is the centre of the back wall, Y toward the net.
+# Doubles padel court in metres (FIP Rules of Padel 2026, with the 2017 edition's diagrams).
+# World origin is the centre of the back wall, X across, Y toward the net, Z up.
+# Sources and reasoning: docs/replay.md.
 width_m: 10.0
 net_y_m: 10.0
 service_line_distance_from_net_m: 6.95
+line_width_m: 0.05
+centre_line_past_service_line_m: 0.20   # FIP: at least 20 cm
+net_centre_height_m: 0.88
+net_end_height_m: 0.92
+
+back_wall:
+  glass_height_m: 3.0
+  mesh_height_m: 1.0
+
+# Stepped side glass (FIP variant 1), listed from each back wall toward the net.
+side_glass_steps:
+  - {length_m: 2.0, height_m: 3.0}
+  - {length_m: 2.0, height_m: 2.0}
+# Mesh tops the side at back_wall height over the first step and at this height elsewhere.
+side_mesh_height_m: 3.0
+
+# One door per side, beside the net, in opposite halves. FIP allows 1.05-2.20 m wide:
+# measure the court we test on and replace these.
+door:
+  width_m: 1.5
+  height_m: 2.1
+
+panel_width_m: 2.0
+frame_width_m: 0.08
+wire_spacing_m: 0.045
+net_band_m: 0.055

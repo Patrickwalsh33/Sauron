@@ -36,6 +36,19 @@ class CommittedConfigTest(unittest.TestCase):
         court = load_court_config(CONFIG_DIR / "court.yaml")
         self.assertAlmostEqual(court.service_line_y_m, 3.05)
 
+    def test_court_structure_matches_the_fip_rules(self):
+        court = load_court_config(CONFIG_DIR / "court.yaml")
+        self.assertEqual(court.length_m, 20.0)
+        self.assertEqual(court.line_width_m, 0.05)
+        self.assertEqual(court.centre_line_past_service_line_m, 0.20)
+        self.assertEqual((court.net_centre_height_m, court.net_end_height_m), (0.88, 0.92))
+        self.assertEqual(court.back_wall.glass_height_m + court.back_wall.mesh_height_m, 4.0)
+        steps = [(step.length_m, step.height_m) for step in court.side_glass_steps]
+        self.assertEqual(steps, [(2.0, 3.0), (2.0, 2.0)])
+        self.assertEqual(court.side_mesh_height_m, 3.0)
+        self.assertGreaterEqual(court.door.width_m, 1.05)
+        self.assertLessEqual(court.door.width_m, 2.20)
+
     def test_judge_thresholds_match_the_architecture(self):
         judge = load_judge_config(CONFIG_DIR / "judge.yaml")
         self.assertEqual(judge.verdict.uncertainty_multiplier_k, 2.0)
