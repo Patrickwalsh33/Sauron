@@ -221,7 +221,7 @@ Contact time and height:
 ### Stage 8: Store and publish
 
 - Per serve, save a folder: the raw clips from both cameras, detections, fitted segments, skeleton, contact and verdict as JSON.
-- Publish the verdict to the umpire screen over a WebSocket.
+- Publish the verdict to the umpire screen: pushed over Server-Sent Events (one-way, standard library; `python main.py umpire`).
 
 ## 8. Calibration
 
