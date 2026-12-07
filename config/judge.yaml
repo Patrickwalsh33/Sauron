@@ -23,6 +23,12 @@ track_split:
   # A break this close to the floor while the ball is falling is a bounce, not a hit.
   max_bounce_height_m: 0.15
 
+pose:
+  # Below this mean keypoint score a detection is not a person (RTMPose's empty-frame guess is ~0.1).
+  min_person_confidence: 0.3
+  # The person detector is the slow part; boxes barely move between frames (#27).
+  detect_every_n_frames: 5
+
 skeleton:
   # Pose model confidence below which a joint is ignored; out-of-view joints scored 0.3+ (#27).
   min_joint_confidence: 0.5

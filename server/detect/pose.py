@@ -33,6 +33,23 @@ class PoseModel(Protocol):
         ...
 
 
+def most_confident_person(
+    people_points: np.ndarray, people_scores: np.ndarray, min_person_confidence: float
+) -> tuple[np.ndarray, np.ndarray] | None:
+    """Return the points and scores of the person with the highest mean score, or None.
+
+    shortcut: assumes the most confident person is the server; revisit when the partner is in view.
+    """
+    if len(people_points) == 0:
+        return None
+    person_confidences = np.mean(people_scores, axis=1)
+    best_person = int(np.argmax(person_confidences))
+    # RTMPose reports a low-confidence whole-image "person" when nobody is there.
+    if person_confidences[best_person] < min_person_confidence:
+        return None
+    return people_points[best_person], people_scores[best_person]
+
+
 def keypoints_from_model_output(
     camera_id: CameraId,
     t_ns: int,

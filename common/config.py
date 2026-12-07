@@ -85,6 +85,14 @@ class TrackSplitSettings(JsonRecord):
 
 
 @dataclass(frozen=True)
+class PoseSettings(JsonRecord):
+    """Stage 4: when a pose detection counts as a person, and how often to re-find people."""
+
+    min_person_confidence: float
+    detect_every_n_frames: int
+
+
+@dataclass(frozen=True)
 class SkeletonSettings(JsonRecord):
     """Stage 5: which pose keypoints to trust and how many frames to smooth each joint over."""
 
@@ -119,6 +127,7 @@ class JudgeConfig(JsonRecord):
     ball_detection: BallDetectionSettings
     ball_fit: BallFitSettings
     track_split: TrackSplitSettings
+    pose: PoseSettings
     skeleton: SkeletonSettings
     hit_rules: HitRuleSettings
     verdict: VerdictSettings
