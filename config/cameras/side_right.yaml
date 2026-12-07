@@ -1,0 +1,16 @@
+# side_right: lens from ChArUco calibration 2026-12-07, RMS 0.408 px over 11 views (issue #11).
+# pose: PLANNED placeholder (tools/synthetic_serve.py planned_camera); replace via #12
+camera_id: side_right
+image_width_px: 1296
+image_height_px: 972
+camera_matrix:
+- [1117.438410278563, 0.0, 722.2467761285423]
+- [0.0, 1115.802956478561, 473.4322041232502]
+- [0.0, 0.0, 1.0]
+distortion_coefficients: [-0.4178515773299381, 0.18157882351248225, -0.002241398849769939,
+  -0.000738382977497719, 0.0]
+rotation_matrix:
+- [-0.6427876096865393, 0.766044443118978, 0.0]
+- [-0.0, 0.0, -0.9999999999999999]
+- [-0.766044443118978, -0.6427876096865393, 0.0]
+translation_m: [-0.08005305697890906, 0.9999999999999999, 6.594208937247009]

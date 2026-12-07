@@ -49,6 +49,11 @@ def replay(session: pathlib.Path) -> Iterator[FrameMessage]:
         yield message
 
 
+def read_recording(jsonl: pathlib.Path) -> Iterator[FrameMessage]:
+    """One camera recording (<stem>.jsonl + <stem>.h264), from the server or a Pi."""
+    return (message for _, message in _read_recording(jsonl))
+
+
 def _read_recording(jsonl: pathlib.Path) -> Iterator[tuple[int, FrameMessage]]:
     with open(jsonl) as lines, open(jsonl.with_suffix(".h264"), "rb") as h264:
         for line in lines:

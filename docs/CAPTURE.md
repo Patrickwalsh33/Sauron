@@ -278,11 +278,22 @@ exists, that file also holds the planned camera pose as a labelled placeholder.
 | **PyAV** (`av`, wraps FFmpeg) | Server | Decoding H.264 to images. Tests also use its libx264 encoder to make real H.264 |
 | **NumPy** | Pi and server | Images and arrays; needed by the shared contracts in `common/` |
 | **PyYAML** | Pi and server | Reading `config/*.yaml` |
-| **OpenCV** (`opencv-python`) | Server, `calib` extra | ChArUco detection and lens calibration |
+| **OpenCV** (`opencv-python`) | Server (core dependency) | Ball detection (#17), ChArUco detection and lens calibration |
 | **chrony** | Pi and server, system service | Clock sync (#7) |
 
 On the Pi, create the virtual environment with `--system-site-packages` so it can see Picamera2
-from apt, then `pip install -e .`. On the server or Mac, `pip install -e ".[dev,calib]"`.
+from apt. On the server or Mac, `pip install -e ".[dev]"`.
+
+**On the Pi, install with `--no-deps`.** OpenCV is a core dependency, and installing it can
+pull in a newer NumPy that shadows the system NumPy Picamera2 is built against, breaking the
+camera. The capture environment only needs the packages that aren't already there:
+
+```bash
+python3 -m venv --system-site-packages .venv
+.venv/bin/pip install pyzmq pyyaml av && .venv/bin/pip install --no-deps -e .
+```
+
+Calibration on the Pi uses its own environment instead (see [CALIBRATION.md](CALIBRATION.md)).
 
 **Known harmless warning on macOS:** OpenCV and PyAV each bundle FFmpeg's device library, so a
 process that imports both prints `objc ... implemented in both`. It only matters when capturing
