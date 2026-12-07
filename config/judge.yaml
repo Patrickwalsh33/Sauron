@@ -1,0 +1,29 @@
+# Every tunable threshold (architecture §10). Starting values; tune them on the labelled test set.
+
+segmentation:
+  seconds_before_drop: 0.5
+  seconds_after_service_line: 0.5
+
+ball_detection:
+  # OpenCV HSV, hue 0-179. A first guess at ball yellow; tune on the dev clips (#17).
+  hsv_lower: [25, 80, 80]
+  hsv_upper: [45, 255, 255]
+  min_diameter_px: 7
+  max_diameter_px: 17
+  min_roundness: 0.6
+
+ball_fit:
+  # About 4 times the expected 2 px detection noise, so a good detection is almost never dropped.
+  max_reprojection_error_px: 8.0
+
+hit_rules:
+  min_break_height_m: 0.3
+  min_outgoing_speed_m_per_s: 8.0
+  min_wrist_distance_m: 0.4
+  max_wrist_distance_m: 0.7
+  min_outgoing_frames_for_intersection: 3
+
+verdict:
+  uncertainty_multiplier_k: 2.0
+  # A first guess: an ankle joint sits about 0.1 m up when the foot is flat. Tune in #30.
+  max_ankle_height_on_ground_m: 0.15
