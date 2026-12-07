@@ -9,7 +9,6 @@ from common.contracts import CameraId, VerdictResult
 from common.labels import (
     BallLabel,
     ServeLabel,
-    labelled_time_span_ns,
     load_serve_label,
     save_serve_label,
     with_camera_labels,
@@ -95,13 +94,3 @@ class WithCameraLabelsTest(unittest.TestCase):
             if label.camera_id == CameraId.SIDE_LEFT
         ]
         self.assertEqual(left_frames, [412, 414])
-
-
-class LabelledTimeSpanTest(unittest.TestCase):
-    def test_spans_the_first_to_last_labelled_frame_of_one_camera(self):
-        span_ns = labelled_time_span_ns(SERVE_LABEL, CameraId.SIDE_LEFT)
-        self.assertEqual(span_ns, (1_000_000_000, 1_021_712_000))
-
-    def test_is_none_when_the_camera_has_no_labels(self):
-        no_labels = with_camera_labels(SERVE_LABEL, CameraId.SIDE_RIGHT, [])
-        self.assertIsNone(labelled_time_span_ns(no_labels, CameraId.SIDE_RIGHT))

@@ -8,14 +8,16 @@ from dataclasses import replace
 from common.contracts import CameraId
 from server.ingest.ingest import SessionRecorder
 from tests.test_ingest import STEP_NS, brightness_matches_number, messages
-from tools.label_ball import frame_range_between, session_frames
+from tools.label_ball import session_frames
 
-# Each Pi counts its own frames, so the right camera's numbers start elsewhere.
+# Each Pi counts its own frames and has its own kernel clock, so both start elsewhere.
 RIGHT_FRAME_NUMBER_OFFSET = 500
+RIGHT_CLOCK_OFFSET_NS = 3_600 * 10**9
 
 
 def record_two_camera_session(folder: pathlib.Path) -> None:
-    """Record 30 frames per camera, the right camera half a frame later and numbered from 500."""
+    """Record 30 frames per camera; the right one is half a frame later, on its own numbering
+    and clock."""
     recorder = SessionRecorder(folder)
     left = list(messages(CameraId.SIDE_LEFT))
     right = [
@@ -26,7 +28,7 @@ def record_two_camera_session(folder: pathlib.Path) -> None:
                 frame_number=message.header.frame_number + RIGHT_FRAME_NUMBER_OFFSET,
             ),
         )
-        for message in messages(CameraId.SIDE_RIGHT, offset_ns=STEP_NS // 2)
+        for message in messages(CameraId.SIDE_RIGHT, offset_ns=RIGHT_CLOCK_OFFSET_NS + STEP_NS // 2)
     ]
     for left_message, right_message in zip(left, right, strict=True):
         recorder.write(left_message)
@@ -53,11 +55,3 @@ class SessionFramesTest(unittest.TestCase):
         frames = session_frames(self.session, CameraId.SIDE_RIGHT, 513, 514)
         self.assertEqual([frame.header.frame_number for frame in frames], [513, 514])
         self.assertTrue(all(frame.header.camera_id == CameraId.SIDE_RIGHT for frame in frames))
-
-    def test_the_left_cameras_labelled_time_finds_the_right_cameras_frames(self):
-        left_frames = session_frames(self.session, CameraId.SIDE_LEFT, 13, 17)
-        start_ns = left_frames[0].header.sensor_timestamp_ns
-        end_ns = left_frames[-1].header.sensor_timestamp_ns
-        right_range = frame_range_between(self.session, CameraId.SIDE_RIGHT, start_ns, end_ns)
-        # Half a frame later, so the right camera's frames 512-517 cover left frames 13-17.
-        self.assertEqual(right_range, (512, 517))

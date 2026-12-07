@@ -1,8 +1,9 @@
 """Hand labels for one serve clip, read by the eval runner (#38) and WASB fine-tuning (#33).
 
 One JSON file per serve. A frame missing from ball_labels was not labelled; a frame present
-with uv None was looked at and the ball is not visible in it. Each Pi numbers its own frames,
-so the two cameras' labels are paired in time by sensor_timestamp_ns, not by frame_number.
+with uv None was looked at and the ball is not visible in it. Each Pi numbers its own frames
+and has its own clock, so the two cameras' labels are paired in time only after stage 2 (#13)
+converts sensor_timestamp_ns to the server clock; frame numbers never pair them.
 """
 
 import json
@@ -18,8 +19,8 @@ from common.serialisation import JsonRecord
 class BallLabel(JsonRecord):
     """The ball in one camera frame: uv is the centre of its blur streak in pixels, or None.
 
-    sensor_timestamp_ns is the frame header's start of exposure, on the Pi clock (stage 2
-    converts it to server time).
+    sensor_timestamp_ns is the frame header's start of exposure on that Pi's own kernel clock;
+    stage 2 converts it to server time using the recording's clock sample.
     """
 
     camera_id: CameraId
@@ -60,18 +61,6 @@ def with_camera_labels(
     other_cameras = [label for label in serve_label.ball_labels if label.camera_id != camera_id]
     this_camera = sorted(camera_labels, key=lambda label: label.frame_number)
     return replace(serve_label, ball_labels=other_cameras + this_camera)
-
-
-def labelled_time_span_ns(serve_label: ServeLabel, camera_id: CameraId) -> tuple[int, int] | None:
-    """Return the first and last labelled sensor time for one camera, or None if it has none."""
-    times_ns = [
-        label.sensor_timestamp_ns
-        for label in serve_label.ball_labels
-        if label.camera_id == camera_id
-    ]
-    if not times_ns:
-        return None
-    return min(times_ns), max(times_ns)
 
 
 def save_serve_label(serve_label: ServeLabel, path: Path) -> None:

@@ -3,13 +3,13 @@
     python main.py label-ball data/sessions/<session> --camera side_left --serve-id <id> \\
         --verdict FAULT --contact-height-m 1.12 --first-frame 400 --last-frame 540
     python main.py label-ball data/sessions/<session> --camera side_right --serve-id <id> \\
-        --verdict FAULT --contact-height-m 1.12
+        --verdict FAULT --contact-height-m 1.12 --first-frame 9120 --last-frame 9260
 
 Click the ball to label a frame and move on. Keys: n = ball not visible, d = next, a = back,
 x = clear this frame, s = save, q = save and quit. Label one camera, then run again with the
-other camera and the same serve id: without a frame range, it opens the other camera's frames
-over the same time as the first camera's labels (each Pi numbers its own frames). A video file
-also works in place of a session folder; its frame numbers are then the frame index.
+other camera and the same serve id to add its labels to the same file. Each Pi numbers its own
+frames and has its own clock, so give each camera its own frame range for the serve. A video
+file also works in place of a session folder; its frame numbers are then the frame index.
 """
 
 import argparse
@@ -22,7 +22,6 @@ from common.contracts import CameraId, Frame, FrameHeader, VerdictResult
 from common.labels import (
     BallLabel,
     ServeLabel,
-    labelled_time_span_ns,
     load_serve_label,
     save_serve_label,
     with_camera_labels,
@@ -52,20 +51,6 @@ def session_frames(
         frames.extend(decoder.decode(message))
     frames.extend(decoder.flush())
     return [frame for frame in frames if first_frame <= frame.header.frame_number <= last_frame]
-
-
-def frame_range_between(
-    session: Path, camera_id: CameraId, start_ns: int, end_ns: int
-) -> tuple[int, int] | None:
-    """Return one camera's frame numbers covering start_ns to end_ns, one frame either side."""
-    headers = [
-        message.header for message in replay(session) if message.header.camera_id == camera_id
-    ]
-    before = [header for header in headers if header.sensor_timestamp_ns <= start_ns]
-    after = [header for header in headers if header.sensor_timestamp_ns >= end_ns]
-    if not before or not after:
-        return None
-    return before[-1].frame_number, after[0].frame_number
 
 
 def video_frames(
@@ -140,20 +125,12 @@ def label_frames(frames: list[Frame], labels_by_frame: dict[int, BallLabel], sav
     cv2.destroyAllWindows()
 
 
-def frames_to_label(arguments: argparse.Namespace, serve_label: ServeLabel) -> list[Frame]:
-    """Return the frames to label: the given range, or the other camera's labelled time."""
-    first_frame, last_frame = arguments.first_frame, arguments.last_frame
-    is_session = arguments.recording.is_dir()
-    if is_session and first_frame is None and last_frame is None:
-        other_camera = next(camera for camera in CameraId if camera != arguments.camera)
-        span_ns = labelled_time_span_ns(serve_label, other_camera)
-        if span_ns is not None:
-            frame_range = frame_range_between(arguments.recording, arguments.camera, *span_ns)
-            first_frame, last_frame = frame_range or (None, None)
-    first_frame = 0 if first_frame is None else first_frame
-    last_frame = LAST_FRAME_IN_ANY_CLIP if last_frame is None else last_frame
-    read_frames = session_frames if is_session else video_frames
-    return read_frames(arguments.recording, arguments.camera, first_frame, last_frame)
+def frames_to_label(arguments: argparse.Namespace) -> list[Frame]:
+    """Return the frames in the requested range, from a session folder or a video file."""
+    read_frames = session_frames if arguments.recording.is_dir() else video_frames
+    return read_frames(
+        arguments.recording, arguments.camera, arguments.first_frame, arguments.last_frame
+    )
 
 
 def parse_arguments() -> argparse.Namespace:
@@ -164,8 +141,8 @@ def parse_arguments() -> argparse.Namespace:
     parser.add_argument("--serve-id", required=True)
     parser.add_argument("--verdict", type=VerdictResult, required=True, choices=list(VerdictResult))
     parser.add_argument("--contact-height-m", type=float, default=None)
-    parser.add_argument("--first-frame", type=int, default=None)
-    parser.add_argument("--last-frame", type=int, default=None)
+    parser.add_argument("--first-frame", type=int, default=0)
+    parser.add_argument("--last-frame", type=int, default=LAST_FRAME_IN_ANY_CLIP)
     return parser.parse_args()
 
 
@@ -180,7 +157,7 @@ def main() -> None:
     serve_label = replace(
         serve_label, verdict=arguments.verdict, contact_height_m=arguments.contact_height_m
     )
-    frames = frames_to_label(arguments, serve_label)
+    frames = frames_to_label(arguments)
     if not frames:
         raise SystemExit(f"No {arguments.camera} frames in that range of {arguments.recording}")
     labels_by_frame = {
