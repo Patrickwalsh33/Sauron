@@ -54,11 +54,11 @@ footage; check the AGPL licence before using it.
 - The speed numbers are from a MacBook. The server runs on an NVIDIA GPU, where all three
   will be faster.
 
-## Videos
+## Video
 
-Saved locally in `data/pose-comparison/`, which git ignores because the files are large:
+[`media/pose-model-comparison.mp4`](media/pose-model-comparison.mp4): the clip with each model's
+skeleton side by side (RTMPose blue, MediaPipe red, YOLO-pose green). On this clip the three look
+nearly identical, which is why the choice comes down to speed, licence and fit with our code.
 
-- `serve.mp4`: the raw clip.
-- `side_by_side.mp4`: all three models next to each other (RTMPose blue, MediaPipe red,
-  YOLO-pose green).
-- `rtmpose.mp4`, `mediapipe.mp4`, `yolo_pose.mp4`: each model alone.
+Full-resolution versions of each model alone are kept locally in `data/pose-comparison/`, which
+git ignores because the files are large.
