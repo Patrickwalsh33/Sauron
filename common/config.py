@@ -76,6 +76,15 @@ class BallFitSettings(JsonRecord):
 
 
 @dataclass(frozen=True)
+class TrackSplitSettings(JsonRecord):
+    """Stage 5: when the ball track breaks into a new segment, and when a break is a bounce."""
+
+    min_detections_to_start_segment: int
+    consecutive_misses_for_break: int
+    max_bounce_height_m: float
+
+
+@dataclass(frozen=True)
 class SkeletonSettings(JsonRecord):
     """Stage 5: which pose keypoints to trust and how many frames to smooth each joint over."""
 
@@ -109,6 +118,7 @@ class JudgeConfig(JsonRecord):
     segmentation: SegmentationSettings
     ball_detection: BallDetectionSettings
     ball_fit: BallFitSettings
+    track_split: TrackSplitSettings
     skeleton: SkeletonSettings
     hit_rules: HitRuleSettings
     verdict: VerdictSettings

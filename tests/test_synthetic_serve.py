@@ -18,6 +18,8 @@ from tools.synthetic_serve import (
 )
 
 NOISE_FREE = CaptureSettings(pixel_noise_sd_px=0.0)
+# Camera Module 3 Wide: about 102 degrees across, so f = 648 / tan(51) at 1296 px.
+WIDE_LENS_FOCAL_LENGTH_PX = 525.0
 
 
 def segment_of(serve, kind):
@@ -66,6 +68,16 @@ class PhysicsTest(unittest.TestCase):
         self.assertEqual(self.serve.contact_t_ns, post_bounce.t_end_ns)
         self.assertLess(velocity_at(post_bounce, post_bounce.t_end_ns)[2], 0.0)
 
+    def test_missed_swing_has_no_contact_and_falls_back_to_the_floor(self):
+        serve = make_synthetic_serve(replace(self.scenario, is_missed_swing=True), NOISE_FREE)
+        self.assertEqual(
+            [segment.kind for segment in serve.segments],
+            [SegmentKind.DROP, SegmentKind.POST_BOUNCE],
+        )
+        self.assertIsNone(serve.contact_t_ns)
+        post_bounce = segment_of(serve, SegmentKind.POST_BOUNCE)
+        self.assertAlmostEqual(position_at(post_bounce, post_bounce.t_end_ns)[2], 0.0, places=6)
+
     def test_contact_above_the_bounce_apex_is_rejected(self):
         with self.assertRaises(ValueError):
             make_synthetic_serve(replace(self.scenario, contact_height_m=2.0), NOISE_FREE)
@@ -92,6 +104,13 @@ class CameraTest(unittest.TestCase):
             frames_seen(serve, camera_id, SegmentKind.OUTGOING) for camera_id in serve.detections
         ]
         self.assertGreaterEqual(max(outgoing_frames), 3)
+
+    def test_wide_lens_lets_both_cameras_follow_the_outgoing_ball(self):
+        wide_lens = replace(NOISE_FREE, focal_length_px=WIDE_LENS_FOCAL_LENGTH_PX)
+        serve = make_synthetic_serve(ServeScenario(), wide_lens)
+        for camera_id in serve.detections:
+            with self.subTest(camera=camera_id):
+                self.assertGreaterEqual(frames_seen(serve, camera_id, SegmentKind.OUTGOING), 3)
 
 
 class DetectionTest(unittest.TestCase):
