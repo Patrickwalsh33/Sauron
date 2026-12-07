@@ -1,12 +1,26 @@
 """Stage 7 judge: compare the contact height with the waist height and give the verdict.
 
 LEGAL if contact + k sigma <= waist, FAULT if contact - k sigma > waist, otherwise UNCERTAIN
-(architecture §7 stage 7). A serve whose hit rules failed is NOT_A_SERVE.
+(architecture §7 stage 7). A serve whose hit rules failed is NOT_A_SERVE. With no foot on the
+ground at contact the serve is a FAULT whatever the height (FIP Rule 6.4).
 """
 
 from common.config import VerdictSettings
-from common.contracts import Contact, Verdict, VerdictResult
+from common.contracts import Contact, Joint, Skeleton3D, Verdict, VerdictResult
 from server.contact.hit_rules import HitDecision
+from server.fuse.track_split import Z_AXIS
+
+ANKLE_JOINTS = (Joint.LEFT_ANKLE, Joint.RIGHT_ANKLE)
+
+
+def foot_on_ground(skeleton: Skeleton3D, max_ankle_height_m: float) -> bool | None:
+    """Return whether at least one ankle is near the floor, or None if no ankle was found."""
+    ankle_heights_m = [
+        skeleton.joints[joint][Z_AXIS] for joint in ANKLE_JOINTS if joint in skeleton.joints
+    ]
+    if not ankle_heights_m:
+        return None
+    return min(ankle_heights_m) <= max_ankle_height_m
 
 
 def call_from_heights(
@@ -31,6 +45,7 @@ def judge_serve(
     hit: HitDecision,
     contact: Contact | None,
     waist_height_m: float | None,
+    is_foot_on_ground: bool | None,
     settings: VerdictSettings,
 ) -> Verdict:
     """Return the verdict for one serve, with the hit rules' reasons and the call's reason."""
@@ -49,6 +64,9 @@ def judge_serve(
         f"{result} contact {contact.height_m:.3f} ± {uncertainty_m:.3f} m, "
         f"waist {waist_height_m:.3f} m, margin {margin_m:+.3f} m"
     )
+    if is_foot_on_ground is False:
+        result = VerdictResult.FAULT
+        call_reason = f"FAULT no foot on the ground at contact; height: {call_reason}"
     return Verdict(
         serve_id=serve_id,
         result=result,
@@ -56,6 +74,6 @@ def judge_serve(
         waist_height_m=waist_height_m,
         margin_m=margin_m,
         uncertainty_m=uncertainty_m,
-        foot_on_ground=None,
+        foot_on_ground=is_foot_on_ground,
         reasons=[*hit.reasons, call_reason],
     )

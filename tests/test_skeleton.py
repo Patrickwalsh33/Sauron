@@ -9,6 +9,7 @@ from common.contracts import CameraId, Joint, Keypoints2D, Skeleton3D
 from common.geometry import project
 from server.fuse.skeleton import (
     interpolate_keypoints,
+    skeleton_at,
     smooth_skeletons,
     swap_left_and_right,
     triangulate_skeletons,
@@ -305,3 +306,26 @@ class FacingCamerasTest(unittest.TestCase):
         skeletons = raw_skeletons(observations)
         self.assertTrue(all(Joint.LEFT_WRIST not in skeleton.joints for skeleton in skeletons))
         self.assertTrue(all(Joint.LEFT_HIP in skeleton.joints for skeleton in skeletons))
+
+
+class SkeletonAtTest(unittest.TestCase):
+    def two_skeletons(self, gap_ns=20_000_000):
+        """Return a nose rising from 1.0 m to 1.2 m over gap_ns."""
+        return [
+            Skeleton3D(t_ns=0, joints={Joint.NOSE: np.array([0.0, 0.0, 1.0])}),
+            Skeleton3D(t_ns=gap_ns, joints={Joint.NOSE: np.array([0.0, 0.0, 1.2])}),
+        ]
+
+    def test_interpolates_each_joint_to_the_time(self):
+        halfway = skeleton_at(self.two_skeletons(), 10_000_000, MAX_FRAME_GAP_NS)
+        self.assertEqual(halfway.t_ns, 10_000_000)
+        np.testing.assert_allclose(halfway.joints[Joint.NOSE], [0.0, 0.0, 1.1])
+
+    def test_returns_the_matching_skeleton_at_a_frame_time(self):
+        skeletons = self.two_skeletons()
+        self.assertIs(skeleton_at(skeletons, 0, MAX_FRAME_GAP_NS), skeletons[0])
+
+    def test_none_outside_the_clip_or_across_lost_frames(self):
+        self.assertIsNone(skeleton_at(self.two_skeletons(), 30_000_000, MAX_FRAME_GAP_NS))
+        lost = self.two_skeletons(gap_ns=500_000_000)
+        self.assertIsNone(skeleton_at(lost, 250_000_000, MAX_FRAME_GAP_NS))

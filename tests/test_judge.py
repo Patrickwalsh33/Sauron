@@ -5,9 +5,9 @@ import unittest
 import numpy as np
 
 from common.config import VerdictSettings
-from common.contracts import Contact, ContactMethod, VerdictResult
+from common.contracts import Contact, ContactMethod, Joint, Skeleton3D, VerdictResult
 from server.contact.hit_rules import HitDecision
-from server.judge.judge import judge_serve
+from server.judge.judge import foot_on_ground, judge_serve
 
 SETTINGS = VerdictSettings(uncertainty_multiplier_k=2.0, max_ankle_height_on_ground_m=0.15)
 WAIST_HEIGHT_M = 1.00
@@ -28,9 +28,25 @@ def contact_at(height_m: float, height_sigma_m: float = HEIGHT_SIGMA_M) -> Conta
     )
 
 
-def judge(contact: Contact | None, hit: HitDecision = HIT, waist_height_m=WAIST_HEIGHT_M):
+def judge(
+    contact: Contact | None,
+    hit: HitDecision = HIT,
+    waist_height_m=WAIST_HEIGHT_M,
+    is_foot_on_ground: bool | None = True,
+):
     """Return the verdict for one serve with the test settings."""
-    return judge_serve(SERVE_ID, hit, contact, waist_height_m, SETTINGS)
+    return judge_serve(SERVE_ID, hit, contact, waist_height_m, is_foot_on_ground, SETTINGS)
+
+
+def ankles_at(left_height_m: float, right_height_m: float) -> Skeleton3D:
+    """Return a skeleton holding only both ankles at the given heights."""
+    return Skeleton3D(
+        t_ns=0,
+        joints={
+            Joint.LEFT_ANKLE: np.array([1.4, 2.0, left_height_m]),
+            Joint.RIGHT_ANKLE: np.array([1.6, 2.0, right_height_m]),
+        },
+    )
 
 
 class FourOutcomesTest(unittest.TestCase):
@@ -74,9 +90,38 @@ class VerdictFieldsTest(unittest.TestCase):
         self.assertAlmostEqual(verdict.waist_height_m, WAIST_HEIGHT_M)
         self.assertAlmostEqual(verdict.margin_m, 0.10)
         self.assertAlmostEqual(verdict.uncertainty_m, 0.02)
-        self.assertIsNone(verdict.foot_on_ground)
+        self.assertTrue(verdict.foot_on_ground)
 
     def test_keeps_the_hit_rule_reasons_then_adds_the_call(self):
         verdict = judge(contact_at(0.90))
         self.assertEqual(verdict.reasons[:-1], HIT.reasons)
         self.assertIn("LEGAL", verdict.reasons[-1])
+
+
+class FootOnGroundTest(unittest.TestCase):
+    def test_one_ankle_near_the_floor_is_enough(self):
+        self.assertTrue(
+            foot_on_ground(ankles_at(0.08, 0.40), SETTINGS.max_ankle_height_on_ground_m)
+        )
+
+    def test_both_ankles_raised_is_a_jump(self):
+        self.assertFalse(
+            foot_on_ground(ankles_at(0.30, 0.40), SETTINGS.max_ankle_height_on_ground_m)
+        )
+
+    def test_unknown_without_an_ankle(self):
+        no_ankles = Skeleton3D(t_ns=0, joints={})
+        self.assertIsNone(foot_on_ground(no_ankles, SETTINGS.max_ankle_height_on_ground_m))
+
+
+class FootFaultTest(unittest.TestCase):
+    def test_no_foot_on_the_ground_is_a_fault_even_below_the_waist(self):
+        verdict = judge(contact_at(0.80), is_foot_on_ground=False)
+        self.assertEqual(verdict.result, VerdictResult.FAULT)
+        self.assertFalse(verdict.foot_on_ground)
+        self.assertIn("foot", verdict.reasons[-1])
+
+    def test_an_unknown_foot_leaves_the_height_call(self):
+        verdict = judge(contact_at(0.80), is_foot_on_ground=None)
+        self.assertEqual(verdict.result, VerdictResult.LEGAL)
+        self.assertIsNone(verdict.foot_on_ground)
