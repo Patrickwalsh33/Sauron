@@ -109,6 +109,10 @@ class FootOnGroundTest(unittest.TestCase):
             foot_on_ground(ankles_at(0.30, 0.40), SETTINGS.max_ankle_height_on_ground_m)
         )
 
+    def test_answer_is_a_plain_bool_so_the_verdict_saves_as_json(self):
+        answer = foot_on_ground(ankles_at(0.08, 0.40), SETTINGS.max_ankle_height_on_ground_m)
+        self.assertIs(type(answer), bool)
+
     def test_unknown_without_an_ankle(self):
         no_ankles = Skeleton3D(t_ns=0, joints={})
         self.assertIsNone(foot_on_ground(no_ankles, SETTINGS.max_ankle_height_on_ground_m))
