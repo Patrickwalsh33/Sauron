@@ -1,0 +1,23 @@
+"""Entry point for the padel serve judge: picks a command and hands over to its module."""
+
+import sys
+
+from tools import synthetic_serve
+
+COMMANDS = {
+    "synthetic-serve": synthetic_serve.main,
+}
+
+
+def main() -> None:
+    """Run the command named by the first argument, passing it the remaining arguments."""
+    if len(sys.argv) < 2 or sys.argv[1] not in COMMANDS:
+        raise SystemExit(f"usage: python main.py {{{','.join(COMMANDS)}}} [arguments]")
+    command_name = sys.argv[1]
+    # Each command parses sys.argv itself, so drop the command name before handing over.
+    sys.argv = [f"main.py {command_name}", *sys.argv[2:]]
+    COMMANDS[command_name]()
+
+
+if __name__ == "__main__":
+    main()
