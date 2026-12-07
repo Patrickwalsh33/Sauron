@@ -61,14 +61,24 @@ cd ~/Sauron && git pull
 .venv/bin/python -m node.capture --camera-id side_left       # Ctrl-C after 60-90 s
 ```
 
-Use `--camera-id side_right` for the other camera. While it records, hold the board at about
-**20 different poses** and **keep it still for about a second at each one**. Only still frames
-are used, because moving frames are blurred. Cover:
+**The camera ID sticks to the physical camera.** Whatever ID you calibrate a camera under is
+the ID it must always stream under, or the server applies the wrong lens. Label each camera and
+its Pi (`side_right`, `side_left`) with tape. The first camera, calibrated on 2026-12-07, is
+**side_right**.
 
+While it records, hold the board at about **20 different poses** and **keep it completely still
+for 2 full seconds at each one**. Only still frames are used. Cover:
+
+- **all four corners and every edge of the picture**, pushed right to the edge, even partly out
+  of the picture. This is where the distortion is, so it matters most
+- **tilted 40° or more** left, right, up and down. Tilt is what pins down the focal length, and
+  gentle tilts leave it uncertain
 - **near and far**: about 30 cm to 1 m from the camera
-- **all four corners and every edge of the picture**, not just the middle. This is where the
-  distortion is, so it matters most
-- **tilted**: up to about 45° left, right, up and down
+- **in view the whole time**: frames without the board are wasted
+
+Lessons from the first run: of about 2000 frames, 874 were rejected because the board was moving,
+878 had no board in view, and only 11 views were used. Holding still and tilting harder are what
+make the difference.
 
 It prints the recording's name, for example `data/raw/side_left_20261208_101500.h264`.
 
@@ -111,7 +121,7 @@ git commit -m "Lens calibration for side_left"   # paste the PASS output into th
 
 | Message | Fix |
 |---|---|
-| `fewer than 10 still views` | Hold the board still for longer at each pose (a full second) |
+| `fewer than 10 still views` | Hold the board completely still for 2 full seconds at each pose |
 | `coverage ...%: show the board in the corners and edges too` | Re-record, spending more poses near the corners and edges of the picture |
 | `RMS ... > 0.5 px` | Check the board is flat and `square_m` was measured correctly; re-record with more varied tilts |
 
@@ -131,5 +141,8 @@ affect the lens measurement.
 - **Changing the board:** the board's size and dictionary are in `config/calibration.yaml`. If
   you change them, regenerate the image with
   `python main.py calibrate-lens --print-board calib/charuco_board.png` and print it again.
+- **This camera's lens is wider than the standard OV5647 lens:** it measured fx ≈ 1117 px
+  (about 60° across) with strong barrel distortion (k1 ≈ −0.42), against about 54° for the
+  standard lens. That's fine, because calibration measures whatever lens is fitted.
 - **Settings** for which frames are used and what counts as PASS are in
   `config/calibration.yaml` (`selection`, `model`, `accept`).
