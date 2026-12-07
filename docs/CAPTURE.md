@@ -238,9 +238,16 @@ nanoseconds. To compare frames from two cameras they must be on one clock:
 1. **chrony** (#7) keeps each Pi's wall clock in step with the server. The target is well under a
    millisecond; it hasn't been measured yet, because #7 needs the wired network.
 2. Each recording's `session.json` samples the Pi's kernel clocks and wall clock at the same moment.
-3. **Stage 2** (#13) uses these to convert sensor timestamps to the server clock, takes the middle
-   of the exposure as the frame's time, and checks the result each session with a shared visual
-   event (an LED flash or a ball hitting the floor).
+3. **Stage 2** (#13, `server/sync/sync.py`) converts sensor timestamps to the server clock:
+   sensor time + (wall clock − kernel clock from `session.json`) + half the exposure, which is the
+   middle of the exposure. Each session it checks this with an **LED flash** both cameras see
+   (`python main.py sync-check <left>.jsonl <right>.jsonl`): the first flash sets a small
+   per-camera correction, and every later flash must then agree within 1 ms.
+   - The sensor reads its rows one after another (rolling shutter), so the row where the flash
+     first appears times it to one row (~21 µs), not one frame (21.7 ms). The time per row is
+     `line_time_us` in `config/sync.yaml`, still to be measured.
+   - A flash that switches on in the ~1.3 ms gap between frames lights the whole frame at once.
+     Its time is uncertain, so the check leaves it out. Flash a few times, a second or two apart.
 
 ### Why stagger the cameras
 
@@ -340,7 +347,8 @@ python main.py calibrate-lens data/raw/<recording>_*.jsonl --camera-id side_left
 | #7 Wired network + chrony | Needs the switch and PoE HATs |
 | #8 Stagger spike | Needs two cameras and #7 |
 | #12 Camera pose | Code in review. Real run on the demo court is #69 |
-| #13 Sync, #14 Height check | Next on the critical path to real 3D (M1) |
+| #13 Sync | Code in review. Real two-camera check needs #7 and the second Pi |
+| #14 Height check | Next on the critical path to real 3D (M1) |
 
 **Hardware still needed for M0:** a second Pi 4 with an OV5647 camera, a gigabit PoE switch and
 two PoE HATs.
