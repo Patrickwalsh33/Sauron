@@ -315,7 +315,7 @@ python main.py segment data/sessions/<session> --out data/serves
 
 The heavy ball detector (OpenCV or WASB, decided in #38) then runs only on these clips. The
 thresholds are first guesses: tuning them on the dev clips (#10) is what meets the done-when
-(every serve found, at most 1 false trigger per 5 minutes).
+(every serve found, at most 1 false trigger per 5 minutes): issue #76.
 
 ## 7. Packages
 
@@ -386,7 +386,7 @@ python main.py segment data/sessions/<date_time> --out data/serves    # cut a cl
 | #12 Camera pose | Done. Real run on the demo court is #69 |
 | #13 Sync | Done. Real two-camera check is #71; per-row timing is #72 |
 | #14 Height check | Done. The real run, the M1 exit, is #74 |
-| #18 Serve segmentation | Code in review. Tuning on the dev clips needs #10 |
+| #18 Serve segmentation | Code in review. Tuning on the dev clips is #76 (needs #10) |
 
 **Hardware still needed for M0:** a second Pi 4 with an OV5647 camera, a gigabit PoE switch and
 two PoE HATs.
