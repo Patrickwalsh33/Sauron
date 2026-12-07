@@ -23,3 +23,4 @@ check:
   max_jitter_us: 100       # std dev of the frame interval
   gap_factor: 1.5          # an interval over 1.5x nominal counts as a dropped frame
   max_encoder_skew_us: 100 # encoder and sensor timestamps must advance together
+  max_leftover: 1          # last capture can miss the encoder at stop

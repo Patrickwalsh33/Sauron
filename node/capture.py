@@ -15,8 +15,10 @@ import argparse
 import collections
 import json
 import pathlib
+import queue
 import statistics
 import sys
+import threading
 import time
 from itertools import pairwise
 
@@ -99,7 +101,10 @@ def check_failures(stats, cfg, unmatched=0, leftover=0):
         failures.append(f"encoder/sensor skew {stats['encoder_skew_us']:.0f} us: pairing is off")
     if unmatched:
         failures.append(f"{unmatched} encoded frame(s) had no metadata")
-    if leftover:  # a frame the encoder never emitted shifts every later pairing by one
+    # ponytail: the last capture can miss the encoder at stop_recording(), so a tail of
+    # max_leftover is allowed. Ceiling: this can't tell that apart from the encoder skipping the
+    # very first frame (also skew 0, leftover 1). Pair by timestamp if that ever shows up.
+    if leftover > c["max_leftover"]:
         failures.append(f"{leftover} captured frame(s) never encoded: pairing is off")
     return failures
 
@@ -110,6 +115,11 @@ class FrameRecorder(Output):
     ponytail: pairs by order (FIFO). The Pi encoder emits frames in capture order with no
     B-frames. --check verifies it on real hardware: encoder_skew catches a slip mid-stream, and
     leftover metadata at the end catches a frame the encoder never emitted.
+
+    Disk writes happen on a writer thread: an SD-card stall inside outputframe backs up the
+    encoder until the camera runs out of buffers and drops frames (seen on the Pi, 2026-12-07).
+    ponytail: the queue is unbounded (~1 MB/s of H.264), fine for stalls of seconds; a dead disk
+    grows RAM until the process is stopped.
     """
 
     def __init__(self, stem, camera_id):
@@ -123,6 +133,10 @@ class FrameRecorder(Output):
         self.sensor_ts = []
         self.durations = []
         self.encoder_ts = []
+        self.max_backlog = 0  # deepest the write queue got; shows how long the disk stalled
+        self.writes = queue.Queue()
+        self.writer = threading.Thread(target=self._write_loop, daemon=True)
+        self.writer.start()
 
     def on_request(self, request):
         """Picamera2 pre_callback: runs before the request is handed to the encoder."""
@@ -138,7 +152,6 @@ class FrameRecorder(Output):
         else:  # keep the video, flag the frame; --check fails on it
             sensor_ts = exposure_us = duration_us = None
             self.unmatched += 1
-        self.h264.write(frame)
         line = {
             "camera_id": self.camera_id,
             "frame_number": self.frame_number,
@@ -148,11 +161,20 @@ class FrameRecorder(Output):
             "keyframe": keyframe,
             "size": len(frame),
         }
-        self.meta.write(json.dumps(line) + "\n")
+        self.writes.put((bytes(frame), line))  # copy: the encoder may reuse its buffer
+        self.max_backlog = max(self.max_backlog, self.writes.qsize())
         self.frame_number += 1
 
+    def _write_loop(self):
+        while (item := self.writes.get()) is not None:
+            frame, line = item
+            self.h264.write(frame)
+            self.meta.write(json.dumps(line) + "\n")
+
     def stop(self):
-        super().stop()
+        getattr(super(), "stop", lambda: None)()  # no base Output off the Pi (tests)
+        self.writes.put(None)  # flush everything queued, then close
+        self.writer.join()
         self.h264.close()
         self.meta.close()
 
@@ -247,6 +269,7 @@ def main():
         )
         for k, v in stats.items():
             print(f"{k:>18}: {v:.3f}" if isinstance(v, float) else f"{k:>18}: {v}")
+        print(f"{'max_write_backlog':>18}: {recorder.max_backlog} frame(s)")
         failures = check_failures(stats, cfg, recorder.unmatched, len(recorder.pending))
         print("PASS" if not failures else "FAIL: " + "; ".join(failures))
         sys.exit(1 if failures else 0)

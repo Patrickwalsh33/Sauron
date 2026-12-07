@@ -1,8 +1,18 @@
 """Camera-free checks for node/capture.py: config -> controls, and the --check timing report."""
 
+import json
+import pathlib
+import tempfile
+import time
 import unittest
 
-from node.capture import camera_controls, check_failures, frame_stats, load_config
+from node.capture import (
+    FrameRecorder,
+    camera_controls,
+    check_failures,
+    frame_stats,
+    load_config,
+)
 
 CFG = load_config()
 GAP = CFG["check"]["gap_factor"]
@@ -56,11 +66,53 @@ class FrameStatsTest(unittest.TestCase):
         failures = check_failures(frame_stats(sensor, encoder, durations, GAP), CFG)
         self.assertTrue(any("pairing" in f for f in failures))
 
-    def test_frame_never_encoded_is_caught(self):
+    def test_frames_never_encoded_beyond_stop_tail_are_caught(self):
         stats = frame_stats(*run(100), GAP)
-        failures = check_failures(stats, CFG, leftover=1)
+        self.assertEqual(check_failures(stats, CFG, leftover=1), [])  # tail frame at stop: ok
+        failures = check_failures(stats, CFG, leftover=2)
         self.assertTrue(any("never encoded" in f for f in failures))
 
     def test_unmatched_frames_fail(self):
         stats = frame_stats(*run(100), GAP)
         self.assertTrue(check_failures(stats, CFG, unmatched=2))
+
+
+class FakeRequest:
+    def __init__(self, ts):
+        self.ts = ts
+
+    def get_metadata(self):
+        return {"SensorTimestamp": self.ts, "ExposureTime": 1993, "FrameDuration": OV5647_US}
+
+
+class StallingFile:
+    """Stands in for an SD card that pauses on the first write."""
+
+    def __init__(self, stall_s):
+        self.stall_s, self.chunks = stall_s, []
+
+    def write(self, data):
+        if not self.chunks:
+            time.sleep(self.stall_s)
+        self.chunks.append(data)
+
+    def close(self):
+        pass
+
+
+class FrameRecorderTest(unittest.TestCase):
+    def test_disk_stall_does_not_block_encoder_and_loses_nothing(self):
+        with tempfile.TemporaryDirectory() as d:
+            rec = FrameRecorder(pathlib.Path(d) / "cam", "side_left")
+            rec.h264.close()
+            rec.h264 = StallingFile(stall_s=0.5)
+            start = time.monotonic()
+            for i in range(50):
+                rec.on_request(FakeRequest(10**12 + i * OV5647_US * 1000))
+                rec.outputframe(bytes([i]) * 10, keyframe=i == 0, timestamp=i * OV5647_US)
+            self.assertLess(time.monotonic() - start, 0.25)  # encoder side never waited
+            rec.stop()
+            self.assertEqual(rec.h264.chunks, [bytes([i]) * 10 for i in range(50)])
+            lines = (pathlib.Path(d) / "cam.jsonl").read_text().splitlines()
+            self.assertEqual([json.loads(x)["frame_number"] for x in lines], list(range(50)))
+            self.assertGreater(rec.max_backlog, 1)
