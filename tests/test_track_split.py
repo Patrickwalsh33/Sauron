@@ -8,6 +8,7 @@ from common.contracts import CameraId, SegmentKind
 from server.fuse.track_split import BreakKind, split_track
 from tools.synthetic_serve import (
     CaptureSettings,
+    Finish,
     ServeScenario,
     make_synthetic_serve,
     planned_cameras,
@@ -15,7 +16,10 @@ from tools.synthetic_serve import (
 
 FIT_SETTINGS = BallFitSettings(max_reprojection_error_px=8.0)
 SPLIT_SETTINGS = TrackSplitSettings(
-    min_detections_to_start_segment=6, consecutive_misses_for_break=2, max_bounce_height_m=0.15
+    min_detections_to_start_segment=6,
+    consecutive_misses_for_break=2,
+    max_bounce_height_m=0.15,
+    min_hit_speed_toward_net_m_per_s=8.0,
 )
 WIDE_LENS_FOCAL_LENGTH_PX = 525.0
 WIDE_LENS = CaptureSettings(focal_length_px=WIDE_LENS_FOCAL_LENGTH_PX)
@@ -79,26 +83,42 @@ class WideLensSplitTest(unittest.TestCase):
 
 
 class StockLensSplitTest(unittest.TestCase):
-    def test_hit_is_found_and_one_camera_tail_is_left_for_the_fallback_fit(self):
+    def test_one_camera_outgoing_tail_has_no_direction_so_is_left_for_the_fallback_fit(self):
         _, track = split_serve(ServeScenario(), CaptureSettings(seed=0))
         self.assertEqual(
             [fit.segment.kind for fit in track.segments],
             [SegmentKind.DROP, SegmentKind.POST_BOUNCE],
         )
+        self.assertEqual([track_break.kind for track_break in track.breaks], [BreakKind.BOUNCE])
         self.assertEqual(
-            [track_break.kind for track_break in track.breaks], [BreakKind.BOUNCE, BreakKind.HIT]
+            {detection.camera_id for detection in track.unfitted_detections}, {CameraId.SIDE_RIGHT}
         )
-        self.assertGreater(len(track.trailing_detections), 0)
-        self.assertEqual(
-            {detection.camera_id for detection in track.trailing_detections}, {CameraId.SIDE_RIGHT}
-        )
+
+
+class RoutineSplitTest(unittest.TestCase):
+    def test_bounce_and_catch_routine_ends_with_a_bounce_then_a_hit(self):
+        routine = replace(ServeScenario(), pre_serve_bounce_catches=2)
+        for seed in range(5):
+            _, track = split_serve(routine, replace(WIDE_LENS, seed=seed))
+            break_kinds = [track_break.kind for track_break in track.breaks]
+            with self.subTest(seed=seed):
+                self.assertEqual(break_kinds[-2:], [BreakKind.BOUNCE, BreakKind.HIT])
+                self.assertEqual(break_kinds.count(BreakKind.HIT), 1)
+                self.assertGreaterEqual(break_kinds.count(BreakKind.BOUNCE), 3)
+
+    def test_hand_throw_reaches_the_net_direction_without_a_bounce_just_before(self):
+        throw = replace(ServeScenario(), finish=Finish.CATCH_AND_THROW)
+        _, track = split_serve(throw, replace(WIDE_LENS, pixel_noise_sd_px=0.0))
+        break_kinds = [track_break.kind for track_break in track.breaks]
+        first_hit_index = break_kinds.index(BreakKind.HIT)
+        self.assertNotEqual(break_kinds[first_hit_index - 1], BreakKind.BOUNCE)
 
 
 class MissedSwingTest(unittest.TestCase):
     def test_missed_swing_has_no_hit_break(self):
         for seed in range(10):
             _, track = split_serve(
-                replace(ServeScenario(), is_missed_swing=True), CaptureSettings(seed=seed)
+                replace(ServeScenario(), finish=Finish.MISSED_SWING), CaptureSettings(seed=seed)
             )
             with self.subTest(seed=seed):
                 self.assertNotIn(BreakKind.HIT, [track_break.kind for track_break in track.breaks])
