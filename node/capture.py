@@ -18,6 +18,7 @@ import json
 import math
 import pathlib
 import queue
+import signal
 import statistics
 import sys
 import threading
@@ -240,6 +241,28 @@ def sample_clocks():
     }
 
 
+STOP_SIGNALS = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
+
+
+def stop_on_signals():
+    """Turn Ctrl-C, kill and a closed terminal into KeyboardInterrupt, so the recording is closed.
+
+    Without this only SIGINT stopped cleanly: SIGTERM or SIGHUP killed the process with the
+    current segment's .jsonl still in its write buffer (about 50 frames lost, seen 2026-12-07).
+    SIGINT is set too because a background job started from a script inherits it as ignored.
+    After the first signal the rest are ignored, so a second Ctrl-C can't cut the flush short;
+    kill -9 still works if the camera ever hangs on stop.
+    """
+
+    def handler(signum, frame):
+        for s in STOP_SIGNALS:
+            signal.signal(s, signal.SIG_IGN)
+        raise KeyboardInterrupt
+
+    for s in STOP_SIGNALS:
+        signal.signal(s, handler)
+
+
 def video_config(picam2, cfg, controls):
     size = tuple(cfg["sensor"]["size"])
     return picam2.create_video_configuration(
@@ -315,6 +338,7 @@ def main():
         repeat=True,  # SPS/PPS before every keyframe, so a stream can be joined mid-way
         iperiod=cfg["encoder"]["keyframe_interval"],
     )
+    stop_on_signals()
     picam2.start_recording(encoder, recorder)  # starts the encoder before the camera
     print(f"recording {stem}_NNNN.h264, {rec['segment_s']} s segments (Ctrl-C to stop)")
     try:

@@ -1,7 +1,11 @@
 """Camera-free checks for node/capture.py: config -> controls, and the --check timing report."""
 
 import json
+import os
 import pathlib
+import signal
+import subprocess
+import sys
 import tempfile
 import time
 import unittest
@@ -139,3 +143,59 @@ class FrameRecorderTest(unittest.TestCase):
                 self.assertEqual(len(h264), sum(x["size"] for x in lines))
                 numbers += [x["frame_number"] for x in lines]
             self.assertEqual(numbers, list(range(36, 50)))  # no frame lost across the cut
+
+
+# Mirrors main(): signals installed, frames recorded until interrupted, recorder stopped in finally.
+CHILD = """
+import pathlib, sys, time
+from node.capture import FrameRecorder, stop_on_signals
+stop_on_signals()
+rec = FrameRecorder(pathlib.Path(sys.argv[1]) / "cam", "side_left")
+print("ready", flush=True)
+try:
+    i = 0
+    while True:
+        rec.outputframe(bytes([i % 256]) * 100, keyframe=i == 0, timestamp=i)
+        i += 1
+        time.sleep(0.001)
+except KeyboardInterrupt:
+    pass
+finally:
+    rec.stop()
+"""
+
+
+class StopOnSignalsTest(unittest.TestCase):
+    """Every way the capture gets stopped must leave .h264 and .jsonl in step (step 2 check)."""
+
+    def stop_with(self, sig, ignore_sigint=False):
+        with tempfile.TemporaryDirectory() as d:
+            # A background job from a script inherits SIGINT ignored: reproduce that.
+            pre = (lambda: signal.signal(signal.SIGINT, signal.SIG_IGN)) if ignore_sigint else None
+            child = subprocess.Popen(
+                [sys.executable, "-c", CHILD, d],
+                stdout=subprocess.PIPE,
+                text=True,
+                preexec_fn=pre,
+                cwd=pathlib.Path(__file__).resolve().parent.parent,
+            )
+            self.assertEqual(child.stdout.readline().strip(), "ready")
+            time.sleep(0.3)
+            os.kill(child.pid, sig)
+            self.assertEqual(child.wait(timeout=10), 0)
+            lines = [
+                json.loads(x) for x in pathlib.Path(d, "cam_0001.jsonl").read_text().splitlines()
+            ]
+            self.assertGreater(len(lines), 10)
+            self.assertEqual(
+                sum(x["size"] for x in lines), pathlib.Path(d, "cam_0001.h264").stat().st_size
+            )
+
+    def test_sigterm(self):
+        self.stop_with(signal.SIGTERM)
+
+    def test_sighup(self):
+        self.stop_with(signal.SIGHUP)
+
+    def test_sigint_when_inherited_ignored(self):
+        self.stop_with(signal.SIGINT, ignore_sigint=True)
