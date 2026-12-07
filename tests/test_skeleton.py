@@ -1,0 +1,223 @@
+"""Checks that 2D keypoints from both cameras become a stable, accurate 3D skeleton."""
+
+import math
+import unittest
+
+import numpy as np
+
+from common.contracts import CameraId, Joint, Keypoints2D, Skeleton3D
+from common.geometry import project
+from server.fuse.skeleton import (
+    interpolate_keypoints,
+    smooth_skeletons,
+    triangulate_skeletons,
+)
+from tools.synthetic_serve import NANOSECONDS_PER_SECOND, planned_cameras
+
+FRAME_RATE_HZ = 46.0
+DURATION_S = 1.0
+PIXEL_NOISE_SD_PX = 2.0
+MIN_JOINT_CONFIDENCE = 0.5
+SMOOTHING_WINDOW_FRAMES = 5
+MAX_JOINT_ERROR_M = 0.03
+MAX_BONE_LENGTH_SPREAD_M = 0.03
+# Hip width lies across the court, the axis the facing side cameras pin down least (about 2x
+# the height error). Measured 3-6 cm over 20 noise seeds; the judge only uses hip height.
+MAX_HIP_WIDTH_SPREAD_M = 0.06
+OBSERVED_CONFIDENCE = 0.9
+UNSURE_CONFIDENCE = 0.1
+SWING_AMPLITUDE_RAD = 1.2
+SWING_FREQUENCY_HZ = 1.0
+
+# A standing server facing the net (+Y); their right is +X. Offsets from the feet, in metres.
+STANDING_OFFSETS_M = {
+    Joint.NOSE: (0.0, 0.1, 1.65),
+    Joint.LEFT_SHOULDER: (-0.2, 0.0, 1.45),
+    Joint.RIGHT_SHOULDER: (0.2, 0.0, 1.45),
+    Joint.LEFT_ELBOW: (-0.25, 0.0, 1.15),
+    Joint.RIGHT_ELBOW: (0.25, 0.0, 1.15),
+    Joint.LEFT_WRIST: (-0.28, 0.05, 0.9),
+    Joint.RIGHT_WRIST: (0.28, 0.05, 0.9),
+    Joint.LEFT_HIP: (-0.1, 0.0, 0.95),
+    Joint.RIGHT_HIP: (0.1, 0.0, 0.95),
+    Joint.LEFT_KNEE: (-0.1, 0.02, 0.5),
+    Joint.RIGHT_KNEE: (0.1, 0.02, 0.5),
+    Joint.LEFT_ANKLE: (-0.1, 0.0, 0.08),
+    Joint.RIGHT_ANKLE: (0.1, 0.0, 0.08),
+}
+FEET_START_M = np.array([1.5, 2.0, 0.0])
+WALKING_VELOCITY_M_PER_S = np.array([0.0, 0.4, 0.0])
+SWINGING_JOINTS = (Joint.RIGHT_ELBOW, Joint.RIGHT_WRIST)
+LIMB_BONES = [
+    (Joint.LEFT_SHOULDER, Joint.LEFT_ELBOW),
+    (Joint.LEFT_ELBOW, Joint.LEFT_WRIST),
+    (Joint.RIGHT_SHOULDER, Joint.RIGHT_ELBOW),
+    (Joint.RIGHT_ELBOW, Joint.RIGHT_WRIST),
+    (Joint.LEFT_HIP, Joint.LEFT_KNEE),
+    (Joint.LEFT_KNEE, Joint.LEFT_ANKLE),
+    (Joint.RIGHT_HIP, Joint.RIGHT_KNEE),
+    (Joint.RIGHT_KNEE, Joint.RIGHT_ANKLE),
+]
+HIP_WIDTH = (Joint.LEFT_HIP, Joint.RIGHT_HIP)
+
+
+def true_joint_positions_m(t_ns: int) -> dict[Joint, np.ndarray]:
+    """Return the synthetic server's joints: walking forward while swinging the right arm."""
+    elapsed_s = t_ns / NANOSECONDS_PER_SECOND
+    feet_m = FEET_START_M + WALKING_VELOCITY_M_PER_S * elapsed_s
+    swing_rad = SWING_AMPLITUDE_RAD * math.sin(2 * math.pi * SWING_FREQUENCY_HZ * elapsed_s)
+    # Rotation about the X axis through the right shoulder keeps the arm's bone lengths fixed.
+    swing = np.array(
+        [
+            [1.0, 0.0, 0.0],
+            [0.0, math.cos(swing_rad), -math.sin(swing_rad)],
+            [0.0, math.sin(swing_rad), math.cos(swing_rad)],
+        ]
+    )
+    shoulder_offset = np.array(STANDING_OFFSETS_M[Joint.RIGHT_SHOULDER])
+    positions = {}
+    for joint, offset in STANDING_OFFSETS_M.items():
+        offset = np.array(offset)
+        if joint in SWINGING_JOINTS:
+            offset = shoulder_offset + swing @ (offset - shoulder_offset)
+        positions[joint] = feet_m + offset
+    return positions
+
+
+def frame_times_ns(offset_frames: float) -> list[int]:
+    """Return each frame time over the clip for a camera started offset_frames late."""
+    frame_period_ns = NANOSECONDS_PER_SECOND / FRAME_RATE_HZ
+    frame_count = int(DURATION_S * FRAME_RATE_HZ)
+    return [round((i + offset_frames) * frame_period_ns) for i in range(frame_count)]
+
+
+def observed_keypoints(
+    camera_id: CameraId, offset_frames: float, random: np.random.Generator
+) -> list[Keypoints2D]:
+    """Return what one camera's pose model would report: projected joints plus pixel noise."""
+    projection = planned_cameras()[camera_id].projection_matrix
+    keypoints_sequence = []
+    for t_ns in frame_times_ns(offset_frames):
+        points = {}
+        for joint, position_m in true_joint_positions_m(t_ns).items():
+            u, v = project(projection, position_m)
+            noise_u, noise_v = random.normal(0.0, PIXEL_NOISE_SD_PX, size=2)
+            points[joint] = (u + noise_u, v + noise_v, OBSERVED_CONFIDENCE)
+        keypoints_sequence.append(Keypoints2D(camera_id=camera_id, t_ns=t_ns, points=points))
+    return keypoints_sequence
+
+
+def staggered_observations(seed: int = 0) -> dict[CameraId, list[Keypoints2D]]:
+    """Return both cameras' keypoints, the right camera half a frame behind the left."""
+    random = np.random.default_rng(seed)
+    return {
+        CameraId.SIDE_LEFT: observed_keypoints(CameraId.SIDE_LEFT, 0.0, random),
+        CameraId.SIDE_RIGHT: observed_keypoints(CameraId.SIDE_RIGHT, 0.5, random),
+    }
+
+
+def camera_projections() -> dict[CameraId, np.ndarray]:
+    """Return the planned cameras' projection matrices, keyed by id."""
+    return {camera_id: camera.projection_matrix for camera_id, camera in planned_cameras().items()}
+
+
+def raw_skeletons(observations) -> list[Skeleton3D]:
+    """Return the triangulated, unsmoothed skeletons for the given observations."""
+    return triangulate_skeletons(camera_projections(), observations, MIN_JOINT_CONFIDENCE)
+
+
+def fused_skeletons(observations) -> list[Skeleton3D]:
+    """Return the triangulated then smoothed skeletons for the given observations."""
+    return smooth_skeletons(raw_skeletons(observations), SMOOTHING_WINDOW_FRAMES)
+
+
+def bone_length_spread_m(skeletons, bone) -> float:
+    """Return how much a bone's length varies (longest minus shortest) across the skeletons."""
+    lengths_m = [bone_length_m(skeleton, bone) for skeleton in skeletons]
+    return max(lengths_m) - min(lengths_m)
+
+
+def bone_length_m(skeleton, bone) -> float:
+    """Return the distance between a bone's two joints."""
+    first_joint, second_joint = bone
+    return float(np.linalg.norm(skeleton.joints[first_joint] - skeleton.joints[second_joint]))
+
+
+class InterpolateKeypointsTest(unittest.TestCase):
+    def test_halfway_between_frames_gives_the_midpoint(self):
+        before = Keypoints2D(CameraId.SIDE_RIGHT, 0, {Joint.NOSE: (100.0, 200.0, 0.9)})
+        after = Keypoints2D(CameraId.SIDE_RIGHT, 20, {Joint.NOSE: (110.0, 220.0, 0.7)})
+        halfway = interpolate_keypoints([before, after], 10)
+        self.assertEqual(halfway.t_ns, 10)
+        self.assertEqual(halfway.points[Joint.NOSE], (105.0, 210.0, 0.7))
+
+    def test_returns_none_outside_the_recorded_frames(self):
+        only_frame = Keypoints2D(CameraId.SIDE_RIGHT, 0, {Joint.NOSE: (100.0, 200.0, 0.9)})
+        self.assertIsNone(interpolate_keypoints([only_frame], 10))
+
+    def test_drops_a_joint_missing_from_either_frame(self):
+        before = Keypoints2D(CameraId.SIDE_RIGHT, 0, {Joint.NOSE: (100.0, 200.0, 0.9)})
+        after = Keypoints2D(CameraId.SIDE_RIGHT, 20, {})
+        self.assertNotIn(Joint.NOSE, interpolate_keypoints([before, after], 10).points)
+
+
+class TriangulateSkeletonsTest(unittest.TestCase):
+    def setUp(self):
+        self.skeletons = fused_skeletons(staggered_observations())
+
+    def test_one_skeleton_per_reference_frame_that_both_cameras_cover(self):
+        # The right camera starts half a frame late, so the first left frame has no partner.
+        self.assertEqual(len(self.skeletons), int(DURATION_S * FRAME_RATE_HZ) - 1)
+
+    def test_every_joint_lands_near_its_true_position(self):
+        for skeleton in self.skeletons:
+            truth = true_joint_positions_m(skeleton.t_ns)
+            for joint, position_m in skeleton.joints.items():
+                with self.subTest(t_ns=skeleton.t_ns, joint=joint):
+                    error_m = np.linalg.norm(position_m - truth[joint])
+                    self.assertLess(error_m, MAX_JOINT_ERROR_M)
+
+    def test_limb_bone_lengths_stay_within_3_cm_across_the_clip(self):
+        for bone in LIMB_BONES:
+            with self.subTest(bone=bone):
+                spread_m = bone_length_spread_m(self.skeletons, bone)
+                self.assertLess(spread_m, MAX_BONE_LENGTH_SPREAD_M)
+
+    def test_hip_width_stays_within_its_wider_across_court_limit(self):
+        self.assertLess(bone_length_spread_m(self.skeletons, HIP_WIDTH), MAX_HIP_WIDTH_SPREAD_M)
+
+    def test_skips_a_joint_that_either_camera_is_unsure_of(self):
+        observations = staggered_observations()
+        unsure_points = dict(observations[CameraId.SIDE_RIGHT][10].points)
+        unsure_points[Joint.LEFT_ANKLE] = (*unsure_points[Joint.LEFT_ANKLE][:2], UNSURE_CONFIDENCE)
+        observations[CameraId.SIDE_RIGHT][10] = Keypoints2D(
+            CameraId.SIDE_RIGHT, observations[CameraId.SIDE_RIGHT][10].t_ns, unsure_points
+        )
+        skeletons = raw_skeletons(observations)
+        skeletons_missing_ankle = [
+            skeleton for skeleton in skeletons if Joint.LEFT_ANKLE not in skeleton.joints
+        ]
+        # Interpolated frames on both sides of the unsure one inherit its low confidence.
+        self.assertEqual(len(skeletons_missing_ankle), 2)
+        self.assertTrue(all(Joint.LEFT_HIP in skeleton.joints for skeleton in skeletons))
+
+
+class SmoothSkeletonsTest(unittest.TestCase):
+    def jittery_still_nose(self):
+        """Return skeletons whose nose sits still at 1.6 m but jitters 1 cm up and down."""
+        return [
+            Skeleton3D(t_ns=i, joints={Joint.NOSE: np.array([0.0, 0.0, 1.6 + 0.01 * (-1) ** i])})
+            for i in range(10)
+        ]
+
+    def test_keeps_every_time_step(self):
+        skeletons = self.jittery_still_nose()
+        smoothed = smooth_skeletons(skeletons, SMOOTHING_WINDOW_FRAMES)
+        smoothed_times_ns = [skeleton.t_ns for skeleton in smoothed]
+        self.assertEqual(smoothed_times_ns, [skeleton.t_ns for skeleton in skeletons])
+
+    def test_reduces_jitter_on_a_still_joint(self):
+        smoothed = smooth_skeletons(self.jittery_still_nose(), SMOOTHING_WINDOW_FRAMES)
+        # Away from the ends, a 5-frame window averages 3 ups and 2 downs, or the reverse.
+        for skeleton in smoothed[2:-2]:
+            self.assertAlmostEqual(skeleton.joints[Joint.NOSE][2], 1.6, delta=0.0021)

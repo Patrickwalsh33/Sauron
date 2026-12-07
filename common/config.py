@@ -85,6 +85,14 @@ class TrackSplitSettings(JsonRecord):
 
 
 @dataclass(frozen=True)
+class SkeletonSettings(JsonRecord):
+    """Stage 5: which pose keypoints to trust and how many frames to smooth each joint over."""
+
+    min_joint_confidence: float
+    smoothing_window_frames: int
+
+
+@dataclass(frozen=True)
 class HitRuleSettings(JsonRecord):
     """Stage 6: limits a segment break must meet to count as the racket hitting the ball."""
 
@@ -111,6 +119,7 @@ class JudgeConfig(JsonRecord):
     ball_detection: BallDetectionSettings
     ball_fit: BallFitSettings
     track_split: TrackSplitSettings
+    skeleton: SkeletonSettings
     hit_rules: HitRuleSettings
     verdict: VerdictSettings
 

@@ -23,6 +23,11 @@ track_split:
   # A break this close to the floor while the ball is falling is a bounce, not a hit.
   max_bounce_height_m: 0.15
 
+skeleton:
+  # Pose model confidence below which a joint is ignored; out-of-view joints scored 0.3+ (#27).
+  min_joint_confidence: 0.5
+  smoothing_window_frames: 5
+
 hit_rules:
   min_break_height_m: 0.3
   min_outgoing_speed_m_per_s: 8.0
