@@ -66,6 +66,7 @@ class BallDetectionSettings(JsonRecord):
     min_diameter_px: int
     max_diameter_px: int
     min_roundness: float
+    min_background_change: int
 
 
 @dataclass(frozen=True)

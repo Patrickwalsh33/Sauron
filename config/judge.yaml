@@ -11,6 +11,8 @@ ball_detection:
   min_diameter_px: 7
   max_diameter_px: 17
   min_roundness: 0.6
+  # Grey-level change from the clip's median background that counts as moving (0-255).
+  min_background_change: 25
 
 ball_fit:
   # About 4 times the expected 2 px detection noise, so a good detection is almost never dropped.
