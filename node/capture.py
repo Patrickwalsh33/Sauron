@@ -15,8 +15,10 @@ and a .session.json with the config used and a sample of the Pi's clocks (for st
 import argparse
 import collections
 import json
+import math
 import pathlib
 import queue
+import signal
 import statistics
 import sys
 import threading
@@ -124,9 +126,15 @@ class FrameRecorder(Output):
     encoder until the camera runs out of buffers and drops frames (seen on the Pi, 2026-12-07).
     ponytail: the queue is unbounded (~1 MB/s of H.264), fine for stalls of seconds; a dead disk
     grows RAM until the process is stopped.
+
+    Rolling recording (issue #6): the run is written as numbered segments <stem>_0001.h264/.jsonl,
+    each starting on a keyframe so it decodes on its own. Past keep_segments the oldest is deleted,
+    so the SD card holds the last few minutes whatever happens to the network.
+    ponytail: no in-memory ring buffer; the segments on disk already hold the last minutes. Add one
+    when the server learns to ask a Pi to resend the frames it missed.
     """
 
-    def __init__(self, stem, camera_id, publisher=None):
+    def __init__(self, stem, camera_id, publisher=None, segment_frames=None, keep_segments=None):
         super().__init__()
         self.camera_id = camera_id
         # ZeroMQ PUB socket or None. Used only from the encoder thread (outputframe); PUB send
@@ -134,8 +142,14 @@ class FrameRecorder(Output):
         self.publisher = publisher
         self.published = 0
         self.pending = collections.deque()  # filled by on_request in the camera thread
-        self.h264 = open(f"{stem}.h264", "wb")
-        self.meta = open(f"{stem}.jsonl", "w")
+        self.stem = stem
+        self.segment_frames = segment_frames  # None: one segment for the whole run
+        self.keep_segments = keep_segments  # None: never delete
+        self.segments = []  # stems of the segments still on disk, oldest first
+        self.segment_count = 0
+        self.segment_written = 0  # frames in the current segment
+        self.h264 = self.meta = None
+        self._next_segment()
         self.frame_number = 0
         self.unmatched = 0
         self.sensor_ts = []
@@ -184,11 +198,31 @@ class FrameRecorder(Output):
         self.max_backlog = max(self.max_backlog, self.writes.qsize())
         self.frame_number += 1
 
+    def _next_segment(self):
+        """Close the current segment, open the next and delete any past keep_segments."""
+        if self.h264 is not None:
+            self.h264.close()
+            self.meta.close()
+        self.segment_count += 1
+        seg = f"{self.stem}_{self.segment_count:04d}"
+        self.segments.append(seg)
+        self.h264 = open(f"{seg}.h264", "wb")
+        self.meta = open(f"{seg}.jsonl", "w")
+        self.segment_written = 0
+        while self.keep_segments and len(self.segments) > self.keep_segments:
+            old = self.segments.pop(0)
+            for suffix in (".h264", ".jsonl"):
+                pathlib.Path(old + suffix).unlink(missing_ok=True)
+
     def _write_loop(self):
         while (item := self.writes.get()) is not None:
             frame, line = item
+            full = self.segment_frames and self.segment_written >= self.segment_frames
+            if full and line["keyframe"]:  # cut only at a keyframe: every segment decodes alone
+                self._next_segment()
             self.h264.write(frame)
             self.meta.write(json.dumps(line) + "\n")
+            self.segment_written += 1
 
     def stop(self):
         getattr(super(), "stop", lambda: None)()  # no base Output off the Pi (tests)
@@ -205,6 +239,28 @@ def sample_clocks():
         "boottime_ns": time.clock_gettime_ns(time.CLOCK_BOOTTIME),
         "realtime_ns": time.clock_gettime_ns(time.CLOCK_REALTIME),
     }
+
+
+STOP_SIGNALS = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
+
+
+def stop_on_signals():
+    """Turn Ctrl-C, kill and a closed terminal into KeyboardInterrupt, so the recording is closed.
+
+    Without this only SIGINT stopped cleanly: SIGTERM or SIGHUP killed the process with the
+    current segment's .jsonl still in its write buffer (about 50 frames lost, seen 2026-12-07).
+    SIGINT is set too because a background job started from a script inherits it as ignored.
+    After the first signal the rest are ignored, so a second Ctrl-C can't cut the flush short;
+    kill -9 still works if the camera ever hangs on stop.
+    """
+
+    def handler(signum, frame):
+        for s in STOP_SIGNALS:
+            signal.signal(s, signal.SIG_IGN)
+        raise KeyboardInterrupt
+
+    for s in STOP_SIGNALS:
+        signal.signal(s, handler)
 
 
 def video_config(picam2, cfg, controls):
@@ -268,15 +324,23 @@ def main():
         publisher.setsockopt(zmq.SNDHWM, cfg["publish"]["hwm_frames"])
         publisher.bind(args.publish)
         print(f"publishing on {args.publish}")
-    recorder = FrameRecorder(stem, args.camera_id, publisher)
+    rec = cfg["recording"]
+    recorder = FrameRecorder(
+        stem,
+        args.camera_id,
+        publisher,
+        segment_frames=round(rec["segment_s"] * cfg["sensor"]["fps"]),
+        keep_segments=math.ceil(rec["keep_s"] / rec["segment_s"]),
+    )
     picam2.pre_callback = recorder.on_request
     encoder = H264Encoder(
         bitrate=cfg["encoder"]["bitrate"],
         repeat=True,  # SPS/PPS before every keyframe, so a stream can be joined mid-way
         iperiod=cfg["encoder"]["keyframe_interval"],
     )
+    stop_on_signals()
     picam2.start_recording(encoder, recorder)  # starts the encoder before the camera
-    print(f"recording {stem}.h264 (Ctrl-C to stop)")
+    print(f"recording {stem}_NNNN.h264, {rec['segment_s']} s segments (Ctrl-C to stop)")
     try:
         if args.check:
             time.sleep(args.check)

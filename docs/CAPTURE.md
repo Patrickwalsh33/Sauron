@@ -71,11 +71,18 @@ last frame caught mid-stop.
 
 Each run writes to `data/raw/` on the Pi:
 
-- `<camera>_<time>.h264`: the video
-- `<camera>_<time>.jsonl`: one line per frame with the metadata above and the frame's size in bytes
+- `<camera>_<time>_NNNN.h264`: the video, in 60 s segments numbered from `0001`
+- `<camera>_<time>_NNNN.jsonl`: one line per frame with the metadata above and the frame's size in
+  bytes
 - `<camera>_<time>.session.json`: the settings used, plus a sample of the Pi's clocks taken at
   the same moment. The sensor timestamps use a kernel clock, not wall-clock time, and stage 2
   (#13) needs this sample to convert them
+
+**The recording rolls (#6).** Each segment starts on a keyframe, so it decodes on its own, and
+only the last 10 minutes are kept (`recording` in `config/node.yaml`): older segments are deleted,
+so a long session never fills the SD card. The Pi writes every frame whether or not the network is
+up, so a network drop loses frames from the stream but never from this copy. There is no separate
+in-memory ring buffer: the segments on disk already hold the last minutes.
 
 **Writing happens on a separate thread.** In testing, the SD card sometimes paused for around
 200 ms. When writes ran inside the encoder's callback, that pause backed up the encoder until
@@ -317,7 +324,7 @@ python main.py ingest tcp://<left-pi>:5555 tcp://<right-pi>:5555      # record a
 python main.py ingest --replay data/sessions/<date_time>              # run a session offline
 python -m server.ingest.receiver tcp://<pi>:5555                      # quick look at a stream
 python main.py calibrate-lens --print-board calib/charuco_board.png  # see CALIBRATION.md
-python main.py calibrate-lens data/raw/<recording>.jsonl --camera-id side_left
+python main.py calibrate-lens data/raw/<recording>_*.jsonl --camera-id side_left
 ```
 
 ## 8. Status and what's next
@@ -327,8 +334,8 @@ python main.py calibrate-lens data/raw/<recording>.jsonl --camera-id side_left
 | #4 Pi capture | Done |
 | #5 Frame transport | Done |
 | #9 Server ingest | Code merged. Open until the M0 test: **two cameras, 5 minutes, zero dropped frames**, which needs the second Pi and the wired network |
-| #11 Lens calibration | Code in PR #57. Open until a real camera is calibrated ([CALIBRATION.md](CALIBRATION.md)) |
-| #6 Ring buffer | Next. No blockers |
+| #11 Lens calibration | Done. side_right calibrated; recalibration with more views is #66 ([CALIBRATION.md](CALIBRATION.md)) |
+| #6 Rolling recording | Code in review. Open until the cable-pull test on the Pi |
 | #7 Wired network + chrony | Needs the switch and PoE HATs |
 | #8 Stagger spike | Needs two cameras and #7 |
 | #12 Camera pose, #13 Sync, #14 Height check | Next on the critical path to real 3D (M1) |

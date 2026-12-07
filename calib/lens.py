@@ -209,7 +209,9 @@ def frames_from(path) -> Iterator[Frame]:
 
 def main():
     p = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    p.add_argument("recording", nargs="?", type=pathlib.Path, help="<stem>.jsonl or a session")
+    p.add_argument(
+        "recording", nargs="*", type=pathlib.Path, help="<stem>.jsonl segment(s) or a session"
+    )
     p.add_argument("--camera-id", choices=[c.value for c in CameraId], default="side_left")
     p.add_argument("--settings", type=pathlib.Path, default=CONFIG_DIR / "calibration.yaml")
     p.add_argument("--out", type=pathlib.Path, help="default config/cameras/<camera-id>.yaml")
@@ -221,11 +223,12 @@ def main():
         print_board(settings["board"], args.print_board)
         print(f"wrote {args.print_board}: print at 100 % scale, then measure one square")
         return
-    if args.recording is None:
+    if not args.recording:
         p.error("give a recording, or --print-board")
 
     board = make_board(settings["board"])
-    frames = (f for f in frames_from(args.recording) if f.header.camera_id == args.camera_id)
+    frames = itertools.chain.from_iterable(frames_from(r) for r in args.recording)
+    frames = (f for f in frames if f.header.camera_id == args.camera_id)
     first = next(frames)
     image_size = (first.image.shape[1], first.image.shape[0])
     views = select_views(itertools.chain([first], frames), board, settings["selection"], image_size)
