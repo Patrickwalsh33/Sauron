@@ -11,6 +11,7 @@ from common.contracts import CameraId, SegmentKind
 from common.geometry import project
 from tools.synthetic_serve import (
     CaptureSettings,
+    Finish,
     ServeScenario,
     SyntheticServe,
     make_synthetic_serve,
@@ -69,7 +70,7 @@ class PhysicsTest(unittest.TestCase):
         self.assertLess(velocity_at(post_bounce, post_bounce.t_end_ns)[2], 0.0)
 
     def test_missed_swing_has_no_contact_and_falls_back_to_the_floor(self):
-        serve = make_synthetic_serve(replace(self.scenario, is_missed_swing=True), NOISE_FREE)
+        serve = make_synthetic_serve(replace(self.scenario, finish=Finish.MISSED_SWING), NOISE_FREE)
         self.assertEqual(
             [segment.kind for segment in serve.segments],
             [SegmentKind.DROP, SegmentKind.POST_BOUNCE],
@@ -157,7 +158,35 @@ class DetectionTest(unittest.TestCase):
         self.assertEqual(first.as_dict(), second.as_dict())
 
 
+class RoutineAndThrowTest(unittest.TestCase):
+    def test_routine_brings_the_ball_back_to_the_release_point_before_each_drop(self):
+        scenario = replace(ServeScenario(), pre_serve_bounce_catches=2)
+        serve = make_synthetic_serve(scenario, NOISE_FREE)
+        self.assertEqual(len(serve.held_pieces), 2)
+        for piece in serve.held_pieces:
+            np.testing.assert_allclose(
+                serve.true_position_at(piece.t_end_ns), scenario.release_position_m, atol=1e-6
+            )
+
+    def test_throw_has_no_racket_contact_and_leaves_from_the_hand(self):
+        throw = replace(ServeScenario(), finish=Finish.CATCH_AND_THROW)
+        serve = make_synthetic_serve(throw, NOISE_FREE)
+        (carry,) = serve.held_pieces
+        outgoing = segment_of(serve, SegmentKind.OUTGOING)
+        self.assertIsNone(serve.contact_t_ns)
+        self.assertEqual(carry.t_end_ns, outgoing.t_start_ns)
+        np.testing.assert_allclose(
+            velocity_at(outgoing, outgoing.t_start_ns), throw.outgoing_velocity_m_per_s
+        )
+
+
 class SavedServeTest(unittest.TestCase):
+    def test_routine_serve_round_trips_through_json(self):
+        routine = replace(ServeScenario(), pre_serve_bounce_catches=1)
+        serve = make_synthetic_serve(routine, CaptureSettings(seed=5))
+        rebuilt = SyntheticServe.from_dict(json.loads(json.dumps(serve.as_dict())))
+        self.assertEqual(rebuilt.as_dict(), serve.as_dict())
+
     def test_json_round_trip(self):
         serve = make_synthetic_serve(ServeScenario(), CaptureSettings(seed=5))
         rebuilt = SyntheticServe.from_dict(json.loads(json.dumps(serve.as_dict())))

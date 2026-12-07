@@ -82,7 +82,18 @@ make the difference.
 
 It prints the recording's name, for example `data/raw/side_left_20261208_101500.h264`.
 
-### 3. Calibrate on the Mac
+### 3. Calibrate
+
+**On the Pi** (no copying needed). Use a separate environment, so OpenCV can't disturb the
+capture environment's NumPy:
+
+```bash
+python3 -m venv .venv-calib && .venv-calib/bin/pip install -e .     # first time only
+.venv-calib/bin/python main.py calibrate-lens data/raw/side_right_<time>.jsonl --camera-id side_right
+cat config/cameras/side_right.yaml
+```
+
+**Or on the Mac**, if it can reach the Pi:
 
 Copy the recording (both the `.jsonl` and the `.h264`) to the Mac, then run calibration:
 

@@ -66,6 +66,7 @@ class BallDetectionSettings(JsonRecord):
     min_diameter_px: int
     max_diameter_px: int
     min_roundness: float
+    min_background_change: int
 
 
 @dataclass(frozen=True)
@@ -82,6 +83,7 @@ class TrackSplitSettings(JsonRecord):
     min_detections_to_start_segment: int
     consecutive_misses_for_break: int
     max_bounce_height_m: float
+    min_hit_speed_toward_net_m_per_s: float
 
 
 @dataclass(frozen=True)
@@ -99,6 +101,7 @@ class SkeletonSettings(JsonRecord):
     min_joint_confidence: float
     smoothing_window_frames: int
     max_reprojection_error_px: float
+    max_frame_gap_s: float
 
 
 @dataclass(frozen=True)
@@ -106,7 +109,8 @@ class HitRuleSettings(JsonRecord):
     """Stage 6: limits a segment break must meet to count as the racket hitting the ball."""
 
     min_break_height_m: float
-    min_outgoing_speed_m_per_s: float
+    max_gap_between_flights_s: float
+    max_speed_gain_after_hit_m_per_s: float
     min_wrist_distance_m: float
     max_wrist_distance_m: float
     min_outgoing_frames_for_intersection: int
@@ -121,6 +125,14 @@ class VerdictSettings(JsonRecord):
 
 
 @dataclass(frozen=True)
+class StorageSettings(JsonRecord):
+    """Stage 8: how much video either side of the serve to keep as the replay clip."""
+
+    replay_seconds_before_drop: float
+    replay_seconds_after_service_line: float
+
+
+@dataclass(frozen=True)
 class JudgeConfig(JsonRecord):
     """Every tunable threshold in the pipeline, grouped by stage."""
 
@@ -132,6 +144,7 @@ class JudgeConfig(JsonRecord):
     skeleton: SkeletonSettings
     hit_rules: HitRuleSettings
     verdict: VerdictSettings
+    storage: StorageSettings
 
 
 def read_yaml(path: Path) -> dict:

@@ -7,7 +7,10 @@ Run `python -m tools.synthetic_serve out.json` to save one serve with its ground
 import argparse
 import json
 import math
+from collections.abc import Callable
 from dataclasses import dataclass
+from enum import StrEnum
+from functools import partial
 from pathlib import Path
 
 import numpy as np
@@ -34,9 +37,15 @@ CAMERA_TURN_TOWARD_BACK_WALL_DEG = 40.0
 SIDE_WALL_X_M = {CameraId.SIDE_LEFT: -5.0, CameraId.SIDE_RIGHT: 5.0}
 
 
+class Finish(StrEnum):
+    HIT = "hit"
+    MISSED_SWING = "missed_swing"
+    CATCH_AND_THROW = "catch_and_throw"
+
+
 @dataclass(frozen=True)
 class ServeScenario:
-    """The true serve: where the ball is released, how it bounces and where it is hit."""
+    """The true serve: the release, any bounce-and-catch routine, the bounce and how it ends."""
 
     release_position_m: tuple[float, float, float] = (1.5, 2.2, 1.0)
     release_velocity_m_per_s: tuple[float, float, float] = (0.0, 0.3, -3.0)
@@ -45,7 +54,10 @@ class ServeScenario:
     contact_height_m: float = 0.7
     outgoing_velocity_m_per_s: tuple[float, float, float] = (-4.0, 19.0, 2.0)
     outgoing_duration_s: float = 0.25
-    is_missed_swing: bool = False
+    finish: Finish = Finish.HIT
+    pre_serve_bounce_catches: int = 0
+    hold_duration_s: float = 0.5
+    throw_carry_duration_s: float = 0.15
 
 
 @dataclass(frozen=True)
@@ -61,24 +73,46 @@ class CaptureSettings:
 
 
 @dataclass(frozen=True, eq=False)
+class HeldPiece(JsonRecord):
+    """The ball in the hand: caught at rest, then moved with a steady acceleration."""
+
+    t_start_ns: int
+    t_end_ns: int
+    start_position: np.ndarray
+    acceleration: np.ndarray
+
+
+@dataclass(frozen=True, eq=False)
 class SyntheticServe(JsonRecord):
     """Detections from both cameras plus the true path they were made from."""
 
     detections: dict[CameraId, list[BallDetection2D]]
     segments: list[BallSegment3D]
+    held_pieces: list[HeldPiece]
     contact_t_ns: int | None
     contact_position: np.ndarray | None
 
     def true_position_at(self, t_ns: int) -> np.ndarray:
         """Return the true ball position at a time inside the serve."""
-        return position_on_path(self.segments, t_ns)
+        return position_on_path(self.segments, self.held_pieces, t_ns)
 
 
-def position_on_path(segments: list[BallSegment3D], t_ns: int) -> np.ndarray:
-    """Return the ball position at t_ns on whichever segment covers that time."""
+def held_position_at(piece: HeldPiece, t_ns: int) -> np.ndarray:
+    """Return where the hand holds the ball at t_ns."""
+    t = (t_ns - piece.t_start_ns) / NANOSECONDS_PER_SECOND
+    return piece.start_position + 0.5 * piece.acceleration * t**2
+
+
+def position_on_path(
+    segments: list[BallSegment3D], held_pieces: list[HeldPiece], t_ns: int
+) -> np.ndarray:
+    """Return the ball position at t_ns on whichever flight or held piece covers that time."""
     for segment in segments:
         if segment.t_start_ns <= t_ns <= segment.t_end_ns:
             return position_at(segment, t_ns)
+    for piece in held_pieces:
+        if piece.t_start_ns <= t_ns <= piece.t_end_ns:
+            return held_position_at(piece, t_ns)
     raise ValueError(f"{t_ns} ns is outside the serve")
 
 
@@ -112,48 +146,95 @@ def to_nanoseconds(seconds: float) -> int:
     return round(seconds * NANOSECONDS_PER_SECOND)
 
 
-def drop_segment(scenario: ServeScenario) -> BallSegment3D:
-    """Return the ball's fall from the server's hand to the floor."""
+def flight_to_height(
+    kind: SegmentKind, start_ns: int, position: np.ndarray, velocity: np.ndarray, height_m: float
+) -> BallSegment3D:
+    """Return a free flight that ends when the ball falls to height_m."""
+    flight_seconds = time_to_height_s(position[2], velocity[2], height_m)
+    return true_segment(
+        kind, start_ns, start_ns + to_nanoseconds(flight_seconds), position, velocity
+    )
+
+
+def drop_bounce_and_rise(
+    start_ns: int,
+    position: np.ndarray,
+    velocity: np.ndarray,
+    scenario: ServeScenario,
+    end_height_m: float,
+) -> list[BallSegment3D]:
+    """Return the drop to the floor and the rebound that falls back to end_height_m."""
+    drop = flight_to_height(SegmentKind.DROP, start_ns, position, velocity, 0.0)
+    bounce_position = position_at(drop, drop.t_end_ns) * [1.0, 1.0, 0.0]
+    rebound_velocity = velocity_at(drop, drop.t_end_ns) * [1.0, 1.0, -scenario.restitution]
+    post_bounce = flight_to_height(
+        SegmentKind.POST_BOUNCE, drop.t_end_ns, bounce_position, rebound_velocity, end_height_m
+    )
+    return [drop, post_bounce]
+
+
+def carry_to_position(
+    start_ns: int, start_position: np.ndarray, end_position: np.ndarray, duration_s: float
+) -> HeldPiece:
+    """Return the hand bringing the ball from rest to end_position in duration_s."""
+    acceleration = 2 * (end_position - start_position) / duration_s**2
+    return HeldPiece(start_ns, start_ns + to_nanoseconds(duration_s), start_position, acceleration)
+
+
+def carry_to_speed(
+    start_ns: int, start_position: np.ndarray, end_velocity: np.ndarray, duration_s: float
+) -> HeldPiece:
+    """Return the hand speeding the ball from rest to end_velocity in duration_s, as in a throw."""
+    acceleration = end_velocity / duration_s
+    return HeldPiece(start_ns, start_ns + to_nanoseconds(duration_s), start_position, acceleration)
+
+
+def serve_ending(
+    post_bounce: BallSegment3D, scenario: ServeScenario
+) -> tuple[list[BallSegment3D], list[HeldPiece]]:
+    """Return what follows the last rebound: a hit, nothing (missed swing), or a catch and throw."""
+    end_ns = post_bounce.t_end_ns
+    end_position = position_at(post_bounce, end_ns)
+    outgoing_velocity = np.array(scenario.outgoing_velocity_m_per_s)
+    if scenario.finish is Finish.MISSED_SWING:
+        return [], []
+    if scenario.finish is Finish.HIT:
+        outgoing_ns = end_ns + to_nanoseconds(scenario.outgoing_duration_s)
+        return [
+            true_segment(SegmentKind.OUTGOING, end_ns, outgoing_ns, end_position, outgoing_velocity)
+        ], []
+    carry = carry_to_speed(end_ns, end_position, outgoing_velocity, scenario.throw_carry_duration_s)
+    throw_ns = carry.t_end_ns + to_nanoseconds(scenario.outgoing_duration_s)
+    release_position = held_position_at(carry, carry.t_end_ns)
+    throw = true_segment(
+        SegmentKind.OUTGOING, carry.t_end_ns, throw_ns, release_position, outgoing_velocity
+    )
+    return [throw], [carry]
+
+
+def true_path(scenario: ServeScenario) -> tuple[list[BallSegment3D], list[HeldPiece]]:
+    """Return every true flight and held piece of the scenario, in time order."""
+    segments, held_pieces = [], []
     release_position = np.array(scenario.release_position_m)
     release_velocity = np.array(scenario.release_velocity_m_per_s)
-    fall_seconds = time_to_height_s(release_position[2], release_velocity[2], 0.0)
-    bounce_ns = SERVE_START_NS + to_nanoseconds(fall_seconds)
-    return true_segment(
-        SegmentKind.DROP, SERVE_START_NS, bounce_ns, release_position, release_velocity
+    start_ns = SERVE_START_NS
+    for _ in range(scenario.pre_serve_bounce_catches):
+        segments += drop_bounce_and_rise(
+            start_ns, release_position, release_velocity, scenario, scenario.contact_height_m
+        )
+        catch_ns = segments[-1].t_end_ns
+        catch_position = position_at(segments[-1], catch_ns)
+        hold = carry_to_position(
+            catch_ns, catch_position, release_position, scenario.hold_duration_s
+        )
+        held_pieces.append(hold)
+        start_ns = hold.t_end_ns
+    end_height_m = 0.0 if scenario.finish is Finish.MISSED_SWING else scenario.contact_height_m
+    segments += drop_bounce_and_rise(
+        start_ns, release_position, release_velocity, scenario, end_height_m
     )
-
-
-def post_bounce_segment(drop: BallSegment3D, scenario: ServeScenario) -> BallSegment3D:
-    """Return the flight from the bounce to the contact height, or back to the floor on a miss."""
-    rebound_velocity = velocity_at(drop, drop.t_end_ns) * [1.0, 1.0, -scenario.restitution]
-    bounce_position = position_at(drop, drop.t_end_ns) * [1.0, 1.0, 0.0]
-    end_height_m = 0.0 if scenario.is_missed_swing else scenario.contact_height_m
-    flight_seconds = time_to_height_s(0.0, rebound_velocity[2], end_height_m)
-    end_ns = drop.t_end_ns + to_nanoseconds(flight_seconds)
-    return true_segment(
-        SegmentKind.POST_BOUNCE, drop.t_end_ns, end_ns, bounce_position, rebound_velocity
-    )
-
-
-def outgoing_segment(post_bounce: BallSegment3D, scenario: ServeScenario) -> BallSegment3D:
-    """Return the ball's flight from the racket toward the net."""
-    contact_ns = post_bounce.t_end_ns
-    return true_segment(
-        SegmentKind.OUTGOING,
-        contact_ns,
-        contact_ns + to_nanoseconds(scenario.outgoing_duration_s),
-        position_at(post_bounce, contact_ns),
-        np.array(scenario.outgoing_velocity_m_per_s),
-    )
-
-
-def true_segments(scenario: ServeScenario) -> list[BallSegment3D]:
-    """Return the drop, post_bounce and outgoing segments of the scenario."""
-    drop = drop_segment(scenario)
-    post_bounce = post_bounce_segment(drop, scenario)
-    if scenario.is_missed_swing:
-        return [drop, post_bounce]
-    return [drop, post_bounce, outgoing_segment(post_bounce, scenario)]
+    final_segments, final_held_pieces = serve_ending(segments[-1], scenario)
+    return segments + final_segments, held_pieces + final_held_pieces
 
 
 def planned_camera(camera_id: CameraId, focal_length_px: float = FOCAL_LENGTH_PX) -> CameraConfig:
@@ -206,18 +287,16 @@ def is_inside_image(camera: CameraConfig, pixel: tuple[float, float]) -> bool:
 
 
 def camera_detections(
-    segments: list[BallSegment3D],
+    true_position: Callable[[int], np.ndarray],
+    frame_times: list[int],
     camera: CameraConfig,
-    offset_frames: float,
     settings: CaptureSettings,
     random_generator: np.random.Generator,
 ) -> list[BallDetection2D]:
     """Return one noisy detection per frame where the camera sees the ball and none is dropped."""
     detections = []
-    for t_ns in frame_times_ns(
-        segments[0].t_start_ns, segments[-1].t_end_ns, settings, offset_frames
-    ):
-        true_pixel = project(camera.projection_matrix, position_on_path(segments, t_ns))
+    for t_ns in frame_times:
+        true_pixel = project(camera.projection_matrix, true_position(t_ns))
         noise_px = random_generator.normal(0.0, settings.pixel_noise_sd_px, size=2)
         is_dropped = random_generator.random() < settings.dropout_probability
         if is_inside_image(camera, true_pixel) and not is_dropped:
@@ -226,10 +305,20 @@ def camera_detections(
     return detections
 
 
+def contact_of(
+    segments: list[BallSegment3D], scenario: ServeScenario
+) -> tuple[int | None, np.ndarray | None]:
+    """Return when and where the racket met the ball, or (None, None) if it never did."""
+    if scenario.finish is not Finish.HIT:
+        return None, None
+    hit_post_bounce = segments[-2]
+    return hit_post_bounce.t_end_ns, position_at(hit_post_bounce, hit_post_bounce.t_end_ns)
+
+
 def make_synthetic_serve(scenario: ServeScenario, settings: CaptureSettings) -> SyntheticServe:
     """Return the scenario's true path and what both planned cameras would detect."""
-    segments = true_segments(scenario)
-    contact_ns = None if scenario.is_missed_swing else segments[1].t_end_ns
+    segments, held_pieces = true_path(scenario)
+    true_position = partial(position_on_path, segments, held_pieces)
     random_generator = np.random.default_rng(settings.seed)
     offsets_frames = {
         CameraId.SIDE_LEFT: 0.0,
@@ -237,16 +326,18 @@ def make_synthetic_serve(scenario: ServeScenario, settings: CaptureSettings) -> 
     }
     detections = {
         camera_id: camera_detections(
-            segments, camera, offsets_frames[camera_id], settings, random_generator
+            true_position,
+            frame_times_ns(
+                segments[0].t_start_ns, segments[-1].t_end_ns, settings, offsets_frames[camera_id]
+            ),
+            camera,
+            settings,
+            random_generator,
         )
         for camera_id, camera in planned_cameras(settings.focal_length_px).items()
     }
-    return SyntheticServe(
-        detections=detections,
-        segments=segments,
-        contact_t_ns=contact_ns,
-        contact_position=None if contact_ns is None else position_at(segments[1], contact_ns),
-    )
+    contact_ns, contact_position = contact_of(segments, scenario)
+    return SyntheticServe(detections, segments, held_pieces, contact_ns, contact_position)
 
 
 def main() -> None:

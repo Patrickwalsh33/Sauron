@@ -4,11 +4,12 @@ import sys
 
 from calib import lens
 from server.ingest import ingest
-from tools import synthetic_serve
+from tools import label_ball, synthetic_serve
 
 COMMANDS = {
     "synthetic-serve": synthetic_serve.main,
     "ingest": ingest.main,
+    "label-ball": label_ball.main,
     "calibrate-lens": lens.main,
 }
 
