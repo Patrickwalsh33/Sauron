@@ -16,6 +16,13 @@ ball_fit:
   # About 4 times the expected 2 px detection noise, so a good detection is almost never dropped.
   max_reprojection_error_px: 8.0
 
+track_split:
+  min_detections_to_start_segment: 6
+  # Two misses in a row end a segment; a single miss is treated as a stray detection.
+  consecutive_misses_for_break: 2
+  # A break this close to the floor while the ball is falling is a bounce, not a hit.
+  max_bounce_height_m: 0.15
+
 hit_rules:
   min_break_height_m: 0.3
   min_outgoing_speed_m_per_s: 8.0

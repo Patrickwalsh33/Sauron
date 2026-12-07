@@ -51,9 +51,9 @@ def as_observations(
     )
 
 
-def gravity_offset_m(t: float) -> np.ndarray:
-    """Return how far gravity has moved the ball after t seconds."""
-    return 0.5 * GRAVITY_M_PER_S2 * t**2
+def gravity_offset_m(t: float | np.ndarray) -> np.ndarray:
+    """Return how far gravity has moved the ball after t seconds (3, or n x 3 for n times)."""
+    return 0.5 * np.multiply.outer(np.square(t), GRAVITY_M_PER_S2)
 
 
 def linear_estimate(observations: Observations) -> np.ndarray:
@@ -76,20 +76,21 @@ def residuals_and_jacobian(
     observations: Observations, params: np.ndarray
 ) -> tuple[np.ndarray, np.ndarray]:
     """Return the pixel residuals (2n) and their derivatives with respect to p0, v0 (2n x 6)."""
-    residuals, jacobian_rows = [], []
-    for projection, t, observed_pixel in zip(
-        observations.projections, observations.seconds, observations.pixels, strict=True
-    ):
-        world_m = params[:3] + params[3:] * t + gravity_offset_m(t)
-        homogeneous = projection @ np.append(world_m, 1.0)
-        predicted_pixel = homogeneous[:2] / homogeneous[2]
-        pixel_by_world = (
-            projection[:2, :3] - np.outer(predicted_pixel, projection[2, :3])
-        ) / homogeneous[2]
-        world_by_params = np.hstack([np.eye(3), t * np.eye(3)])
-        residuals.append(predicted_pixel - observed_pixel)
-        jacobian_rows.append(pixel_by_world @ world_by_params)
-    return np.concatenate(residuals), np.vstack(jacobian_rows)
+    seconds = observations.seconds
+    world_m = params[:3] + np.outer(seconds, params[3:]) + gravity_offset_m(seconds)
+    homogeneous_world = np.hstack([world_m, np.ones((len(seconds), 1))])
+    homogeneous = np.einsum("nij,nj->ni", observations.projections, homogeneous_world)
+    predicted_pixels = homogeneous[:, :2] / homogeneous[:, 2:]
+    pixel_by_world = (
+        observations.projections[:, :2, :3]
+        - predicted_pixels[:, :, np.newaxis] * observations.projections[:, np.newaxis, 2, :3]
+    ) / homogeneous[:, 2, np.newaxis, np.newaxis]
+    # World position depends on p0 with weight 1 and on v0 with weight t.
+    pixel_by_params = np.concatenate(
+        [pixel_by_world, pixel_by_world * seconds[:, np.newaxis, np.newaxis]], axis=2
+    )
+    residuals = predicted_pixels - observations.pixels
+    return residuals.reshape(-1), pixel_by_params.reshape(-1, PARAMETER_COUNT)
 
 
 def refine(observations: Observations, params: np.ndarray) -> np.ndarray:

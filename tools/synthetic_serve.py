@@ -45,6 +45,7 @@ class ServeScenario:
     contact_height_m: float = 0.7
     outgoing_velocity_m_per_s: tuple[float, float, float] = (-4.0, 19.0, 2.0)
     outgoing_duration_s: float = 0.25
+    is_missed_swing: bool = False
 
 
 @dataclass(frozen=True)
@@ -52,6 +53,7 @@ class CaptureSettings:
     """How the cameras sample the serve and how imperfect the detections are."""
 
     frame_rate_hz: float = 46.0
+    focal_length_px: float = FOCAL_LENGTH_PX
     second_camera_offset_frames: float = 0.5
     pixel_noise_sd_px: float = 2.0
     dropout_probability: float = 0.0
@@ -64,8 +66,8 @@ class SyntheticServe(JsonRecord):
 
     detections: dict[CameraId, list[BallDetection2D]]
     segments: list[BallSegment3D]
-    contact_t_ns: int
-    contact_position: np.ndarray
+    contact_t_ns: int | None
+    contact_position: np.ndarray | None
 
     def true_position_at(self, t_ns: int) -> np.ndarray:
         """Return the true ball position at a time inside the serve."""
@@ -122,13 +124,14 @@ def drop_segment(scenario: ServeScenario) -> BallSegment3D:
 
 
 def post_bounce_segment(drop: BallSegment3D, scenario: ServeScenario) -> BallSegment3D:
-    """Return the ball's flight from the bounce up and back down to the contact height."""
+    """Return the flight from the bounce to the contact height, or back to the floor on a miss."""
     rebound_velocity = velocity_at(drop, drop.t_end_ns) * [1.0, 1.0, -scenario.restitution]
     bounce_position = position_at(drop, drop.t_end_ns) * [1.0, 1.0, 0.0]
-    rise_seconds = time_to_height_s(0.0, rebound_velocity[2], scenario.contact_height_m)
-    contact_ns = drop.t_end_ns + to_nanoseconds(rise_seconds)
+    end_height_m = 0.0 if scenario.is_missed_swing else scenario.contact_height_m
+    flight_seconds = time_to_height_s(0.0, rebound_velocity[2], end_height_m)
+    end_ns = drop.t_end_ns + to_nanoseconds(flight_seconds)
     return true_segment(
-        SegmentKind.POST_BOUNCE, drop.t_end_ns, contact_ns, bounce_position, rebound_velocity
+        SegmentKind.POST_BOUNCE, drop.t_end_ns, end_ns, bounce_position, rebound_velocity
     )
 
 
@@ -148,10 +151,12 @@ def true_segments(scenario: ServeScenario) -> list[BallSegment3D]:
     """Return the drop, post_bounce and outgoing segments of the scenario."""
     drop = drop_segment(scenario)
     post_bounce = post_bounce_segment(drop, scenario)
+    if scenario.is_missed_swing:
+        return [drop, post_bounce]
     return [drop, post_bounce, outgoing_segment(post_bounce, scenario)]
 
 
-def planned_camera(camera_id: CameraId) -> CameraConfig:
+def planned_camera(camera_id: CameraId, focal_length_px: float = FOCAL_LENGTH_PX) -> CameraConfig:
     """Return a distortion-free camera at the planned side-wall pose."""
     facing_across_x = -np.sign(SIDE_WALL_X_M[camera_id])
     turn_rad = math.radians(CAMERA_TURN_TOWARD_BACK_WALL_DEG)
@@ -164,8 +169,8 @@ def planned_camera(camera_id: CameraId) -> CameraConfig:
     )
     camera_matrix = np.array(
         [
-            [FOCAL_LENGTH_PX, 0.0, IMAGE_WIDTH_PX / 2],
-            [0.0, FOCAL_LENGTH_PX, IMAGE_HEIGHT_PX / 2],
+            [focal_length_px, 0.0, IMAGE_WIDTH_PX / 2],
+            [0.0, focal_length_px, IMAGE_HEIGHT_PX / 2],
             [0.0, 0.0, 1.0],
         ]
     )
@@ -180,9 +185,9 @@ def planned_camera(camera_id: CameraId) -> CameraConfig:
     )
 
 
-def planned_cameras() -> dict[CameraId, CameraConfig]:
+def planned_cameras(focal_length_px: float = FOCAL_LENGTH_PX) -> dict[CameraId, CameraConfig]:
     """Return both planned side cameras, keyed by id."""
-    return {camera_id: planned_camera(camera_id) for camera_id in CameraId}
+    return {camera_id: planned_camera(camera_id, focal_length_px) for camera_id in CameraId}
 
 
 def frame_times_ns(
@@ -224,7 +229,7 @@ def camera_detections(
 def make_synthetic_serve(scenario: ServeScenario, settings: CaptureSettings) -> SyntheticServe:
     """Return the scenario's true path and what both planned cameras would detect."""
     segments = true_segments(scenario)
-    contact_ns = segments[1].t_end_ns
+    contact_ns = None if scenario.is_missed_swing else segments[1].t_end_ns
     random_generator = np.random.default_rng(settings.seed)
     offsets_frames = {
         CameraId.SIDE_LEFT: 0.0,
@@ -234,13 +239,13 @@ def make_synthetic_serve(scenario: ServeScenario, settings: CaptureSettings) -> 
         camera_id: camera_detections(
             segments, camera, offsets_frames[camera_id], settings, random_generator
         )
-        for camera_id, camera in planned_cameras().items()
+        for camera_id, camera in planned_cameras(settings.focal_length_px).items()
     }
     return SyntheticServe(
         detections=detections,
         segments=segments,
         contact_t_ns=contact_ns,
-        contact_position=position_at(segments[1], contact_ns),
+        contact_position=None if contact_ns is None else position_at(segments[1], contact_ns),
     )
 
 
