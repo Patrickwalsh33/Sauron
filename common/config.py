@@ -69,6 +69,13 @@ class BallDetectionSettings(JsonRecord):
 
 
 @dataclass(frozen=True)
+class BallFitSettings(JsonRecord):
+    """Stage 5: how far a detection may sit from the fitted curve before it is rejected."""
+
+    max_reprojection_error_px: float
+
+
+@dataclass(frozen=True)
 class HitRuleSettings(JsonRecord):
     """Stage 6: limits a segment break must meet to count as the racket hitting the ball."""
 
@@ -93,6 +100,7 @@ class JudgeConfig(JsonRecord):
 
     segmentation: SegmentationSettings
     ball_detection: BallDetectionSettings
+    ball_fit: BallFitSettings
     hit_rules: HitRuleSettings
     verdict: VerdictSettings
 

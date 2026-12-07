@@ -12,6 +12,10 @@ ball_detection:
   max_diameter_px: 17
   min_roundness: 0.6
 
+ball_fit:
+  # About 4 times the expected 2 px detection noise, so a good detection is almost never dropped.
+  max_reprojection_error_px: 8.0
+
 hit_rules:
   min_break_height_m: 0.3
   min_outgoing_speed_m_per_s: 8.0
