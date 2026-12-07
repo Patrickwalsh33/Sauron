@@ -5,6 +5,7 @@ import onnxruntime
 from rtmlib import YOLOX, Body, RTMPose
 
 from common.config import PoseSettings
+from common.contracts import CameraId
 from server.detect.pose import most_confident_person
 
 
@@ -19,7 +20,11 @@ def fastest_onnx_device() -> str:
 
 
 class RtmPoseModel:
-    """PoseModel adapter: a small YOLOX person detector, then RTMPose-m on each person box."""
+    """PoseModel adapter: a small YOLOX person detector, then RTMPose-m on each person box.
+
+    It reuses the last person boxes between frames, so each camera needs its own instance;
+    use rtmpose_models_for_cameras rather than sharing one.
+    """
 
     def __init__(self, settings: PoseSettings, device: str | None = None):
         device = device or fastest_onnx_device()
@@ -55,3 +60,10 @@ class RtmPoseModel:
         return most_confident_person(
             people_points, people_scores, self.settings.min_person_confidence
         )
+
+
+def rtmpose_models_for_cameras(
+    camera_ids: list[CameraId], settings: PoseSettings, device: str | None = None
+) -> dict[CameraId, RtmPoseModel]:
+    """Return one RtmPoseModel per camera, so each keeps its own person boxes."""
+    return {camera_id: RtmPoseModel(settings, device) for camera_id in camera_ids}
