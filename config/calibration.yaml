@@ -25,3 +25,9 @@ accept:
 # Camera pose (architecture §8, issue #12). Used by: python main.py calibrate-pose
 pose:
   max_error_px: 2.0        # worst point after solvePnP; more means a mis-click or a bad measurement
+
+# Height check (architecture §8, issue #14). Used by: python main.py height-check
+height:
+  still_px: 1.5            # a hold is the ball staying within this many pixels of its median
+  min_frames: 46           # ... for at least 1 s
+  max_error_m: 0.01        # M1 exit: ±1 cm at every height
