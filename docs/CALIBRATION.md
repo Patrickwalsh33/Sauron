@@ -1,7 +1,7 @@
 # Camera calibration
 
-How to calibrate each camera's lens (issue #11, architecture §8). Camera pose (#12) and the
-height check (#14) will be added here when they are built.
+How to calibrate each camera's lens (issue #11) and pose (issue #12), architecture §8. The
+height check (#14) will be added here when it is built.
 
 ## Lens calibration
 
@@ -147,7 +147,7 @@ affect the lens measurement.
 
 ## Notes
 
-- **The pose in the file is a placeholder.** Until camera pose calibration (#12) exists, the
+- **The pose in the file is a placeholder** until [pose calibration](#camera-pose) is run: the
   yaml gets the *planned* camera position from `tools/synthetic_serve.py`, labelled `PLANNED` in
   its header. Recalibrating the lens later keeps whatever pose is already in the file.
 - **Changing the board:** the board's size and dictionary are in `config/calibration.yaml`. If
@@ -158,3 +158,39 @@ affect the lens measurement.
   standard lens. That's fine, because calibration measures whatever lens is fitted.
 - **Settings** for which frames are used and what counts as PASS are in
   `config/calibration.yaml` (`selection`, `model`, `accept`).
+
+## Camera pose
+
+The pose says where the camera is and which way it faces. It is solved from floor points whose
+positions you measured (`cv2.solvePnP`), using the lens values above, so calibrate the lens first.
+Do it with the camera in its **final position**: moving the camera at all means redoing the pose.
+The real run on the demo court is issue #69.
+
+### You need
+
+- Tape and a tape measure. 6-10 crosses on the floor, spread across the camera's view: near and
+  far, left and right. One raised point at a known height (a box corner) makes the solve steadier.
+- Each cross measured to about 5 mm in the world frame: origin at the **centre of the back wall**,
+  X across the court, Y toward the net, Z up, in metres. The ±1 cm height check (#14) depends on
+  this accuracy.
+
+### Steps
+
+1. Enter the measured crosses in `config/pose_points.yaml`, replacing the example values. Names
+   are up to you (`A`, `B`, ...); write them next to the tape too.
+2. Record a few seconds on the Pi (`python -m node.capture --camera-id side_right`, Ctrl-C).
+3. Solve, on the Pi or the Mac (it opens a window, so use a screen or the Mac):
+   ```bash
+   python main.py calibrate-pose data/raw/side_right_<time>_0001.jsonl --camera-id side_right
+   ```
+   Click each named cross when asked. Press `s` for one the camera can't see, `q` to stop. The
+   clicks are saved in `config/cameras/side_right.points.yaml`, so after fixing a measurement just
+   run the command again; `--reclick` clicks afresh.
+4. Check the output:
+   - **error per point**: all under 2 px is a PASS. One big error means that cross was mis-clicked
+     or mis-measured; fix it and re-run
+   - **camera position** in metres: check it against a tape measure, within a few cm
+   - **`config/cameras/side_right.overlay.png`**: court lines and crosses drawn with the new
+     pose. They should sit on the tape and the real lines
+5. Commit `side_right.yaml` (the pose is written in, the lens is unchanged) and the
+   `.points.yaml` clicks.

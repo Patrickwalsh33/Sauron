@@ -21,3 +21,7 @@ accept:
   max_rms_px: 0.5          # issue #11 done-when
   outlier_factor: 2.0      # drop views with error above 2x the median, then recalibrate once
   min_coverage: 0.75       # share of a 4x4 image grid that has corners in some view
+
+# Camera pose (architecture §8, issue #12). Used by: python main.py calibrate-pose
+pose:
+  max_error_px: 2.0        # worst point after solvePnP; more means a mis-click or a bad measurement
