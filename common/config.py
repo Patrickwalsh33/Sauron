@@ -124,6 +124,14 @@ class VerdictSettings(JsonRecord):
 
 
 @dataclass(frozen=True)
+class StorageSettings(JsonRecord):
+    """Stage 8: how much video either side of the serve to keep as the replay clip."""
+
+    replay_seconds_before_drop: float
+    replay_seconds_after_service_line: float
+
+
+@dataclass(frozen=True)
 class JudgeConfig(JsonRecord):
     """Every tunable threshold in the pipeline, grouped by stage."""
 
@@ -135,6 +143,7 @@ class JudgeConfig(JsonRecord):
     skeleton: SkeletonSettings
     hit_rules: HitRuleSettings
     verdict: VerdictSettings
+    storage: StorageSettings
 
 
 def read_yaml(path: Path) -> dict:
