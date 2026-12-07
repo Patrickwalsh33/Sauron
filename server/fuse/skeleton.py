@@ -220,3 +220,28 @@ def smooth_skeletons(
         for run in continuous_runs(skeletons, max_frame_gap_ns)
         for smoothed in smooth_run(run, window_frames)
     ]
+
+
+def skeleton_at(
+    skeletons: Sequence[Skeleton3D], t_ns: int, max_frame_gap_ns: int
+) -> Skeleton3D | None:
+    """Return the skeleton linearly interpolated to t_ns, for example the contact time.
+
+    None outside the clip, or where frames were lost (a gap over max_frame_gap_ns).
+    """
+    frame_times_ns = [skeleton.t_ns for skeleton in skeletons]
+    after_index = bisect_left(frame_times_ns, t_ns)
+    if after_index < len(frame_times_ns) and frame_times_ns[after_index] == t_ns:
+        return skeletons[after_index]
+    if after_index in (0, len(frame_times_ns)):
+        return None
+    before, after = skeletons[after_index - 1], skeletons[after_index]
+    if after.t_ns - before.t_ns > max_frame_gap_ns:
+        return None
+    fraction = (t_ns - before.t_ns) / (after.t_ns - before.t_ns)
+    joints = {
+        joint: position_m + fraction * (after.joints[joint] - position_m)
+        for joint, position_m in before.joints.items()
+        if joint in after.joints
+    }
+    return Skeleton3D(t_ns=t_ns, joints=joints)
