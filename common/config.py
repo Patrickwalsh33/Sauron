@@ -90,6 +90,7 @@ class SkeletonSettings(JsonRecord):
 
     min_joint_confidence: float
     smoothing_window_frames: int
+    max_reprojection_error_px: float
 
 
 @dataclass(frozen=True)
