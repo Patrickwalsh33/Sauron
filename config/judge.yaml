@@ -22,6 +22,8 @@ track_split:
   consecutive_misses_for_break: 2
   # A break this close to the floor while the ball is falling is a bounce, not a hit.
   max_bounce_height_m: 0.15
+  # A break is a hit only if the ball gains at least this much speed toward the net (+Y).
+  min_hit_speed_toward_net_m_per_s: 8.0
 
 pose:
   # Below this mean keypoint score a detection is not a person (RTMPose's empty-frame guess is ~0.1).
@@ -38,7 +40,10 @@ skeleton:
 
 hit_rules:
   min_break_height_m: 0.3
-  min_outgoing_speed_m_per_s: 8.0
+  # A racket hit swaps flights within about one frame (21.7 ms at 46 fps); a carried ball takes longer.
+  max_gap_between_flights_s: 0.035
+  # After a racket hit the ball flies free; gaining more speed toward the net means a hand carry.
+  max_speed_gain_after_hit_m_per_s: 2.0
   min_wrist_distance_m: 0.4
   max_wrist_distance_m: 0.7
   min_outgoing_frames_for_intersection: 3

@@ -1,11 +1,12 @@
-"""Stage 5: split a serve's ball track at the bounce and the hit into drop, post_bounce, outgoing.
+"""Stage 5: split a ball track into free flights at every break, and label each break.
 
-A segment grows one detection at a time while the ballistic curve still explains each new one.
-Consecutive misses end it; the break is then labelled a bounce or a hit from the ball's height.
-Whether a hit break really is the racket is decided later by the hit rules (stage 6).
+A flight grows one detection at a time while the ballistic curve still explains each new one;
+consecutive misses end it. Each break is labelled by what the ball does next: a bounce (falling
+near the floor, then rising), a hit (leaving fast toward the net) or other (a catch, a release,
+a glass rebound). Stage 6 picks the serve out of these: the bounce and hit it needs.
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import StrEnum
 
 import numpy as np
@@ -16,23 +17,26 @@ from common.contracts import BallDetection2D, BallSegment3D, CameraId, SegmentKi
 from common.geometry import project
 from server.fuse.ballistic_fit import BallFit, fit_ballistic_segment, has_enough_views
 
+Y_AXIS = 1
+Z_AXIS = 2
+
 
 class BreakKind(StrEnum):
     BOUNCE = "bounce"
     HIT = "hit"
+    OTHER = "other"
 
 
-# The segment that follows each (segment, break) pair; pairs not listed end the serve.
-NEXT_SEGMENT_KIND = {
-    (SegmentKind.DROP, BreakKind.BOUNCE): SegmentKind.POST_BOUNCE,
-    (SegmentKind.DROP, BreakKind.HIT): SegmentKind.OUTGOING,
-    (SegmentKind.POST_BOUNCE, BreakKind.HIT): SegmentKind.OUTGOING,
+FLIGHT_KIND_AFTER_BREAK = {
+    BreakKind.BOUNCE: SegmentKind.POST_BOUNCE,
+    BreakKind.HIT: SegmentKind.OUTGOING,
+    BreakKind.OTHER: SegmentKind.DROP,
 }
 
 
 @dataclass(frozen=True, eq=False)
 class TrackBreak:
-    """Where one segment ends and the next begins: the earlier curve at the middle of the gap."""
+    """Where one flight ends and the next begins: the earlier curve at the middle of the gap."""
 
     kind: BreakKind
     t_ns: int
@@ -41,11 +45,11 @@ class TrackBreak:
 
 @dataclass(frozen=True, eq=False)
 class TrackSplit:
-    """The fitted segments in order, the breaks between them, and detections left after them."""
+    """The flights in order, the break between each pair, and detections in no flight."""
 
     segments: list[BallFit]
     breaks: list[TrackBreak]
-    trailing_detections: list[BallDetection2D]
+    unfitted_detections: list[BallDetection2D]
 
 
 def distance_from_curve_px(
@@ -67,15 +71,16 @@ def starting_count(detections: list[BallDetection2D], settings: TrackSplitSettin
 
 
 def grow_segment(
-    kind: SegmentKind,
     detections: list[BallDetection2D],
     projections: dict[CameraId, np.ndarray],
     fit_settings: BallFitSettings,
     split_settings: TrackSplitSettings,
 ) -> tuple[BallFit, list[BallDetection2D]]:
-    """Return the longest segment fitted from the first detections, and the detections after it."""
+    """Return the longest flight fitted from the first detections, and the detections after it."""
     accepted_count = starting_count(detections, split_settings)
-    fit = fit_ballistic_segment(kind, detections[:accepted_count], projections, fit_settings)
+    fit = fit_ballistic_segment(
+        SegmentKind.DROP, detections[:accepted_count], projections, fit_settings
+    )
     misses = 0
     for index in range(accepted_count, len(detections)):
         if misses == split_settings.consecutive_misses_for_break:
@@ -86,31 +91,47 @@ def grow_segment(
             continue
         misses = 0
         accepted_count = index + 1
-        fit = fit_ballistic_segment(kind, detections[:accepted_count], projections, fit_settings)
+        fit = fit_ballistic_segment(
+            SegmentKind.DROP, detections[:accepted_count], projections, fit_settings
+        )
     return without_trailing_outliers(fit, detections[accepted_count:])
 
 
 def without_trailing_outliers(
     fit: BallFit, later_detections: list[BallDetection2D]
 ) -> tuple[BallFit, list[BallDetection2D]]:
-    """Move outliers that come after the fit's last inlier on to the next segment."""
+    """Move outliers that come after the fit's last inlier on to the next flight."""
     trailing = [detection for detection in fit.outliers if detection.t_ns > fit.segment.t_end_ns]
     kept_outliers = [
         detection for detection in fit.outliers if detection.t_ns <= fit.segment.t_end_ns
     ]
-    fit = BallFit(segment=fit.segment, inliers=fit.inliers, outliers=kept_outliers)
+    fit = replace(fit, outliers=kept_outliers)
     return fit, sorted(trailing + later_detections, key=lambda detection: detection.t_ns)
 
 
 def classify_break(
-    segment: BallSegment3D, next_detection: BallDetection2D, settings: TrackSplitSettings
+    earlier: BallSegment3D, later: BallSegment3D, settings: TrackSplitSettings
 ) -> TrackBreak:
-    """Return the break after segment: a bounce if the ball falls near the floor, else a hit."""
-    t_ns = (segment.t_end_ns + next_detection.t_ns) // 2
-    position = position_at(segment, t_ns)
-    is_falling = velocity_at(segment, t_ns)[2] < 0
-    is_near_floor = position[2] <= settings.max_bounce_height_m
-    kind = BreakKind.BOUNCE if is_falling and is_near_floor else BreakKind.HIT
+    """Return the break between two flights, labelled by how the ball's direction changes.
+
+    A hit is a gain of at least min_hit_speed_toward_net_m_per_s toward the net (+Y), so a
+    fast flight that is merely split in two is not mistaken for a second hit.
+    """
+    t_ns = (earlier.t_end_ns + later.t_start_ns) // 2
+    position = position_at(earlier, t_ns)
+    later_velocity = velocity_at(later, later.t_start_ns)
+    speed_gain_toward_net = later_velocity[Y_AXIS] - velocity_at(earlier, t_ns)[Y_AXIS]
+    is_bounce = (
+        position[Z_AXIS] <= settings.max_bounce_height_m
+        and velocity_at(earlier, t_ns)[Z_AXIS] < 0
+        and later_velocity[Z_AXIS] > 0
+    )
+    if is_bounce:
+        kind = BreakKind.BOUNCE
+    elif speed_gain_toward_net >= settings.min_hit_speed_toward_net_m_per_s:
+        kind = BreakKind.HIT
+    else:
+        kind = BreakKind.OTHER
     return TrackBreak(kind=kind, t_ns=t_ns, position=position)
 
 
@@ -120,16 +141,24 @@ def split_track(
     fit_settings: BallFitSettings,
     split_settings: TrackSplitSettings,
 ) -> TrackSplit:
-    """Return the serve's segments in order, ending at the outgoing segment or a second bounce."""
+    """Return every free flight in the track, the labelled breaks between them, and the rest.
+
+    The first flight, and any after an "other" break, is labelled DROP: a flight that did not
+    start with a bounce or a hit.
+    """
     remaining = sorted(detections, key=lambda detection: detection.t_ns)
-    segments, breaks = [], []
-    kind = SegmentKind.DROP
-    while kind is not None and has_enough_views(remaining):
-        fit, remaining = grow_segment(kind, remaining, projections, fit_settings, split_settings)
+    segments, breaks, unfitted = [], [], []
+    while has_enough_views(remaining):
+        try:
+            fit, remaining = grow_segment(remaining, projections, fit_settings, split_settings)
+        except ValueError:
+            # No free flight starts here (the ball is in the hand, say): skip one detection.
+            unfitted.append(remaining.pop(0))
+            continue
+        if segments:
+            track_break = classify_break(segments[-1].segment, fit.segment, split_settings)
+            breaks.append(track_break)
+            kind = FLIGHT_KIND_AFTER_BREAK[track_break.kind]
+            fit = replace(fit, segment=replace(fit.segment, kind=kind))
         segments.append(fit)
-        if not remaining or kind is SegmentKind.OUTGOING:
-            break
-        track_break = classify_break(fit.segment, remaining[0], split_settings)
-        breaks.append(track_break)
-        kind = NEXT_SEGMENT_KIND.get((kind, track_break.kind))
-    return TrackSplit(segments=segments, breaks=breaks, trailing_detections=remaining)
+    return TrackSplit(segments=segments, breaks=breaks, unfitted_detections=unfitted + remaining)
