@@ -1,10 +1,12 @@
 """Hand labels for one serve clip, read by the eval runner (#38) and WASB fine-tuning (#33).
 
 One JSON file per serve. A frame missing from ball_labels was not labelled; a frame present
-with uv None was looked at and the ball is not visible in it.
+with uv None was looked at and the ball is not visible in it. Each Pi numbers its own frames,
+so the two cameras' labels are paired in time by sensor_timestamp_ns, not by frame_number.
 """
 
 import json
+from collections.abc import Iterable
 from dataclasses import dataclass, replace
 from pathlib import Path
 
@@ -14,10 +16,15 @@ from common.serialisation import JsonRecord
 
 @dataclass(frozen=True)
 class BallLabel(JsonRecord):
-    """The ball in one camera frame: uv is the centre of its blur streak in pixels, or None."""
+    """The ball in one camera frame: uv is the centre of its blur streak in pixels, or None.
+
+    sensor_timestamp_ns is the frame header's start of exposure, on the Pi clock (stage 2
+    converts it to server time).
+    """
 
     camera_id: CameraId
     frame_number: int
+    sensor_timestamp_ns: int
     uv: tuple[float, float] | None
 
 
@@ -47,15 +54,24 @@ class ServeLabel(JsonRecord):
 def with_camera_labels(
     serve_label: ServeLabel,
     camera_id: CameraId,
-    uv_by_frame: dict[int, tuple[float, float] | None],
+    camera_labels: Iterable[BallLabel],
 ) -> ServeLabel:
     """Return the serve with one camera's ball labels replaced, in frame order."""
     other_cameras = [label for label in serve_label.ball_labels if label.camera_id != camera_id]
-    this_camera = [
-        BallLabel(camera_id=camera_id, frame_number=frame_number, uv=uv_by_frame[frame_number])
-        for frame_number in sorted(uv_by_frame)
-    ]
+    this_camera = sorted(camera_labels, key=lambda label: label.frame_number)
     return replace(serve_label, ball_labels=other_cameras + this_camera)
+
+
+def labelled_time_span_ns(serve_label: ServeLabel, camera_id: CameraId) -> tuple[int, int] | None:
+    """Return the first and last labelled sensor time for one camera, or None if it has none."""
+    times_ns = [
+        label.sensor_timestamp_ns
+        for label in serve_label.ball_labels
+        if label.camera_id == camera_id
+    ]
+    if not times_ns:
+        return None
+    return min(times_ns), max(times_ns)
 
 
 def save_serve_label(serve_label: ServeLabel, path: Path) -> None:

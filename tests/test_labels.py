@@ -9,6 +9,7 @@ from common.contracts import CameraId, VerdictResult
 from common.labels import (
     BallLabel,
     ServeLabel,
+    labelled_time_span_ns,
     load_serve_label,
     save_serve_label,
     with_camera_labels,
@@ -20,9 +21,9 @@ SERVE_LABEL = ServeLabel(
     verdict=VerdictResult.FAULT,
     contact_height_m=1.12,
     ball_labels=[
-        BallLabel(camera_id=CameraId.SIDE_LEFT, frame_number=412, uv=(640.5, 410.0)),
-        BallLabel(camera_id=CameraId.SIDE_RIGHT, frame_number=398, uv=(702.0, 388.25)),
-        BallLabel(camera_id=CameraId.SIDE_LEFT, frame_number=413, uv=None),
+        BallLabel(CameraId.SIDE_LEFT, 412, 1_000_000_000, (640.5, 410.0)),
+        BallLabel(CameraId.SIDE_RIGHT, 398, 1_010_856_000, (702.0, 388.25)),
+        BallLabel(CameraId.SIDE_LEFT, 413, 1_021_712_000, None),
     ],
 )
 
@@ -56,7 +57,12 @@ class SaveAndLoadTest(unittest.TestCase):
         self.assertEqual(saved["verdict"], "FAULT")
         self.assertEqual(
             saved["ball_labels"][0],
-            {"camera_id": "side_left", "frame_number": 412, "uv": [640.5, 410.0]},
+            {
+                "camera_id": "side_left",
+                "frame_number": 412,
+                "sensor_timestamp_ns": 1_000_000_000,
+                "uv": [640.5, 410.0],
+            },
         )
         self.assertIsNone(saved["ball_labels"][2]["uv"])
 
@@ -71,9 +77,11 @@ class BallLabelsForCameraTest(unittest.TestCase):
 
 class WithCameraLabelsTest(unittest.TestCase):
     def test_replaces_one_cameras_labels_in_frame_order_and_keeps_the_other_camera(self):
-        relabelled = with_camera_labels(
-            SERVE_LABEL, CameraId.SIDE_LEFT, {414: (650.0, 400.0), 412: None}
-        )
+        new_left_labels = [
+            BallLabel(CameraId.SIDE_LEFT, 414, 1_043_424_000, (650.0, 400.0)),
+            BallLabel(CameraId.SIDE_LEFT, 412, 1_000_000_000, None),
+        ]
+        relabelled = with_camera_labels(SERVE_LABEL, CameraId.SIDE_LEFT, new_left_labels)
         self.assertEqual(
             relabelled.ball_labels_for(CameraId.SIDE_LEFT), {412: None, 414: (650.0, 400.0)}
         )
@@ -87,3 +95,13 @@ class WithCameraLabelsTest(unittest.TestCase):
             if label.camera_id == CameraId.SIDE_LEFT
         ]
         self.assertEqual(left_frames, [412, 414])
+
+
+class LabelledTimeSpanTest(unittest.TestCase):
+    def test_spans_the_first_to_last_labelled_frame_of_one_camera(self):
+        span_ns = labelled_time_span_ns(SERVE_LABEL, CameraId.SIDE_LEFT)
+        self.assertEqual(span_ns, (1_000_000_000, 1_021_712_000))
+
+    def test_is_none_when_the_camera_has_no_labels(self):
+        no_labels = with_camera_labels(SERVE_LABEL, CameraId.SIDE_RIGHT, [])
+        self.assertIsNone(labelled_time_span_ns(no_labels, CameraId.SIDE_RIGHT))
