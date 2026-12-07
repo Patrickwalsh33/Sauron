@@ -254,7 +254,7 @@ padel-serve-judge/
 │   ├── fuse/              # stage 5: ballistic fit, triangulation, skeleton
 │   ├── contact/           # stage 6: hit rules, path intersection
 │   ├── judge/             # stage 7
-│   └── publish/           # stage 8: storage, WebSocket
+│   └── publish/           # stage 8: storage, umpire screen (SSE)
 ├── common/                # data contracts (§6), geometry helpers, config loading
 ├── calib/                 # ChArUco and court-point calibration scripts
 ├── replay/                # three.js front end
