@@ -1,0 +1,24 @@
+# Camera node settings (architecture §4). Same file on both Pis; camera_id is a CLI argument.
+# Exposure, gain and colour gains are placeholders: tune them in the demo room with
+#   python -m node.capture --auto
+# and paste the printed values here.
+
+sensor:
+  size: [1296, 972]        # OV5647 2x2 binned mode
+  bit_depth: 10
+  fps: 46
+
+controls:
+  exposure_us: 2000        # short, to limit ball blur after the hit
+  analogue_gain: 4.0
+  colour_gains: [1.6, 1.8] # [red, blue]; fixed so the ball colour stays constant
+
+encoder:
+  bitrate: 8000000         # about 8 Mbit/s per camera (§5)
+  keyframe_interval: 46    # one IDR frame per second, so a late subscriber can start decoding
+
+check:
+  max_fps_error: 0.05      # measured fps must be within this of sensor.fps
+  max_jitter_us: 100       # std dev of the frame interval
+  gap_factor: 1.5          # an interval over 1.5x nominal counts as a dropped frame
+  max_encoder_skew_us: 100 # encoder and sensor timestamps must advance together
