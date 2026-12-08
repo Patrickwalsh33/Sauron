@@ -1,0 +1,53 @@
+// The live call: one big gauge ring in the centre with the call inside, the word under it, a tap on each side.
+// Each moment has its own sky and a blurred player behind everything (Ready, Fault, Legal, Your call, Not judging).
+import { describeCall, needleDegrees, serveLabel } from "../call.js";
+import { escapeHtml, gauge } from "./parts.js";
+
+const PLAYER = { waiting: "overhead", fault: "smash", legal: "ready", decide: "ready", off: "overhead" };
+const SYMBOL = { fault: "✕", legal: "✓", decide: "?", off: "!" };
+
+/** The two big taps for each moment: [icon, label, attributes]. */
+function taps(kind, serve) {
+  const replay = serve ? `href="#replay/left/${encodeURIComponent(serve.serve_id)}"` : `aria-disabled="true"`;
+  const overrule = serve?.umpireCall ? ["↺", "Undo my call", 'data-call="undo"'] : ["⇄", "Overrule", 'data-action="overrule"'];
+  return {
+    waiting: [["▶", "Replay last", replay], ["≡", "Serves", 'href="#serves"']],
+    fault: [["▶", "Replay", replay], overrule],
+    legal: [["▶", "Replay", replay], overrule],
+    decide: [["✓", "Legal", 'data-call="LEGAL"'], ["✕", "Fault", 'data-call="FAULT"']],
+    off: [["↻", "Reconnect", 'data-action="reconnect"'], ["◎", "Cameras", 'href="#cameras"']],
+  }[kind];
+}
+
+function tapButtons(kind, serve) {
+  const [left, right] = taps(kind, serve);
+  const leftClass = kind === "decide" ? "legal-choice" : "primary";
+  const rightClass = kind === "decide" ? "fault-choice" : "";
+  const subline = left[1].startsWith("Replay") ? "<small>Left · Right · 3D</small>" : "";
+  return `<a class="tap left ${leftClass}" ${left[2]}><b>${left[0]}</b>${left[1]}${subline}</a>
+    <a class="tap right ${rightClass}" ${right[2]}><b>${right[0]}</b>${right[1]}</a>`;
+}
+
+/** The status line: which serve, and whether Sauron is judging. */
+function statusLine(state, serve, kind) {
+  const label = serve ? `Serve ${serve.number} · ${serveLabel(serve.serveNumber)}` : `Serve ${state.serves.length + 1} · ${serveLabel(state.serveNumber)}`;
+  const health = kind === "off" ? "Not connected" : state.isSample ? "Sample serves · not real" : "Judging";
+  return `<span class="serve-label">${label}</span><span class="health ${kind === "off" ? "lost" : ""}"><i class="dot"></i>${health}</span>`;
+}
+
+/** viewer is the spectator screen (screen.html): the same call, no taps and no navigation. */
+export function render(state, { viewer = false } = {}) {
+  const serve = state.serves.at(-1) ?? null;
+  const words = describeCall({ serve, isLinked: state.isLinked || state.isSample, serveNumber: state.serveNumber });
+  const kind = words.kind;
+  const centre = kind === "waiting" ? `<div class="ring-ball" data-ball data-spin="0.8"></div>` : `<span class="symbol">${SYMBOL[kind]}</span>`;
+  const needle = serve && ["fault", "legal"].includes(kind) ? needleDegrees(serve.verdict) : null;
+  const navigation = viewer ? "" : `<nav class="call-nav"><a href="#live">◉ Live view</a><a href="#serves">≡ Serves</a><a href="#setup">Setup</a></nav>`;
+  const controls = viewer ? "" : `${tapButtons(kind, serve)}${["fault", "legal"].includes(kind) && !serve?.umpireCall ? `<a class="let" data-call="LET">Let</a>` : ""}`;
+  return `<main class="call-page" data-scene="${kind}">
+    <img class="player" src="assets/cutouts/${PLAYER[kind]}.png" alt="">
+    <header class="status">${statusLine(state, serve, kind)}</header>${navigation}
+    <div class="call-ring">${gauge({ kind, needle })}${centre}</div>
+    <h1 class="word">${words.word}</h1><p class="detail">${words.detail}</p><p class="reason">${escapeHtml(words.reason)}</p>
+    ${controls}<p class="saved-note" hidden></p></main>`;
+}

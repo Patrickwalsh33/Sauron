@@ -1,0 +1,32 @@
+// Where every piece of data on the screens comes from. Only /events exists today (server/publish/umpire.py);
+// the rest are the endpoints the server will add (README "Data the screens expect"). Until then they answer nothing and the
+// screens show what they are waiting for, so each one fills in by itself once its endpoint lands.
+
+export const SOURCES = Object.freeze({
+  status: "/status", // cameras, sync and exposure; see README "Data the screens expect"
+  calibration: "/calibration", // lens, court and height-check readings per camera
+  liveCamera: (side) => `/cameras/${side}/live.mjpg`,
+  cameraClip: (serveId, side) => `/serves/${encodeURIComponent(serveId)}/clip/${side}.mp4`,
+  requestRender: (serveId) => `/serves/${encodeURIComponent(serveId)}/replay`,
+  rendered: (serveId) => `/serves/${encodeURIComponent(serveId)}/replay.mp4`,
+});
+
+/** GET a JSON endpoint; null when it does not exist yet, fails or is unreachable. */
+export async function fetchJson(url) {
+  try {
+    const response = await fetch(url, { headers: { Accept: "application/json" } });
+    return response.ok ? await response.json() : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Ask the server to build the 3D replay of a serve (it takes about 15 s). True once the video is ready to play. */
+export async function requestRender(serveId) {
+  try {
+    const response = await fetch(SOURCES.requestRender(serveId), { method: "POST" });
+    return response.ok;
+  } catch {
+    return false;
+  }
+}
