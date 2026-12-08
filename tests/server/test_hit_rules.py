@@ -8,9 +8,9 @@ import numpy as np
 from lib.camera import planned_cameras
 from lib.config import (
     BallFitSettings,
-    CourtConfig,
     HitRuleSettings,
     TrackSplitSettings,
+    load_court_config,
 )
 from lib.contracts import Joint, SegmentKind, Skeleton3D
 from server.contact.hit_rules import check_hit
@@ -38,7 +38,7 @@ HIT_SETTINGS = HitRuleSettings(
     max_wrist_distance_m=0.7,
     min_outgoing_frames_for_intersection=3,
 )
-COURT = CourtConfig(width_m=10.0, net_y_m=10.0, service_line_distance_from_net_m=6.95)
+COURT = load_court_config()
 WIDE_LENS = CaptureSettings(focal_length_px=525.0)
 # Frames lost on the network either side of the contact (ingest then waits for a keyframe).
 LOST_FRAMES_HALF_WIDTH_NS = 50_000_000

@@ -47,7 +47,7 @@ Each verdict comes with the contact height, waist height, margin, uncertainty an
  │ → 6 Hit and contact → 7 Judge → 8 Store + publish                       │
  └───────────────────────────────────────────┬─────────────────────────────┘
                                              ▼
-                     Umpire screen + 3D replay (browser, three.js)
+                     Umpire screen; replay video on request (tools/replay)
                      Rerun viewer for debugging
 ```
 
@@ -234,8 +234,8 @@ How to run it, with the printable board: [tools/calib/README.md](../tools/calib/
 
 ## 9. Umpire screen and 3D replay
 
-- Browser front end with three.js: court model, 3D skeleton, the ball's trail, a see-through plane at waist height, a freeze at contact with the verdict and margin.
-- Data comes from the per-serve JSON. No vision code in the front end.
+- Replay video, rendered from the saved serve folder (`python main.py replay-video`, [replay.md](replay.md)): court model, 3D skeleton, the ball's trail, a freeze at contact with the waist line, the margin and the verdict.
+- Rendered off the judging path, on request, never while a serve is being judged. No vision code: it draws the stored stage outputs.
 - Use Rerun during development to inspect detections, fitted curves and skeletons frame by frame.
 - Stretch goals: racket model in the replay, SMPL body mesh in place of the stick figure.
 
@@ -258,6 +258,7 @@ Sauron/
 │                          # camera model, config loading, transport
 ├── tools/                 # operator and dev scripts; may import server, nothing imports tools
 │   ├── calib/             # ChArUco, court-point and height calibration (README = how-to)
+│   ├── replay/            # replay video of a saved serve (docs/replay.md)
 │   ├── roadmap/           # roadmap_issues.py: writes ROADMAP.md and the GitHub issues
 │   └── label_ball.py
 ├── tests/                 # mirrors the tree; generators/ provides synthetic test inputs
@@ -303,7 +304,7 @@ Metrics:
 | M3 | Hit, contact and verdict (ball only, fixed waist height) | Contact found by path intersection; throws and missed swings rejected |
 | M4 | Pose and waist | Waist height from the skeleton; foot check working |
 | M5 | WASB detector | Fine-tuned, swapped in, compared with OpenCV on the labelled set |
-| M6 | Umpire screen and replay | three.js replay driven by the per-serve JSON |
+| M6 | Umpire screen and replay | Replay video rendered from the per-serve folder |
 | M7 | Evaluation | Metrics in §11 on the full test set, results written up |
 
 M2 and M4 can run in parallel once M1 is done.
