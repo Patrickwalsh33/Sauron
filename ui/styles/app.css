@@ -263,7 +263,28 @@ main > * { position: absolute; }
 /* ---------- Ready: Sauron is watching ---------- */
 .watching .dot { animation: pulse 1.6s ease-in-out infinite; }
 @keyframes pulse { 50% { opacity: 0.35; box-shadow: 0 0 0 6px rgb(222 246 70 / 0); } }
-.watch-camera { bottom: 30px; z-index: 9; width: 320px; height: 190px; }
+.watch-camera { bottom: 30px; z-index: 9; width: 320px; height: 190px; animation: rise 0.7s 0.35s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
 .watch-camera.left { left: 36px; } .watch-camera.right { right: 36px; }
-.watch-camera .waiting { font-size: 13px; padding: 0 16px; }
+/* An empty camera is a viewfinder still searching: corner brackets and a slow volt line sweeping down, not a grey box */
+.watch-camera .feed { background: rgb(11 31 92 / 0.42); backdrop-filter: var(--glass-blur); }
+.watch-camera .feed:not(.ready)::before { content: ""; position: absolute; inset: 14px; pointer-events: none;
+  background: linear-gradient(var(--chalk), var(--chalk)) top left / 18px 2px, linear-gradient(var(--chalk), var(--chalk)) top left / 2px 18px,
+    linear-gradient(var(--chalk), var(--chalk)) top right / 18px 2px, linear-gradient(var(--chalk), var(--chalk)) top right / 2px 18px,
+    linear-gradient(var(--chalk), var(--chalk)) bottom left / 18px 2px, linear-gradient(var(--chalk), var(--chalk)) bottom left / 2px 18px,
+    linear-gradient(var(--chalk), var(--chalk)) bottom right / 18px 2px, linear-gradient(var(--chalk), var(--chalk)) bottom right / 2px 18px;
+  background-repeat: no-repeat; opacity: 0.7; }
+.watch-camera .feed:not(.ready)::after { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 36%; pointer-events: none;
+  background: linear-gradient(transparent, rgb(222 246 70 / 0.16) 85%, rgb(222 246 70 / 0.7) 100%); animation: sweep 2.8s ease-in-out infinite; }
+@keyframes sweep { from { transform: translateY(-100%); } to { transform: translateY(280%); } }
+.watch-camera .waiting { background: none; font-size: 13px; letter-spacing: 0.14em; text-transform: uppercase; padding: 0 16px; }
+.watch-camera .feed.ready::after { content: ""; position: absolute; inset: 0; border: 2px solid rgb(222 246 70 / 0.5); border-radius: inherit; pointer-events: none; }
+/* Ready arrives like a broadcast: the word rises and sharpens, then the lines under it follow */
+[data-scene="waiting"] .word { animation: rise 0.8s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+[data-scene="waiting"] .detail { animation: rise 0.7s 0.15s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+[data-scene="waiting"] .reason { animation: rise 0.7s 0.25s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+@keyframes rise { from { opacity: 0; transform: translateY(28px); filter: blur(8px); } }
+/* a soft light behind the black racket so it lifts off the sky */
+.rally::before { content: ""; position: absolute; left: 22%; right: 22%; top: 30%; height: 52%; border-radius: 50%; z-index: -1;
+  background: radial-gradient(closest-side, rgb(245 242 234 / 0.38), rgb(140 180 255 / 0.16) 60%, transparent); filter: blur(20px); }
+@media (prefers-reduced-motion: reduce) { .watch-camera, [data-scene="waiting"] .word, [data-scene="waiting"] .detail, [data-scene="waiting"] .reason, .watch-camera .feed::after { animation: none; } }
 @media (prefers-reduced-motion: reduce) { .watching .dot { animation: none; } }
