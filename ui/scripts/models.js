@@ -1,5 +1,6 @@
-// The 3D Sauron ball, drawn into any [data-ball] spot on a page: volt felt, navy seam, the wordmark printed on it.
-// data-spin is radians a second (0 holds still); data-trail adds fading copies behind it, the 3D version of a motion blur.
+// The 3D Sauron ball and racket. [data-ball] spots get the ball alone: volt felt, navy seam, the wordmark printed on it;
+// data-spin is radians a second (0 holds still), data-trail adds fading copies behind it, the 3D version of a motion blur.
+// [data-rally] spots get the waiting rally: the racket face up, the ball bouncing on its strings, leaning toward the pointer.
 import {
   AmbientLight, Box3, CanvasTexture, DirectionalLight, Group, Mesh, MeshStandardMaterial, NeutralToneMapping,
   PMREMGenerator, PerspectiveCamera, SRGBColorSpace, Scene, SphereGeometry, Vector3, WebGLRenderer,
@@ -20,13 +21,13 @@ const smoothstep = (low, high, value) => {
   return progress * progress * (3 - 2 * progress);
 };
 
-let ballModel;
-const loadBall = () => (ballModel ??= new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync("assets/models/ball.glb"));
+const models = {};
+const loadModel = (name) => (models[name] ??= new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync(`assets/models/${name}.glb`));
 
-/** Scale a model to `size` across its width and centre it; returns the group to turn. */
-function fitted(model, size) {
+/** Scale a model to `size` along one axis (its width by default) and centre it; returns the group to turn. */
+function fitted(model, size, axis = "x") {
   const bounds = new Box3().setFromObject(model);
-  const scale = size / bounds.getSize(new Vector3()).x;
+  const scale = size / bounds.getSize(new Vector3())[axis];
   model.scale.setScalar(scale);
   model.position.copy(bounds.getCenter(new Vector3())).multiplyScalar(-scale);
   return new Group().add(model);
@@ -83,7 +84,7 @@ async function printedWordmark() {
 }
 
 async function buildBall(turn) {
-  const model = (await loadBall()).scene.clone(true);
+  const model = (await loadModel("ball")).scene.clone(true);
   model.traverse((part) => {
     if (!part.isMesh) return;
     part.material = part.material.clone();
@@ -121,34 +122,91 @@ function lightedScene(renderer) {
   return scene;
 }
 
-async function drawBall(spot) {
+/** A transparent WebGL canvas filling the spot, with the shared lights; null when the spot has no size. */
+function canvasIn(spot, fieldOfView) {
   const { width, height } = spot.getBoundingClientRect();
-  if (!width || !height) return;
+  if (!width || !height) return null;
   const canvas = document.createElement("canvas");
   spot.replaceChildren(canvas);
   const renderer = new WebGLRenderer({ canvas, antialias: true, alpha: true });
   renderer.setPixelRatio(Math.min(2, devicePixelRatio));
   renderer.setSize(width, height, false);
   renderer.toneMapping = NeutralToneMapping;
-  const scene = lightedScene(renderer);
-  const camera = new PerspectiveCamera(20, width / height, 0.1, 50);
-  camera.position.set(0, 0, 3.4);
-  const ball = await buildBall(Number(spot.dataset.turn ?? -0.25));
-  scene.add(ball, ...trailBehind(ball, Number(spot.dataset.trail ?? 0)));
-  const spin = reducedMotion ? 0 : Number(spot.dataset.spin ?? 0.25);
-  const startTurn = ball.rotation.y;
+  return { renderer, scene: lightedScene(renderer), camera: new PerspectiveCamera(fieldOfView, width / height, 0.1, 50) };
+}
+
+/** Run drawFrame every frame until the spot leaves the page, then free the GPU memory. */
+function animate(spot, renderer, drawFrame) {
   renderer.setAnimationLoop((time) => {
-    if (!spot.isConnected) { // the page changed: stop drawing and free the GPU memory
+    if (!spot.isConnected) {
       renderer.setAnimationLoop(null);
       renderer.dispose();
       return;
     }
-    ball.rotation.y = startTurn + Math.sin((time / 1000) * spin) * 0.35;
-    renderer.render(scene, camera);
+    drawFrame(time / 1000);
   });
 }
 
-/** Draw every [data-ball] spot inside root. A spot without WebGL keeps its flat fallback. */
-export async function drawBalls(root) {
-  await Promise.all([...root.querySelectorAll("[data-ball]")].map((spot) => drawBall(spot).catch(() => spot.classList.add("flat-ball"))));
+async function drawBall(spot) {
+  const view = canvasIn(spot, 20);
+  if (!view) return;
+  view.camera.position.set(0, 0, 3.4);
+  const ball = await buildBall(Number(spot.dataset.turn ?? -0.25));
+  view.scene.add(ball, ...trailBehind(ball, Number(spot.dataset.trail ?? 0)));
+  const spin = reducedMotion ? 0 : Number(spot.dataset.spin ?? 0.25);
+  const startTurn = ball.rotation.y;
+  animate(spot, view.renderer, (seconds) => {
+    ball.rotation.y = startTurn + Math.sin(seconds * spin) * 0.35;
+    view.renderer.render(view.scene, view.camera);
+  });
+}
+
+const BALL_SIZE = 0.62, RACKET_LENGTH = 3.2; // stylised: a real racket is about 7 balls long, which makes the ball a speck
+const STRINGS_FROM_HANDLE = RACKET_LENGTH * 0.72;
+const BOUNCES_A_SECOND = 1.15, BOUNCE_HEIGHT = 1.1, DROP_IN_S = 0.6;
+
+/** The black racket, its pivot at the butt of the handle, lit from behind so its frame reads on the sky. */
+async function buildRacket(scene) {
+  const model = fitted((await loadModel("racket")).scene.clone(true), RACKET_LENGTH, "y");
+  model.position.y += RACKET_LENGTH / 2;
+  for (const [x, y, z, strength] of [[-4, 3, -4, 3.5], [4, 1, -3, 2.5]]) {
+    const rimLight = new DirectionalLight(0xffffff, strength);
+    rimLight.position.set(x, y, z);
+    scene.add(rimLight);
+  }
+  return new Group().add(model);
+}
+
+/** The waiting rally: the ball drops in, then bounces on the strings while the racket leans toward the pointer. */
+async function drawRally(spot) {
+  const view = canvasIn(spot, 32);
+  if (!view) return;
+  view.camera.position.set(0, 2.5, 6);
+  view.camera.lookAt(0, 0.3, 0);
+  const [ball, racket] = await Promise.all([buildBall(0), buildRacket(view.scene)]);
+  ball.scale.setScalar(BALL_SIZE);
+  view.scene.add(ball, racket);
+  const pointer = { x: 0, y: 0 }, lean = { x: 0, y: 0 };
+  addEventListener("pointermove", (event) => Object.assign(pointer, { x: (event.clientX / innerWidth) * 2 - 1, y: (event.clientY / innerHeight) * 2 - 1 }));
+  let startS = null;
+  animate(spot, view.renderer, (seconds) => {
+    startS ??= seconds;
+    const elapsed = seconds - startS;
+    lean.x += (pointer.x - lean.x) * 0.06;
+    lean.y += (pointer.y - lean.y) * 0.06;
+    racket.position.set(0, -0.4, 1.3);
+    racket.rotation.set(-Math.PI / 2 + 0.25 + lean.y * 0.18, lean.x * 0.35, 0, "XYZ");
+    const strings = new Vector3(0, STRINGS_FROM_HANDLE, 0).applyEuler(racket.rotation).add(racket.position);
+    const dropIn = Math.max(0, 1 - elapsed / DROP_IN_S) * 3;
+    const bounce = reducedMotion ? 0 : Math.abs(Math.sin(elapsed * Math.PI * BOUNCES_A_SECOND)) * BOUNCE_HEIGHT;
+    ball.position.set(strings.x, strings.y + BALL_SIZE / 2 + 0.02 + bounce + dropIn, strings.z);
+    if (!reducedMotion) ball.rotation.set(elapsed * 3, 0, elapsed * 1.3);
+    view.renderer.render(view.scene, view.camera);
+  });
+}
+
+/** Draw every [data-ball] and [data-rally] spot inside root. A spot without WebGL keeps its flat fallback. */
+export async function drawModels(root) {
+  const draw = (selector, drawSpot) => [...root.querySelectorAll(selector)].map((spot) => drawSpot(spot).catch(() => spot.classList.add("flat-ball")));
+  await Promise.all([...draw("[data-ball]", drawBall), ...draw("[data-rally]", drawRally)]);
 }

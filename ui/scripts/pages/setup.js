@@ -2,7 +2,7 @@
 // Readings come from GET /status and GET /calibration; until those exist every reading shows a dash and "waiting".
 import { LIMITS, SIDES, checksPassed, courtCheck, lensCheck, worstPointPx } from "../checks.js";
 import { SOURCES } from "../sources.js";
-import { appMenu, backButton, cameraFeed, gauge, metric, reading, sideName, sideSwitch, stepRail } from "./parts.js";
+import { backButton, cameraFeed, gauge, metric, reading, sideName, sideSwitch, stepRail } from "./parts.js";
 
 const NO_DATA = "waiting for data";
 const percent = (share) => `${Math.round(share * 100)} %`;
@@ -24,7 +24,7 @@ function checklist(state) {
       <span>${title}<small>${help}</small></span><b>${STATE_WORDS[result]}</b></a>`;
   }).join("");
   const allGood = checksPassed(state.progress) === CHECKS.length;
-  return `<main class="setup-page hub">${appMenu("setup")}<p class="link-note"><i class="dot ${state.isLinked ? "" : "off"}"></i>${state.isLinked ? "Server connected" : "Server not connected"}</p>
+  return `<main class="setup-page hub"><p class="link-note"><i class="dot ${state.isLinked ? "" : "off"}"></i>${state.isLinked ? "Server connected" : "Server not connected"}</p>
     <h1 class="heading">Get the court ready<span class="full-stop">.</span></h1><p class="lead">Each check shows whether it is good enough to judge serves.</p>
     <div class="checklist">${rows}</div>
     <footer class="actions">${backButton("#welcome", "Home")}<a class="button" href="#call">Start anyway · calls marked unchecked</a>

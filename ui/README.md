@@ -15,14 +15,14 @@ Tests: `node --test ui/tests/*.mjs`.
 
 ## Pages
 
-The layout is drawn for a 1180 × 820 tablet and scaled to fit the window. Every page has a "‹ Back" in the bottom-left.
+The layout is designed at 1180 × 820 and scaled with the window; extra width or height goes to the layout. A small menu sits top centre on every page, and every page has a "‹ Back" in the bottom-left.
 
 | Route | Page |
 |---|---|
 | `#welcome` | Title poster and how many setup checks pass |
 | `#setup` | Checklist: cameras, lens, court, height |
 | `#cameras`, `#lens/<side>`, `#court/<side>`, `#height`, `#start` | One page per check, then "Ready to judge" |
-| `#call` | The live call: Ready, Fault, Legal/Let, Your call, Not judging |
+| `#call` | The live call: Fault, Legal/Let, Your call, Not judging; back to Ready (racket rally, last call) 15 s after each call |
 | `#replay/<left\|right\|3d\|compare>/<serve id>` | Each camera's clip, the 3D rebuild (on request), or all three with their readings |
 | `#live` | Both cameras live |
 | `#serves` | Every serve this session, with replay links and CSV export |

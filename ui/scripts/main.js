@@ -7,18 +7,20 @@ import * as call from "./pages/call.js";
 import * as replay from "./pages/replay.js";
 import * as liveView from "./pages/liveView.js";
 import * as servesPage from "./pages/serves.js";
-import { watchFeeds } from "./pages/parts.js";
+import { appMenu, watchFeeds } from "./pages/parts.js";
 import { setupProgress } from "./checks.js";
-import { finalCall } from "./call.js";
+import { finalCall, secondsLeftOnScreen } from "./call.js";
 import { sendUmpireCall, watchServer } from "./feed.js";
 import { SOURCES, fetchJson, requestRender } from "./sources.js";
 import { clearServes, loadServeNumber, loadServes, recordServe, setUmpireCall } from "./store.js";
-import { drawBalls } from "./models.js";
+import { drawModels } from "./models.js";
 import { fitStage } from "./stage.js";
 
 const PAGES = { welcome, setup, cameras: setup, lens: setup, court: setup, height: setup, start: setup, call, replay, live: liveView, serves: servesPage };
 const STATUS_REFRESH_MS = 2000;
 const page = document.querySelector("#page");
+const menu = document.querySelector("#menu");
+const MENU_ROUTE = { cameras: "setup", lens: "setup", court: "setup", height: "setup", start: "setup" }; // setup steps light up Setup
 const isSample = new URLSearchParams(location.search).has("sample");
 const mode = isSample ? "sample" : "live";
 
@@ -31,6 +33,7 @@ function currentState() {
     route: Object.hasOwn(PAGES, route) ? route : "welcome", side: side || "left", serveId,
     mode, isSample, isLinked: app.link === "connected", serves: loadServes(mode), serveNumber: loadServeNumber(mode),
     status: app.status, calibration: app.calibration, progress: setupProgress(app.status, app.calibration), renders: app.renders,
+    nowS: Date.now() / 1000,
   };
 }
 
@@ -40,8 +43,19 @@ function draw() {
   page.innerHTML = PAGES[state.route].render(state);
   document.body.dataset.scene = page.querySelector("[data-scene]")?.dataset.scene ?? ""; // tints the sky for each call moment
   PAGES[state.route].setup?.(page, state);
+  menu.innerHTML = appMenu(MENU_ROUTE[state.route] ?? state.route);
   watchFeeds(page);
-  drawBalls(page);
+  drawModels(page);
+  returnToReadyOnTime(state);
+}
+
+let readyTimer;
+/** On the call screen, redraw when the call's time is up so it goes back to Ready by itself. */
+function returnToReadyOnTime(state) {
+  clearTimeout(readyTimer);
+  const latest = state.serves.at(-1);
+  const secondsLeft = state.route === "call" && latest ? secondsLeftOnScreen(latest, state.nowS) : null;
+  if (secondsLeft) readyTimer = setTimeout(draw, secondsLeft * 1000 + 50);
 }
 
 /** Show a short note on the call screen when a call could only be kept on this screen. */

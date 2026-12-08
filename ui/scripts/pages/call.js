@@ -1,9 +1,9 @@
 // The live call: one big gauge ring in the centre with the call inside, the word under it, a tap on each side.
 // Each moment has its own sky and a blurred player behind everything (Ready, Fault, Legal, Your call, Not judging).
-import { describeCall, needleDegrees, serveLabel } from "../call.js";
+import { describeCall, needleDegrees, serveLabel, serveOnScreen } from "../call.js";
 import { SIDES } from "../checks.js";
 import { SOURCES } from "../sources.js";
-import { appMenu, cameraFeed, escapeHtml, gauge, sideName } from "./parts.js";
+import { cameraFeed, escapeHtml, gauge, sideName } from "./parts.js";
 
 const PLAYER = { waiting: "overhead", fault: "smash", legal: "ready", decide: "ready", off: "overhead" };
 const SYMBOL = { fault: "✕", legal: "✓", decide: "?", off: "!" };
@@ -41,20 +41,19 @@ function statusLine(state, serve, kind) {
 const watchingCameras = () => SIDES.map((side) => `<div class="watch-camera ${side}">${cameraFeed({ kind: "image",
   source: SOURCES.liveCamera(side), label: sideName(side), waitingFor: "No picture yet" })}</div>`).join("");
 
-/** viewer is the spectator screen (screen.html): the same call, no taps and no navigation. */
+/** viewer is the spectator screen (screen.html): the same call, no taps. state.nowS is the time now, in seconds. */
 export function render(state, { viewer = false } = {}) {
-  const serve = state.serves.at(-1) ?? null;
-  const words = describeCall({ serve, isLinked: state.isLinked || state.isSample, serveNumber: state.serveNumber });
+  const latest = state.serves.at(-1) ?? null;
+  const serve = serveOnScreen(latest, state.nowS);
+  const words = describeCall({ serve, isLinked: state.isLinked || state.isSample, serveNumber: state.serveNumber, lastServe: latest });
   const kind = words.kind;
-  const centre = kind === "waiting" ? `<div class="ring-ball" data-ball data-spin="0.8"></div>` : `<span class="symbol">${SYMBOL[kind]}</span>`;
   const needle = serve && ["fault", "legal"].includes(kind) ? needleDegrees(serve.verdict) : null;
-  const navigation = viewer ? "" : appMenu("call");
   const cameras = viewer || kind !== "waiting" ? "" : watchingCameras();
-  const controls = viewer ? "" : `${tapButtons(kind, serve)}${["fault", "legal"].includes(kind) && !serve?.umpireCall ? `<a class="let" data-call="LET">Let</a>` : ""}`;
+  const controls = viewer ? "" : `${tapButtons(kind, serve ?? latest)}${["fault", "legal"].includes(kind) && !serve?.umpireCall ? `<a class="let" data-call="LET">Let</a>` : ""}`;
   return `<main class="call-page" data-scene="${kind}">
     <img class="player" src="assets/cutouts/${PLAYER[kind]}.png" alt="">
-    <header class="status">${statusLine(state, serve, kind)}</header>${navigation}
-    <div class="call-ring">${gauge({ kind, needle })}${centre}</div>
+    <header class="status">${statusLine(state, serve, kind)}</header>
+    ${kind === "waiting" ? `<div class="rally" data-rally></div>` : `<div class="call-ring">${gauge({ kind, needle })}<span class="symbol">${SYMBOL[kind]}</span></div>`}
     <h1 class="word">${words.word}</h1><p class="detail">${words.detail}</p><p class="reason">${escapeHtml(words.reason)}</p>
     ${controls}${cameras}<p class="saved-note" hidden></p></main>`;
 }

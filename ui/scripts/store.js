@@ -30,7 +30,8 @@ export function recordServe(mode, message) {
 
 /** Save the umpire's own call on a serve ("LEGAL", "FAULT", "LET", or null to undo) and redo the serve count. */
 export function setUmpireCall(mode, serveId, call) {
-  const serves = loadServes(mode).map((serve) => (serve.serve_id === serveId ? { ...serve, umpireCall: call } : serve));
+  const calledS = Date.now() / 1000; // the call screen shows the umpire's call for its own full time
+  const serves = loadServes(mode).map((serve) => (serve.serve_id === serveId ? { ...serve, umpireCall: call, umpireCalledS: calledS } : serve));
   write(SERVES_KEY[mode], serves);
   const changed = serves.find((serve) => serve.serve_id === serveId);
   if (changed && changed === serves.at(-1)) {

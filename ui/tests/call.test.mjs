@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { describeCall, isCloseCall, needleDegrees, waistText } from "../scripts/call.js";
+import { describeCall, isCloseCall, needleDegrees, serveOnScreen, waistText } from "../scripts/call.js";
 
 const fault = { serveNumber: 1, umpireCall: null, verdict: { result: "FAULT", margin_m: -0.092, reasons: ["contact 9.2 cm above the waist"] } };
 const legal = { serveNumber: 2, umpireCall: null, verdict: { result: "LEGAL", margin_m: 0.108, reasons: [] } };
@@ -48,4 +48,20 @@ test("waist text and close calls", () => {
   assert.equal(waistText({ margin_m: 0.004 }), "0.4 cm below the waist");
   assert.equal(isCloseCall({ margin_m: 0.019 }), true);
   assert.equal(isCloseCall({ margin_m: 0.02 }), false);
+});
+
+test("a call stays up for 15 s, then the screen goes back to Ready with the last call", () => {
+  const shownFault = { saved_s: 100, umpireCall: null, serveNumber: 1, verdict: { result: "FAULT", margin_m: -0.092 } };
+  assert.equal(serveOnScreen(shownFault, 110), shownFault);
+  assert.equal(serveOnScreen(shownFault, 116), null);
+  const ready = describeCall({ serve: null, isLinked: true, serveNumber: 2, lastServe: shownFault });
+  assert.equal(ready.kind, "waiting");
+  assert.equal(ready.reason, "Last call: Fault · 9.2 cm above the waist");
+});
+
+test("a serve Sauron could not call stays up until the umpire decides", () => {
+  const unsure = { saved_s: 100, umpireCall: null, verdict: { result: "UNCERTAIN", margin_m: null } };
+  assert.equal(serveOnScreen(unsure, 10_000), unsure);
+  assert.equal(serveOnScreen({ ...unsure, umpireCall: "LEGAL", umpireCalledS: 9_990 }, 10_000)?.umpireCall, "LEGAL");
+  assert.equal(serveOnScreen({ ...unsure, umpireCall: "LEGAL", umpireCalledS: 9_980 }, 10_000), null);
 });
