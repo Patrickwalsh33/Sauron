@@ -9,10 +9,10 @@ export const backButton = (href, label = "Back") => `<a class="button back" href
 
 const MENU = [["welcome", "⌂ Home"], ["setup", "Setup"], ["call", "Live call"], ["live", "Live view"], ["serves", "Serves"]];
 
-/** The app menu, the same on every page; current is the route to mark. vertical stacks it for the setup rail. */
-export function appMenu(current, { vertical = false } = {}) {
+/** The app menu, the same on every page in the same place; current is the route to mark. */
+export function appMenu(current) {
   const links = MENU.map(([route, label]) => `<a class="${route === current ? "on" : ""}" href="#${route}">${label}</a>`).join("");
-  return `<nav class="app-menu ${vertical ? "vertical" : ""}" aria-label="Pages">${links}</nav>`;
+  return `<nav class="app-menu" aria-label="Pages">${links}</nav>`;
 }
 
 /** A small label on a camera picture, with the live dot. */
@@ -79,7 +79,7 @@ export function stepRail(current, progress) {
     const mark = state === "good" ? "✓" : state === "fix" ? "!" : index + 1;
     return `<a class="step ${state} ${id === current ? "current" : ""}" href="#${id}"><i>${mark}</i>${label}</a>`;
   }).join("");
-  return `<nav class="steps" aria-label="Setup steps"><a class="rail-brand" href="#welcome">Sauron</a>${steps}${appMenu("setup", { vertical: true })}</nav>`;
+  return `${appMenu("setup")}<nav class="steps" aria-label="Setup steps"><p class="rail-title">Setup steps</p>${steps}</nav>`;
 }
 
 /** One reading in a feedback strip; state "good" adds a tick, "fix" a red dot. */

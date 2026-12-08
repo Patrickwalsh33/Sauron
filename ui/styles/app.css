@@ -83,7 +83,7 @@ main > * { position: absolute; }
 .echoes { right: 130px; top: 120px; bottom: 0; width: 330px; z-index: 1; }
 .echo { position: absolute; inset: 0; background: var(--volt); -webkit-mask: url(../assets/cutouts/smash.png) left top / contain no-repeat; mask: url(../assets/cutouts/smash.png) left top / contain no-repeat;
   transform: translateX(calc(var(--step) * -58px)); opacity: calc(0.7 - var(--step) * 0.14); filter: blur(calc(var(--step) * 0.8px)); }
-.welcome-server { right: 130px; top: 120px; height: calc(100% - 120px); z-index: 3; filter: grayscale(1) contrast(1.25) drop-shadow(0 0 1px rgb(255 255 255 / 0.8)) drop-shadow(24px 24px 30px rgb(11 31 92 / 0.45)); }
+.welcome-server { right: 130px; top: 120px; height: calc(100% - 120px); z-index: 3; filter: grayscale(1) contrast(1.1) drop-shadow(24px 24px 30px rgb(11 31 92 / 0.45)); }
 .contact-line { right: 538px; top: 70px; bottom: 0; width: 2px; z-index: 4; opacity: 0.85; background: var(--fault); box-shadow: 0 0 12px var(--fault); }
 .contact-line span { position: absolute; left: 10px; top: 560px; font: 600 11px var(--font-text); letter-spacing: 0.16em; text-transform: uppercase; }
 .welcome-ball { right: 270px; top: 500px; width: 540px; height: 110px; z-index: 5; }
@@ -94,26 +94,26 @@ main > * { position: absolute; }
 .skip-setup { right: var(--edge); bottom: 60px; z-index: 5; font-size: 15px; color: var(--chalk-soft); }
 
 /* ---------- Setup ---------- */
-.steps { left: 0; top: 0; bottom: 0; width: 220px; padding-top: 100px; display: grid; align-content: start; z-index: 4;
-  background: var(--glass); backdrop-filter: var(--glass-blur); border-right: 1px solid var(--chalk-line); }
-.rail-brand { position: absolute; left: 26px; top: 34px; font: 600 22px var(--font-display); letter-spacing: 0.12em; text-transform: uppercase; }
-.step { display: flex; align-items: center; gap: 14px; padding: 18px 26px; border-bottom: 1px solid var(--chalk-line); font: 600 12px var(--font-text); letter-spacing: 0.14em; text-transform: uppercase; color: var(--chalk-soft); }
+.steps { left: var(--edge); top: 84px; bottom: 34px; width: 190px; padding-top: 52px; display: grid; align-content: start; z-index: 4; overflow: hidden;
+  border-radius: 20px; background: var(--glass); backdrop-filter: var(--glass-blur); border: 1px solid var(--chalk-line); }
+.rail-title { position: absolute; left: 22px; top: 20px; font: 600 11px var(--font-text); letter-spacing: 0.16em; text-transform: uppercase; color: var(--chalk-soft); }
+.step { display: flex; align-items: center; gap: 14px; padding: 16px 22px; border-bottom: 1px solid var(--chalk-line); font: 600 12px var(--font-text); letter-spacing: 0.14em; text-transform: uppercase; color: var(--chalk-soft); }
 .step i { width: 26px; height: 26px; display: grid; place-items: center; border-radius: 8px; border: 1px solid var(--chalk-line); font-style: normal; }
 .step.good i { background: var(--chalk); color: var(--cobalt-deep); border: 0; } .step.fix i { background: var(--fault); color: var(--chalk); border: 0; }
 .step.current { color: var(--chalk); background: rgb(245 242 234 / 0.07); box-shadow: inset 3px 0 0 var(--fault); }
-.setup-page .heading { left: 250px; top: 32px; }
-.side-switch { right: var(--edge); top: 30px; display: flex; gap: 2px; padding: 4px; border-radius: 14px; background: rgb(11 31 92 / 0.45); backdrop-filter: blur(14px); border: 1px solid var(--chalk-line); }
+.setup-page .heading { left: 256px; top: 88px; }
+.side-switch { right: var(--edge); top: 82px; display: flex; gap: 2px; padding: 4px; border-radius: 14px; background: rgb(11 31 92 / 0.45); backdrop-filter: blur(14px); border: 1px solid var(--chalk-line); }
 .side-switch a, .views a { padding: 8px 14px; border-radius: 10px; font-size: 14px; white-space: nowrap; color: var(--chalk-soft); }
 .side-switch a.on, .views a.on { background: var(--chalk); color: var(--cobalt-deep); }
-.feeds { left: 250px; right: var(--edge); top: 96px; bottom: 284px; display: flex; gap: 10px; } .feeds .feed { position: relative; flex: 1; }
-.feed-big { left: 250px; right: var(--edge); top: 96px; bottom: 284px; }
+.feeds { left: 256px; right: var(--edge); top: 148px; bottom: 284px; display: flex; gap: 10px; } .feeds .feed { position: relative; flex: 1; }
+.feed-big { left: 256px; right: var(--edge); top: 148px; bottom: 284px; }
 .coverage { position: absolute; inset: 0; display: grid; grid-template: repeat(4, 1fr) / repeat(4, 1fr); z-index: 2; }
 .coverage span { border: 1px dashed rgb(255 26 0 / 0.5); } .coverage .seen { background: rgb(222 246 70 / 0.13); border: 1px solid rgb(222 246 70 / 0.35); }
 .point { position: absolute; z-index: 3; width: 34px; height: 34px; margin: -17px 0 0 -17px; display: grid; place-items: center; border-radius: 50%; border: 2px solid var(--chalk); font: 600 14px var(--font-text); background: rgb(11 31 92 / 0.6); }
 .point.bad { background: var(--fault); border-color: var(--fault); box-shadow: 0 0 0 8px rgb(255 26 0 / 0.3), 0 0 24px rgb(255 26 0 / 0.6); }
 
 /* The readings strip under a camera picture. Red is a fill or a dot, never thin red text on blue. */
-.feedback { left: 250px; right: var(--edge); bottom: 124px; height: 140px; display: grid; grid-template-columns: 1.5fr repeat(4, 1fr); padding-left: 20px; z-index: 3;
+.feedback { left: 256px; right: var(--edge); bottom: 124px; height: 140px; display: grid; grid-template-columns: 1.5fr repeat(4, 1fr); padding-left: 20px; z-index: 3;
   border-radius: 20px; background: var(--glass); backdrop-filter: var(--glass-blur); border: 1px solid var(--chalk-line); }
 .feedback.six { grid-template-columns: 1.7fr repeat(5, 1fr); }
 .feedback.three { bottom: 106px; height: 166px; grid-template-columns: 1.3fr 1.5fr 1fr; }
@@ -140,16 +140,16 @@ main > * { position: absolute; }
 .check.good i { background: var(--chalk); color: var(--cobalt-deep); border: 0; } .check.fix i { background: var(--fault); color: var(--chalk); border: 0; }
 .check small { display: block; margin-top: 4px; font-size: 14px; color: var(--chalk-soft); }
 .check b { font: 600 13px var(--font-text); letter-spacing: 0.14em; text-transform: uppercase; } .check.fix b { padding: 6px 12px; border-radius: 99px; background: var(--fault); }
-.hub .actions { left: var(--edge); } .setup-page:not(.hub) .actions { left: 250px; }
+.hub .actions { left: var(--edge); } .setup-page:not(.hub) .actions { left: 256px; }
 
 /* Ready to judge */
-.start-ring { left: calc(110px + 50%); top: 36px; width: 340px; height: 340px; transform: translateX(-50%); }
-.start .heading.big { left: 220px; right: 0; top: 410px; text-align: center; font-size: 96px; text-transform: none; }
-.start .lead { left: 220px; right: 0; top: 520px; text-align: center; }
-.ticks { left: 220px; right: 0; top: 580px; display: flex; justify-content: center; gap: 12px; }
+.start-ring { left: calc(115px + 50%); top: 70px; width: 340px; height: 340px; transform: translateX(-50%); }
+.start .heading.big { left: 230px; right: 0; top: 410px; text-align: center; font-size: 96px; text-transform: none; }
+.start .lead { left: 230px; right: 0; top: 520px; text-align: center; }
+.ticks { left: 230px; right: 0; top: 580px; display: flex; justify-content: center; gap: 12px; }
 .ticks span { padding: 10px 18px; border-radius: 99px; font-size: 15px; background: rgb(11 31 92 / 0.45); border: 1px solid var(--chalk-line); }
 .ticks .fix { background: var(--fault); }
-.start .actions { left: 260px; } .start-game { background: var(--volt) !important; padding: 0 70px; height: 68px; font-size: 22px; }
+.start .actions { left: 256px; } .start-game { background: var(--volt) !important; padding: 0 70px; height: 68px; font-size: 22px; }
 
 /* ---------- The live call ---------- */
 .call-page .player { left: 50%; bottom: -40px; height: calc(100% + 40px); z-index: 2; transform: translateX(18%); opacity: 0.55; filter: grayscale(0.4) blur(7px) brightness(0.9); mix-blend-mode: luminosity; }
@@ -252,7 +252,6 @@ main > * { position: absolute; }
   background: rgb(11 31 92 / 0.45); backdrop-filter: blur(14px); border: 1px solid var(--chalk-line); }
 .app-menu a { padding: 8px 14px; border-radius: 10px; font-size: 15px; white-space: nowrap; color: var(--chalk-soft); }
 .app-menu a.on { background: var(--chalk); color: var(--cobalt-deep); font-weight: 500; }
-.app-menu.vertical { position: absolute; left: 16px; right: 16px; top: auto; bottom: 30px; flex-direction: column; background: rgb(11 31 92 / 0.3); }
 .welcome-menu { right: var(--edge); bottom: 100px; z-index: 5; display: flex; gap: 22px; font-size: 15px; color: var(--chalk-soft); }
 
 /* ---------- Ready: Sauron is watching ---------- */
