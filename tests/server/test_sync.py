@@ -5,11 +5,10 @@ import unittest
 
 import numpy as np
 
-from lib.camera import project, undistort
+from lib.camera import planned_camera, project, undistort
 from lib.config import CONFIG_DIR, CameraConfig, read_yaml
 from lib.contracts import CameraId, Frame, FrameHeader
 from lib.geometry import project as pinhole_project
-from lib.testing.synthetic_serve import planned_camera
 from server.sync.sync import (
     clock_offset_ns,
     corrections_ns,

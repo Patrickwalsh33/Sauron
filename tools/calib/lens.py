@@ -26,6 +26,7 @@ import cv2
 import numpy as np
 import yaml
 
+from lib.camera import planned_camera
 from lib.config import CONFIG_DIR, CameraConfig, read_yaml
 from lib.contracts import CameraId
 from lib.serialisation import to_plain_value
@@ -183,10 +184,8 @@ def existing_or_planned_pose(path, camera_id):
         old = CameraConfig.from_dict(read_yaml(path))
         note = read_yaml_comment(path)
         return (old.rotation_matrix, old.translation_m), note
-    from lib.testing.synthetic_serve import planned_camera
-
     planned = planned_camera(CameraId(camera_id))
-    note = "PLANNED placeholder (lib/testing/synthetic_serve.py planned_camera); replace via #12"
+    note = "PLANNED placeholder; replace via #12"
     return (planned.rotation_matrix, planned.translation_m), note
 
 

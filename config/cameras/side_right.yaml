@@ -1,5 +1,5 @@
 # side_right: lens from ChArUco calibration 2026-12-07, RMS 0.408 px over 11 views (issue #11).
-# pose: PLANNED placeholder (lib/testing/synthetic_serve.py planned_camera); replace via #12
+# pose: PLANNED placeholder; replace via #12
 camera_id: side_right
 image_width_px: 1296
 image_height_px: 972
