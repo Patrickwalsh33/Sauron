@@ -53,7 +53,7 @@ export function render(state, { viewer = false } = {}) {
   return `<main class="call-page" data-scene="${kind}">
     <img class="player" src="assets/cutouts/${PLAYER[kind]}.png" alt="">
     <header class="status">${statusLine(state, serve, kind)}</header>
-    ${kind === "waiting" ? `<div class="rally" data-rally></div>` : `<div class="call-ring">${gauge({ kind, needle })}<span class="symbol">${SYMBOL[kind]}</span></div>`}
-    <h1 class="word">${words.word}</h1><p class="detail">${words.detail}</p><p class="reason">${escapeHtml(words.reason)}</p>
+    <div class="call-centre">${kind === "waiting" ? `<div class="rally" data-rally></div>` : `<div class="call-ring">${gauge({ kind, needle })}<span class="symbol">${SYMBOL[kind]}</span></div>`}
+      <h1 class="word">${words.word}</h1><p class="detail">${words.detail}</p><p class="reason">${escapeHtml(words.reason)}</p></div>
     ${controls}${cameras}<p class="saved-note" hidden></p></main>`;
 }

@@ -58,7 +58,7 @@ function lastCallText(serve) {
  */
 export function describeCall({ serve, isLinked, serveNumber, lastServe = null }) {
   if (!isLinked) {
-    return { kind: "off", word: "Not judging", detail: "Call serves yourself", reason: "No link to the Sauron server · last call kept below" };
+    return { kind: "off", word: "Not judging", detail: "Call serves yourself", reason: "No link to the Sauron server · serves are not being judged" };
   }
   if (!serve) {
     const reason = lastServe ? lastCallText(lastServe) : "Nothing to do · Sauron calls the next serve";

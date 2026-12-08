@@ -164,6 +164,7 @@ async function drawBall(spot) {
 const BALL_SIZE = 0.62, RACKET_LENGTH = 3.2; // stylised: a real racket is about 7 balls long, which makes the ball a speck
 const STRINGS_FROM_HANDLE = RACKET_LENGTH * 0.72;
 const BOUNCES_A_SECOND = 1.15, BOUNCE_HEIGHT = 1.1, DROP_IN_S = 0.6;
+const LEAN_HALF_LIFE_S = 0.18; // the racket closes half the gap to the pointer in this time, at any frame rate
 
 /** The black racket, its pivot at the butt of the handle, lit from behind so its frame reads on the sky. */
 async function buildRacket(scene) {
@@ -188,12 +189,14 @@ async function drawRally(spot) {
   view.scene.add(ball, racket);
   const pointer = { x: 0, y: 0 }, lean = { x: 0, y: 0 };
   addEventListener("pointermove", (event) => Object.assign(pointer, { x: (event.clientX / innerWidth) * 2 - 1, y: (event.clientY / innerHeight) * 2 - 1 }));
-  let startS = null;
+  let startS = null, lastS = null;
   animate(spot, view.renderer, (seconds) => {
     startS ??= seconds;
     const elapsed = seconds - startS;
-    lean.x += (pointer.x - lean.x) * 0.06;
-    lean.y += (pointer.y - lean.y) * 0.06;
+    const follow = 1 - 0.5 ** ((seconds - (lastS ?? seconds)) / LEAN_HALF_LIFE_S);
+    lastS = seconds;
+    lean.x += (pointer.x - lean.x) * follow;
+    lean.y += (pointer.y - lean.y) * follow;
     racket.position.set(0, -0.4, 1.3);
     racket.rotation.set(-Math.PI / 2 + 0.25 + lean.y * 0.18, lean.x * 0.35, 0, "XYZ");
     const strings = new Vector3(0, STRINGS_FROM_HANDLE, 0).applyEuler(racket.rotation).add(racket.position);
