@@ -22,5 +22,6 @@ export function render(state) {
     <p class="welcome-lead">Two cameras watch every serve. Sauron measures where the racket met the ball and calls it before the players turn round.</p>
     <p class="ready-note"><i class="dot ${state.isLinked ? "" : "off"}"></i>${readyNote(state)}</p>
     <a class="enter" href="#setup">Set up the court <span>↗</span></a>
-    <a class="skip-setup" href="#call">Go to the live call ›</a></main>`;
+    <a class="skip-setup" href="#call">Go to the live call ›</a>
+    <nav class="welcome-menu"><a href="#live">Live view</a><a href="#serves">Serves</a></nav></main>`;
 }

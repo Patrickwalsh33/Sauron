@@ -1,6 +1,6 @@
 // Serves: every serve this session, newest first, each opening its replay; exports the list as CSV.
 import { describeCall, finalCall, isCloseCall, waistText } from "../call.js";
-import { backButton, escapeHtml } from "./parts.js";
+import { appMenu, backButton, escapeHtml } from "./parts.js";
 
 const CALL_WORDS = { LEGAL: "Legal", FAULT: "Fault", LET: "Let", UNCERTAIN: "Your call" };
 
@@ -32,6 +32,6 @@ export function render(state) {
       <td><a href="#replay/left/${encodeURIComponent(serve.serve_id)}">Replay ▶</a></td></tr>`;
   }).join("");
   const table = rows ? `<div class="log-scroll"><table class="log">${rows}</table></div>` : `<p class="empty-note">No serves yet. They appear here as Sauron calls them.</p>`;
-  return `<main class="serves-page"><h1 class="heading">Serves<span class="full-stop">.</span></h1><p class="lead">${summary(state.serves)}</p>${table}
+  return `<main class="serves-page">${appMenu("serves")}<h1 class="heading">Serves<span class="full-stop">.</span></h1><p class="lead">${summary(state.serves)}</p>${table}
     <footer class="actions">${backButton("#call", "Back to call")}<a class="button ${rows ? "" : "disabled"}" data-action="export-csv">Export CSV</a></footer></main>`;
 }

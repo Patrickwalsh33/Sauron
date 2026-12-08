@@ -1,7 +1,9 @@
 // The live call: one big gauge ring in the centre with the call inside, the word under it, a tap on each side.
 // Each moment has its own sky and a blurred player behind everything (Ready, Fault, Legal, Your call, Not judging).
 import { describeCall, needleDegrees, serveLabel } from "../call.js";
-import { escapeHtml, gauge } from "./parts.js";
+import { SIDES } from "../checks.js";
+import { SOURCES } from "../sources.js";
+import { appMenu, cameraFeed, escapeHtml, gauge, sideName } from "./parts.js";
 
 const PLAYER = { waiting: "overhead", fault: "smash", legal: "ready", decide: "ready", off: "overhead" };
 const SYMBOL = { fault: "✕", legal: "✓", decide: "?", off: "!" };
@@ -31,9 +33,13 @@ function tapButtons(kind, serve) {
 /** The status line: which serve, and whether Sauron is judging. */
 function statusLine(state, serve, kind) {
   const label = serve ? `Serve ${serve.number} · ${serveLabel(serve.serveNumber)}` : `Serve ${state.serves.length + 1} · ${serveLabel(state.serveNumber)}`;
-  const health = kind === "off" ? "Not connected" : state.isSample ? "Sample serves · not real" : "Judging";
-  return `<span class="serve-label">${label}</span><span class="health ${kind === "off" ? "lost" : ""}"><i class="dot"></i>${health}</span>`;
+  const health = kind === "off" ? "Not connected" : state.isSample ? "Sample serves · not real" : "Watching for the next serve";
+  return `<span class="health ${kind === "off" ? "lost" : "watching"}"><i class="dot"></i>${health}</span><span class="serve-label">${label}</span>`;
 }
+
+/** While waiting for a serve: both cameras small in the bottom corners, so the umpire sees Sauron is watching. */
+const watchingCameras = () => SIDES.map((side) => `<div class="watch-camera ${side}">${cameraFeed({ kind: "image",
+  source: SOURCES.liveCamera(side), label: sideName(side), waitingFor: "No picture yet" })}</div>`).join("");
 
 /** viewer is the spectator screen (screen.html): the same call, no taps and no navigation. */
 export function render(state, { viewer = false } = {}) {
@@ -42,12 +48,13 @@ export function render(state, { viewer = false } = {}) {
   const kind = words.kind;
   const centre = kind === "waiting" ? `<div class="ring-ball" data-ball data-spin="0.8"></div>` : `<span class="symbol">${SYMBOL[kind]}</span>`;
   const needle = serve && ["fault", "legal"].includes(kind) ? needleDegrees(serve.verdict) : null;
-  const navigation = viewer ? "" : `<nav class="call-nav"><a href="#live">◉ Live view</a><a href="#serves">≡ Serves</a><a href="#setup">Setup</a></nav>`;
+  const navigation = viewer ? "" : appMenu("call");
+  const cameras = viewer || kind !== "waiting" ? "" : watchingCameras();
   const controls = viewer ? "" : `${tapButtons(kind, serve)}${["fault", "legal"].includes(kind) && !serve?.umpireCall ? `<a class="let" data-call="LET">Let</a>` : ""}`;
   return `<main class="call-page" data-scene="${kind}">
     <img class="player" src="assets/cutouts/${PLAYER[kind]}.png" alt="">
     <header class="status">${statusLine(state, serve, kind)}</header>${navigation}
     <div class="call-ring">${gauge({ kind, needle })}${centre}</div>
     <h1 class="word">${words.word}</h1><p class="detail">${words.detail}</p><p class="reason">${escapeHtml(words.reason)}</p>
-    ${controls}<p class="saved-note" hidden></p></main>`;
+    ${controls}${cameras}<p class="saved-note" hidden></p></main>`;
 }

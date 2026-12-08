@@ -2,7 +2,7 @@
 import { SIDES } from "../checks.js";
 import { describeCall } from "../call.js";
 import { SOURCES } from "../sources.js";
-import { backButton, cameraFeed, reading, sideName } from "./parts.js";
+import { appMenu, backButton, cameraFeed, reading, sideName } from "./parts.js";
 
 const ago = (savedS) => {
   const seconds = Math.max(0, Math.round(Date.now() / 1000 - savedS));
@@ -15,7 +15,7 @@ export function render(state) {
   const latest = state.serves.at(-1);
   const lastCall = latest ? `${describeCall({ serve: latest, isLinked: true, serveNumber: 1 }).word} · ${ago(latest.saved_s)}` : "None yet";
   const status = state.status;
-  return `<main class="live-page"><header class="live-head"><span class="live-badge"><i></i>Live</span><span>${state.isLinked ? "Judging" : "Not connected"}</span>${backButton("#call", "Back to call")}</header>
+  return `<main class="live-page">${appMenu("live")}<header class="live-head"><span class="live-badge"><i></i>Live</span><span>${state.isLinked ? "Judging" : "Not connected"}</span>${backButton("#call", "Back to call")}</header>
     ${feeds}
     <div class="live-strip"><span><b>Cameras</b>${reading(status?.cameras?.left?.fps, (fps) => `${fps} fps`)} · ${reading(status?.cameras_apart_ms, (value) => `${value} ms apart`)}</span>
       <span><b>Last call</b>${lastCall}</span>

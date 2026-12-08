@@ -1,12 +1,16 @@
-// The screens are drawn for a 1180 × 820 tablet and scaled to fit whatever window shows them, so the layout never reflows.
+// The screens are designed at 1180 × 820 or larger. The stage fills the whole window: it is scaled so the window
+// holds at least DESIGN_WIDTH × DESIGN_HEIGHT, and any extra width or height goes to the layout, never to empty bars.
 
-export const STAGE_WIDTH = 1180;
-export const STAGE_HEIGHT = 820;
+export const DESIGN_WIDTH = 1180;
+export const DESIGN_HEIGHT = 820;
+const LARGEST_SCALE = 0.9; // on big windows draw a little smaller than 1:1, so pages do not feel zoomed in
 
-/** Scale the stage to the largest size that fits the window, now and whenever the window changes. */
+/** Size and scale the stage to fill the window, now and whenever the window changes. */
 export function fitStage(stage) {
   const fit = () => {
-    const scale = Math.min(innerWidth / STAGE_WIDTH, innerHeight / STAGE_HEIGHT);
+    const scale = Math.min(innerWidth / DESIGN_WIDTH, innerHeight / DESIGN_HEIGHT, LARGEST_SCALE);
+    stage.style.width = `${innerWidth / scale}px`;
+    stage.style.height = `${innerHeight / scale}px`;
     stage.style.transform = `translate(-50%, -50%) scale(${scale})`;
   };
   addEventListener("resize", fit);

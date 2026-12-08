@@ -3,7 +3,7 @@
 import { agreement, SIDES } from "../checks.js";
 import { centimetres, describeCall, heightAboveWaist } from "../call.js";
 import { SOURCES } from "../sources.js";
-import { backButton, cameraFeed, escapeHtml, sideName } from "./parts.js";
+import { appMenu, backButton, cameraFeed, escapeHtml, sideName } from "./parts.js";
 
 const FRAME_S = 1 / 120; // the cameras record 120 frames a second
 
@@ -79,7 +79,7 @@ function serveSteps(view, serve, serves) {
 export function render(state) {
   const serve = state.serves.find((item) => item.serve_id === state.serveId) ?? state.serves.at(-1);
   if (!serve) {
-    return `<main class="replay-page empty"><h1 class="heading">No serves yet<span class="full-stop">.</span></h1><p class="lead">Replays appear here after Sauron calls the first serve.</p>
+    return `<main class="replay-page empty">${appMenu("")}<h1 class="heading">No serves yet<span class="full-stop">.</span></h1><p class="lead">Replays appear here after Sauron calls the first serve.</p>
       <footer class="actions">${backButton("#call", "Back to call")}</footer></main>`;
   }
   const view = state.side ?? "left", renderState = state.renders[serve.serve_id];
@@ -87,7 +87,7 @@ export function render(state) {
   const stage = view === "compare" ? compare(serve, renderState)
     : `<div class="frame">${view === "3d" ? rebuilt(serve, renderState) : cameraClip(serve, view)}</div><p class="call-chip ${words.kind}">${words.word} · ${escapeHtml(words.reason)}</p>`;
   const playLabel = view === "compare" ? "▶ Play all three" : "▶ Play";
-  return `<main class="replay-page ${view}">${viewTabs(view, serve, renderState)}${stage}<div class="scrub"><span class="head"></span></div>
+  return `<main class="replay-page ${view}">${appMenu("")}${viewTabs(view, serve, renderState)}${stage}<div class="scrub"><span class="head"></span></div>
     <footer class="actions">${backButton("#call", "Back to call")}<a class="button" data-action="frame-back">◀ Frame</a>
       <a class="button primary" data-action="play">${playLabel}</a><a class="button" data-action="frame-forward">Frame ▶</a>${serveSteps(view, serve, state.serves)}</footer></main>`;
 }
