@@ -101,10 +101,10 @@ function start(state) {
   const ticks = CHECKS.map(([id, title]) => `<span class="${state.progress[id]}">${state.progress[id] === "good" ? "✓" : "·"} ${title}</span>`).join("");
   const allGood = checksPassed(state.progress) === CHECKS.length;
   return `<main class="setup-page start">${stepRail("start", state.progress)}
-    <div class="start-ring">${gauge({ kind: "waiting" })}<div class="ring-ball" data-ball data-spin="0.8"></div></div>
-    <h1 class="heading big">${allGood ? "Ready to judge" : "Not ready yet"}<span class="full-stop">.</span></h1>
-    <p class="lead">${allGood ? "Cameras, lens, court and height are all good." : "Finish the checks marked below, or start with calls marked unchecked."}</p>
-    <p class="ticks">${ticks}</p>
+    <div class="start-centre"><div class="start-ring">${gauge({ kind: "waiting" })}<div class="ring-ball" data-ball data-spin="0.8"></div></div>
+      <h1 class="heading big">${allGood ? "Ready to judge" : "Not ready yet"}<span class="full-stop">.</span></h1>
+      <p class="lead">${allGood ? "Cameras, lens, court and height are all good." : "Finish the checks marked below, or start with calls marked unchecked."}</p>
+      <p class="ticks">${ticks}</p></div>
     <footer class="actions">${backButton("#height")}<a class="button primary start-game" href="#call">Start game</a></footer></main>`;
 }
 

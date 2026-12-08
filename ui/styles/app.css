@@ -138,10 +138,13 @@ main > * { position: absolute; }
 .hub .actions { left: var(--edge); } .setup-page:not(.hub) .actions { left: 250px; }
 
 /* Ready to judge */
-.start-ring { left: calc(115px + 50%); top: 70px; width: 340px; height: 340px; transform: translateX(-50%); }
-.start .heading.big { left: 230px; right: 0; top: 410px; text-align: center; font-size: 96px; text-transform: none; }
-.start .lead { left: 230px; right: 0; top: 520px; text-align: center; }
-.ticks { left: 230px; right: 0; top: 580px; display: flex; justify-content: center; gap: 12px; }
+/* Ready to judge: ring, words and ticks as one block, centred beside the rail */
+.start-centre { left: 220px; right: 0; top: 64px; bottom: 110px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; }
+.start-centre > * { position: relative; }
+.start-ring { width: 300px; height: 300px; flex: none; margin-bottom: 20px; }
+.start .heading.big { position: relative; left: auto; top: auto; text-align: center; font-size: 88px; text-transform: none; }
+.start .lead { position: relative; left: auto; top: auto; text-align: center; }
+.ticks { display: flex; justify-content: center; gap: 12px; margin-top: 10px; }
 .ticks span { padding: 10px 18px; border-radius: 99px; font-size: 15px; background: rgb(11 31 92 / 0.45); border: 1px solid var(--chalk-line); }
 .ticks .fix { background: var(--fault); }
 .start .actions { left: 250px; } .start-game { background: var(--volt) !important; padding: 0 70px; height: 68px; font-size: 22px; }
