@@ -168,7 +168,11 @@ main > * { position: absolute; }
 .call-centre { left: 0; right: 0; top: 64px; bottom: 56px; z-index: 9; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; pointer-events: none; }
 .call-centre > * { position: relative; }
 .call-ring { height: min(380px, 46%); aspect-ratio: 1; margin-bottom: 26px; z-index: 6; }
-.rally { width: 560px; height: 420px; flex: none; }
+/* Ready: the racket and ball fill the screen and the word sits over the racket's handle, like the Welcome hero */
+.rally { width: 900px; height: 760px; flex: none; margin: -170px 0 -180px; z-index: -1;
+  -webkit-mask-image: linear-gradient(#000 82%, transparent 94%); mask-image: linear-gradient(#000 82%, transparent 94%); }
+[data-scene="waiting"] .word { font-size: 230px; text-shadow: 0 10px 40px rgb(11 31 92 / 0.45); }
+[data-scene="waiting"] .detail { font-size: 40px; }
 .call-ring .symbol { position: absolute; inset: 0; display: grid; place-items: center; font: 500 140px/1 var(--font-text); }
 [data-scene="fault"] .call-ring .symbol { color: var(--fault); text-shadow: 0 0 18px rgb(255 26 0 / 0.6); }
 [data-scene="off"] .call-ring { filter: grayscale(1); opacity: 0.8; }
@@ -259,7 +263,7 @@ main > * { position: absolute; }
 /* ---------- Ready: Sauron is watching ---------- */
 .watching .dot { animation: pulse 1.6s ease-in-out infinite; }
 @keyframes pulse { 50% { opacity: 0.35; box-shadow: 0 0 0 6px rgb(222 246 70 / 0); } }
-.watch-camera { bottom: 30px; z-index: 9; width: 230px; height: 140px; }
+.watch-camera { bottom: 30px; z-index: 9; width: 320px; height: 190px; }
 .watch-camera.left { left: 36px; } .watch-camera.right { right: 36px; }
 .watch-camera .waiting { font-size: 13px; padding: 0 16px; }
 @media (prefers-reduced-motion: reduce) { .watching .dot { animation: none; } }

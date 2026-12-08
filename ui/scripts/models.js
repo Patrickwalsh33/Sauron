@@ -182,8 +182,8 @@ async function buildRacket(scene) {
 async function drawRally(spot) {
   const view = canvasIn(spot, 32);
   if (!view) return;
-  view.camera.position.set(0, 2.5, 6);
-  view.camera.lookAt(0, 0.3, 0);
+  view.camera.position.set(0, 2.1, 4.3);
+  view.camera.lookAt(0, 1.0, 0);
   const [ball, racket] = await Promise.all([buildBall(0), buildRacket(view.scene)]);
   ball.scale.setScalar(BALL_SIZE);
   view.scene.add(ball, racket);
