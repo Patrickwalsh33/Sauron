@@ -156,7 +156,7 @@ main > * { position: absolute; }
 [data-scene="fault"] .sky::after { background: none; }
 .call-page[data-scene="fault"]::after { left: 38%; right: -10%; top: -10%; bottom: -10%; filter: blur(40px);
   background: radial-gradient(30% 50% at 55% 45%, rgb(255 70 20 / 0.9), rgb(210 30 0 / 0.55) 45%, transparent 80%); }
-.call-page[data-scene="fault"] .player { right: 15%; mix-blend-mode: normal; opacity: 0.9; filter: grayscale(1) contrast(1.15) brightness(0.85); }
+.call-page[data-scene="fault"] .player { right: 7%; height: 84%; mix-blend-mode: normal; opacity: 0.9; filter: grayscale(1) contrast(1.15) brightness(0.85); }
 /* a soft dark pool under the words, so they hold on bright sky and on fire */
 .call-page::after { content: ""; position: absolute; left: 12%; right: 12%; top: 45%; bottom: -60px;
   background: radial-gradient(50% 50% at 50% 50%, rgb(11 31 92 / 0.35), rgb(11 31 92 / 0.12) 55%, transparent 75%); }
