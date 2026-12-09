@@ -1,7 +1,7 @@
 # Sauron umpire screens
 
 The tablet app the umpire uses beside the court, and a call-only screen for spectators.
-Plain HTML, CSS and ES modules; no build step. three.js is bundled in `vendor/` so it works without internet.
+Plain HTML, CSS and ES modules; no build step. three.js r187 is loaded from jsDelivr through the import map in `index.html` and `screen.html`.
 
 ```sh
 python3 -m http.server 8080 --bind 127.0.0.1 --directory ui   # from the repository root
@@ -71,4 +71,4 @@ court points ≤ 2 px; height ±1 cm; cameras within 1 ms; the three replay read
 
 - Sky photo (`assets/photos/open-sky.jpg`): Unsplash, photo 1544264747, Unsplash License.
 - Player cut-outs (`assets/cutouts/`): source to be confirmed before this merges.
-- Fonts: see `assets/fonts/README.md`. three.js: see `vendor/README.md`.
+- Fonts: see `assets/fonts/README.md`. three.js r187 (MIT) loads from jsDelivr.

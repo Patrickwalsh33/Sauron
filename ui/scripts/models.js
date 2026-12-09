@@ -5,9 +5,9 @@ import {
   AmbientLight, Box3, CanvasTexture, DirectionalLight, Group, Mesh, MeshStandardMaterial, NeutralToneMapping,
   PMREMGenerator, PerspectiveCamera, SRGBColorSpace, Scene, SphereGeometry, Vector3, WebGLRenderer,
 } from "three";
-import { GLTFLoader } from "../vendor/three/addons/loaders/GLTFLoader.js";
-import { MeshoptDecoder } from "../vendor/three/addons/meshopt_decoder.module.js";
-import { RoomEnvironment } from "../vendor/three/addons/environments/RoomEnvironment.js";
+import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
+import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
+import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 
 const VOLT_FELT = [222, 246, 70];
 const NAVY_SEAM = [11, 31, 92];
