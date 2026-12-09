@@ -1,10 +1,10 @@
 // The 3D Sauron ball and racket. [data-ball] spots get the ball alone: volt felt, navy seam, the wordmark printed on it;
 // data-spin is radians a second (0 holds still), data-trail adds fading copies behind it, the 3D version of a motion blur.
-// [data-rally] spots get the waiting rally: the racket face up, the ball bouncing on its strings, leaning toward the pointer.
-// [data-serve] spots loop a serve while the 3D replay builds: the ball drops and bounces, the racket swings in and hits it at the lens.
-// With data-once it plays one serve (the opening intro) and fires a "served" event as the ball reaches the lens.
+// [data-rally] spots get the waiting rally: a small racket face up, the ball bouncing on its strings, leaning toward the pointer.
+// [data-serve] spots play one serve (the opening intro): the ball drops and bounces, the racket swings in and hits it at the lens,
+// and the spot fires a "served" event as the ball reaches the lens.
 import {
-  AmbientLight, Box3, CanvasTexture, DirectionalLight, Group, Mesh, MeshStandardMaterial, NeutralToneMapping,
+  AmbientLight, Box3, CanvasTexture, DirectionalLight, Euler, Group, Mesh, MeshStandardMaterial, NeutralToneMapping,
   PMREMGenerator, PerspectiveCamera, SRGBColorSpace, Scene, SphereGeometry, Vector3, WebGLRenderer,
 } from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
@@ -165,8 +165,6 @@ async function drawBall(spot) {
 
 const BALL_SIZE = 0.62, RACKET_LENGTH = 3.2; // stylised: a real racket is about 7 balls long, which makes the ball a speck
 const STRINGS_FROM_HANDLE = RACKET_LENGTH * 0.72;
-const BOUNCES_A_SECOND = 1.15, BOUNCE_HEIGHT = 1.1, DROP_IN_S = 0.6;
-const LEAN_HALF_LIFE_S = 0.18; // the racket closes half the gap to the pointer in this time, at any frame rate
 
 /** The black racket, its pivot at the butt of the handle, lit from behind so its frame reads on the sky. */
 async function buildRacket(scene) {
@@ -180,12 +178,19 @@ async function buildRacket(scene) {
   return new Group().add(model);
 }
 
-/** The waiting rally: the ball drops in, then bounces on the strings while the racket leans toward the pointer. */
+const BOUNCES_A_SECOND = 1.15, BOUNCE_HEIGHT = 1.1, DROP_IN_S = 0.6;
+const LEAN_HALF_LIFE_S = 0.18; // the racket closes half the gap to the pointer in this time, at any frame rate
+const RALLY_TILT = new Euler(-Math.PI / 2 + 0.25, 0, 0, "XYZ"); // face up, tipped a little toward the viewer
+
+/** The waiting rally, framed whole: the camera aims at the middle of the bounce, far enough back to see racket and ball apex. */
 async function drawRally(spot) {
-  const view = canvasIn(spot, 32);
+  const view = canvasIn(spot, 30);
   if (!view) return;
-  view.camera.position.set(0, 2.1, 4.3);
-  view.camera.lookAt(0, 1.0, 0);
+  const strings = new Vector3(0, STRINGS_FROM_HANDLE, 0).applyEuler(RALLY_TILT);
+  const racketCentre = strings.clone().multiplyScalar(0.55);
+  const target = new Vector3(racketCentre.x, (strings.y + BOUNCE_HEIGHT * 0.6) / 2, racketCentre.z);
+  view.camera.position.copy(target).add(new Vector3(0, 2.4, 6.4));
+  view.camera.lookAt(target);
   const [ball, racket] = await Promise.all([buildBall(0), buildRacket(view.scene)]);
   ball.scale.setScalar(BALL_SIZE);
   view.scene.add(ball, racket);
@@ -199,18 +204,17 @@ async function drawRally(spot) {
     lastS = seconds;
     lean.x += (pointer.x - lean.x) * follow;
     lean.y += (pointer.y - lean.y) * follow;
-    racket.position.set(0, -0.4, 1.3);
-    racket.rotation.set(-Math.PI / 2 + 0.25 + lean.y * 0.18, lean.x * 0.35, 0, "XYZ");
-    const strings = new Vector3(0, STRINGS_FROM_HANDLE, 0).applyEuler(racket.rotation).add(racket.position);
-    const dropIn = Math.max(0, 1 - elapsed / DROP_IN_S) * 3;
+    racket.rotation.set(RALLY_TILT.x + lean.y * 0.12, lean.x * 0.25, 0, "XYZ");
+    const face = new Vector3(0, STRINGS_FROM_HANDLE, 0).applyEuler(racket.rotation);
+    const dropIn = Math.max(0, 1 - elapsed / DROP_IN_S) * 2;
     const bounce = reducedMotion ? 0 : Math.abs(Math.sin(elapsed * Math.PI * BOUNCES_A_SECOND)) * BOUNCE_HEIGHT;
-    ball.position.set(strings.x, strings.y + BALL_SIZE / 2 + 0.02 + bounce + dropIn, strings.z);
+    ball.position.set(face.x, face.y + BALL_SIZE / 2 + 0.02 + bounce + dropIn, face.z);
     if (!reducedMotion) ball.rotation.set(elapsed * 3, 0, elapsed * 1.3);
     view.renderer.render(view.scene, view.camera);
   });
 }
 
-const SERVE = { floorY: -2.4, dropY: 3.2, bounceS: 0.55, restitution: 0.6, hitS: 1.05, flyS: 0.7, loopS: 2.3, racketScale: 1.3 };
+const SERVE = { floorY: -2.4, dropY: 3.2, bounceS: 0.55, restitution: 0.6, hitS: 1.05, flyS: 0.7, racketScale: 1.3 };
 const SERVE_CAMERA = new Vector3(-1.2, 0.2, 7.5), SERVE_LOOK = new Vector3(-1.2, -1, 0);
 const easeIn = (x) => x * x, easeOut = (x) => 1 - (1 - x) * (1 - x);
 const clamp01 = (x) => Math.min(1, Math.max(0, x));
@@ -238,12 +242,11 @@ async function drawServe(spot) {
   const contact = new Vector3(0, serveBallY(SERVE.hitS), ballZ);
   const handX = -STRINGS_FROM_HANDLE * SERVE.racketScale;
   const toLens = SERVE_LOOK.clone().sub(SERVE_CAMERA).normalize();
-  const isOnce = "once" in spot.dataset;
   let startS = null, hasServed = false;
   animate(spot, view.renderer, (seconds) => {
     startS ??= seconds;
-    const elapsed = reducedMotion ? SERVE.hitS : isOnce ? seconds - startS : (seconds - startS) % SERVE.loopS;
-    if (isOnce && !hasServed && elapsed > SERVE.hitS + 0.45) {
+    const elapsed = reducedMotion ? SERVE.hitS : seconds - startS;
+    if (!hasServed && elapsed > SERVE.hitS + 0.45) {
       hasServed = true;
       spot.dispatchEvent(new Event("served", { bubbles: true }));
     }
@@ -262,7 +265,7 @@ async function drawServe(spot) {
       const direction = fromLens.normalize().lerp(toLens, flight).normalize();
       ball.position.copy(SERVE_CAMERA).addScaledVector(direction, startDistance + (0.9 - startDistance) * flight);
     }
-    ball.visible = elapsed < SERVE.hitS + SERVE.flyS; // gone past the lens until the next serve
+    ball.visible = elapsed < SERVE.hitS + SERVE.flyS; // gone past the lens
     // spins on the way down, then turns as it leaves the strings so SAURON faces the lens on the way in
     const spinAtHit = Math.min(elapsed, SERVE.hitS), turn = smoothstep(0, 1, (elapsed - SERVE.hitS) / 0.45);
     ball.rotation.set(spinAtHit * 4 + (2 * Math.PI - SERVE.hitS * 4) * turn, spinAtHit * 1.5 * (1 - turn), 0);

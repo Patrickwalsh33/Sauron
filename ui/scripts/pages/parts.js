@@ -16,6 +16,9 @@ export function appMenu(current) {
 }
 
 /** A small label on a camera picture, with the live dot. */
+/** The 3D waiting rally: a small racket, the ball bouncing on its strings. */
+export const rally = () => `<div class="rally" data-rally aria-hidden="true"></div>`;
+
 const tag = (text) => `<span class="tag"><i class="dot"></i>${text}</span>`;
 
 /**

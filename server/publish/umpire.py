@@ -95,6 +95,7 @@ def make_handler(verdicts: Verdicts):
             self.send_response(200)
             self.send_header("Content-Type", mimetypes.guess_type(path.name)[0] or "application/octet-stream")
             self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-cache")  # screens pick up a new version on reload
             self.end_headers()
             self.wfile.write(body)
             return None

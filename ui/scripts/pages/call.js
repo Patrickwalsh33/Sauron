@@ -3,7 +3,7 @@
 import { describeCall, needleDegrees, serveLabel, serveOnScreen } from "../call.js";
 import { SIDES } from "../checks.js";
 import { SOURCES } from "../sources.js";
-import { cameraFeed, escapeHtml, gauge, sideName } from "./parts.js";
+import { cameraFeed, escapeHtml, gauge, rally, sideName } from "./parts.js";
 
 const PLAYER = { waiting: "overhead", fault: "smash", legal: "ready", decide: "ready", off: "overhead" };
 const SYMBOL = { fault: "✕", legal: "✓", decide: "?", off: "!" };
@@ -53,7 +53,7 @@ export function render(state, { viewer = false } = {}) {
   return `<main class="call-page" data-scene="${kind}">
     <img class="player" src="assets/cutouts/${PLAYER[kind]}.png" alt="">
     <header class="status">${statusLine(state, serve, kind)}</header>
-    <div class="call-centre">${kind === "waiting" ? `<div class="rally" data-rally></div>` : `<div class="call-ring">${gauge({ kind, needle })}<span class="symbol">${SYMBOL[kind]}</span></div>`}
+    <div class="call-centre">${kind === "waiting" ? rally() : `<div class="call-ring">${gauge({ kind, needle })}<span class="symbol">${SYMBOL[kind]}</span></div>`}
       <h1 class="word">${words.word}</h1><p class="detail">${words.detail}</p><p class="reason">${escapeHtml(words.reason)}</p></div>
     ${controls}${cameras}<p class="saved-note" hidden></p></main>`;
 }
