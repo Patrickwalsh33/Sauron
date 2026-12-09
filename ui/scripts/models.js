@@ -1,6 +1,8 @@
 // The 3D Sauron ball and racket. [data-ball] spots get the ball alone: volt felt, navy seam, the wordmark printed on it;
 // data-spin is radians a second (0 holds still), data-trail adds fading copies behind it, the 3D version of a motion blur.
 // [data-rally] spots get the waiting rally: the racket face up, the ball bouncing on its strings, leaning toward the pointer.
+// [data-serve] spots loop a serve while the 3D replay builds: the ball drops and bounces, the racket swings in and hits it at the lens.
+// With data-once it plays one serve (the opening intro) and fires a "served" event as the ball reaches the lens.
 import {
   AmbientLight, Box3, CanvasTexture, DirectionalLight, Group, Mesh, MeshStandardMaterial, NeutralToneMapping,
   PMREMGenerator, PerspectiveCamera, SRGBColorSpace, Scene, SphereGeometry, Vector3, WebGLRenderer,
@@ -9,7 +11,7 @@ import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 
-const VOLT_FELT = [222, 246, 70];
+const VOLT_FELT = [200, 240, 40];
 const NAVY_SEAM = [11, 31, 92];
 const NAVY_INK = "#0b1f5c";
 const FELT_LIGHTNESS = 0.56; // the yellow felt's mean lightness in the model's texture
@@ -208,8 +210,66 @@ async function drawRally(spot) {
   });
 }
 
-/** Draw every [data-ball] and [data-rally] spot inside root. A spot without WebGL keeps its flat fallback. */
+const SERVE = { floorY: -2.4, dropY: 3.2, bounceS: 0.55, restitution: 0.6, hitS: 1.05, flyS: 0.7, loopS: 2.3, racketScale: 1.3 };
+const SERVE_CAMERA = new Vector3(-1.2, 0.2, 7.5), SERVE_LOOK = new Vector3(-1.2, -1, 0);
+const easeIn = (x) => x * x, easeOut = (x) => 1 - (1 - x) * (1 - x);
+const clamp01 = (x) => Math.min(1, Math.max(0, x));
+
+/** Ball height during the serve: dropped from dropY, one bounce off the floor. */
+function serveBallY(seconds) {
+  const gravity = (2 * (SERVE.dropY - SERVE.floorY)) / SERVE.bounceS ** 2;
+  if (seconds < SERVE.bounceS) return SERVE.dropY - 0.5 * gravity * seconds ** 2;
+  const sinceBounce = seconds - SERVE.bounceS;
+  return SERVE.floorY + SERVE.restitution * gravity * SERVE.bounceS * sinceBounce - 0.5 * gravity * sinceBounce ** 2;
+}
+
+/** The serve loop: the racket waits pulled back, swings a quarter turn into the falling ball, which comes off the strings at the lens. */
+async function drawServe(spot) {
+  const view = canvasIn(spot, 32);
+  if (!view) return;
+  view.camera.position.copy(SERVE_CAMERA);
+  view.camera.lookAt(SERVE_LOOK);
+  const [ball, racket] = await Promise.all([buildBall(0), buildRacket(view.scene)]);
+  ball.scale.setScalar(BALL_SIZE);
+  racket.scale.setScalar(SERVE.racketScale);
+  racket.rotation.order = "YZX"; // laid on its side, then turned about the hand's vertical
+  view.scene.add(ball, racket);
+  const ballZ = BALL_SIZE / 2 + 0.05;
+  const contact = new Vector3(0, serveBallY(SERVE.hitS), ballZ);
+  const handX = -STRINGS_FROM_HANDLE * SERVE.racketScale;
+  const toLens = SERVE_LOOK.clone().sub(SERVE_CAMERA).normalize();
+  const isOnce = "once" in spot.dataset;
+  let startS = null, hasServed = false;
+  animate(spot, view.renderer, (seconds) => {
+    startS ??= seconds;
+    const elapsed = reducedMotion ? SERVE.hitS : isOnce ? seconds - startS : (seconds - startS) % SERVE.loopS;
+    if (isOnce && !hasServed && elapsed > SERVE.hitS + 0.45) {
+      hasServed = true;
+      spot.dispatchEvent(new Event("served", { bubbles: true }));
+    }
+    racket.position.set(handX - 1.5 * (1 - easeOut(clamp01(elapsed / 0.6))), contact.y, 0);
+    const swing = elapsed < 0.6 ? 1 : elapsed < SERVE.hitS ? 1 - easeIn((elapsed - 0.6) / (SERVE.hitS - 0.6)) : 0;
+    const followThrough = 0.3 * easeOut(clamp01((elapsed - SERVE.hitS) / 0.5));
+    racket.rotation.set(0, (Math.PI / 2) * swing - followThrough, -Math.PI / 2);
+    ball.scale.setScalar(BALL_SIZE);
+    if (elapsed < SERVE.hitS) {
+      ball.position.set(0, Math.max(serveBallY(elapsed), SERVE.floorY), ballZ);
+      const squash = Math.max(0, 1 - Math.abs(elapsed - SERVE.bounceS) / 0.06) * 0.18;
+      ball.scale.set(BALL_SIZE * (1 + squash), BALL_SIZE * (1 - squash), BALL_SIZE * (1 + squash));
+    } else {
+      const flight = smoothstep(0, 1, (elapsed - SERVE.hitS) / SERVE.flyS);
+      const fromLens = contact.clone().sub(SERVE_CAMERA), startDistance = fromLens.length();
+      const direction = fromLens.normalize().lerp(toLens, flight).normalize();
+      ball.position.copy(SERVE_CAMERA).addScaledVector(direction, startDistance + (0.9 - startDistance) * flight);
+    }
+    ball.visible = elapsed < SERVE.hitS + SERVE.flyS; // gone past the lens until the next serve
+    ball.rotation.set(elapsed * 4, elapsed * 1.5, 0);
+    view.renderer.render(view.scene, view.camera);
+  });
+}
+
+/** Draw every [data-ball], [data-rally] and [data-serve] spot inside root. A spot without WebGL keeps its flat fallback. */
 export async function drawModels(root) {
   const draw = (selector, drawSpot) => [...root.querySelectorAll(selector)].map((spot) => drawSpot(spot).catch(() => spot.classList.add("flat-ball")));
-  await Promise.all([...draw("[data-ball]", drawBall), ...draw("[data-rally]", drawRally)]);
+  await Promise.all([...draw("[data-ball]", drawBall), ...draw("[data-rally]", drawRally), ...draw("[data-serve]", drawServe)]);
 }

@@ -53,7 +53,11 @@ class ScreenTest(unittest.TestCase):
             try:
                 page = http.client.HTTPConnection("localhost", port, timeout=5)
                 page.request("GET", "/")
+                self.assertIn(b"scripts/main.js", page.getresponse().read())
+                page.request("GET", "/scripts/feed.js")
                 self.assertIn(b"EventSource", page.getresponse().read())
+                page.request("GET", "/../pyproject.toml")
+                self.assertEqual(page.getresponse().status, 404)
 
                 screen = http.client.HTTPConnection("localhost", port, timeout=5)
                 screen.request("GET", "/events")

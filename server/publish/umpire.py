@@ -15,6 +15,7 @@ ponytail: polls the folder every poll_s (0.25 s), well inside the 2 s done-when;
 
 import argparse
 import json
+import mimetypes
 import pathlib
 import threading
 import time
@@ -22,7 +23,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from server.publish.store import SERVE_FILE
 
-PAGE = pathlib.Path(__file__).with_name("umpire.html")
+UI = pathlib.Path(__file__).resolve().parents[2] / "ui"  # the umpire screens, served as they are
 HEARTBEAT_S = 15  # a comment line now and then, so a closed screen is noticed and dropped
 
 
@@ -83,15 +84,19 @@ def make_handler(verdicts: Verdicts):
         def do_GET(self):
             if self.path == "/events":
                 return self.events()
-            if self.path in ("/", "/index.html"):
-                body = PAGE.read_bytes()
-                self.send_response(200)
-                self.send_header("Content-Type", "text/html; charset=utf-8")
-                self.send_header("Content-Length", str(len(body)))
-                self.end_headers()
-                self.wfile.write(body)
-                return None
-            self.send_error(404)
+            return self.ui_file()
+
+        def ui_file(self):
+            name = self.path.split("?", 1)[0].lstrip("/") or "index.html"
+            path = (UI / name).resolve()
+            if not path.is_relative_to(UI) or not path.is_file():  # nothing outside ui/ is served
+                return self.send_error(404)
+            body = path.read_bytes()
+            self.send_response(200)
+            self.send_header("Content-Type", mimetypes.guess_type(path.name)[0] or "application/octet-stream")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
             return None
 
         def events(self):

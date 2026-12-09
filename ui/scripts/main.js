@@ -113,9 +113,20 @@ async function refreshReadings() {
   if (changed && ["welcome", "setup", "cameras", "lens", "court", "height", "start", "live"].includes(currentState().route)) draw();
 }
 
+/** The opening serve on the sky; fades out as the ball reaches the lens, or at once without motion or 3D. */
+async function playIntro(intro) {
+  const end = () => { intro.classList.add("out"); setTimeout(() => intro.remove(), 600); };
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches) return intro.remove();
+  intro.addEventListener("served", end, { once: true });
+  setTimeout(end, 6000); // the models never arrived: never hold the screen
+  await drawModels(intro);
+  if (intro.querySelector(".flat-ball")) end();
+}
+
 addEventListener("hashchange", draw);
 fitStage(document.querySelector(".stage"));
 draw();
+playIntro(document.querySelector(".intro"));
 watchServer({ onVerdict: receiveVerdict, onLinkChange(link) { app.link = link; draw(); } });
 refreshReadings();
 setInterval(refreshReadings, STATUS_REFRESH_MS);

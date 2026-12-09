@@ -11,11 +11,11 @@ const ago = (savedS) => {
 
 export function render(state) {
   const feeds = SIDES.map((side) => `<div class="tile cam-${side}">${cameraFeed({ kind: "image", source: SOURCES.liveCamera(side),
-    label: `${sideName(side)} · live`, waitingFor: `Waiting for ${SOURCES.liveCamera(side)}`, overlay: `<div class="zone"><span>Service area</span></div>` })}</div>`).join("");
+    label: `${sideName(side)} camera`, waitingFor: `Waiting for ${SOURCES.liveCamera(side)}`, overlay: `<div class="zone"><span>Service area</span></div>` })}</div>`).join("");
   const latest = state.serves.at(-1);
   const lastCall = latest ? `${describeCall({ serve: latest, isLinked: true, serveNumber: 1 }).word} · ${ago(latest.saved_s)}` : "None yet";
   const status = state.status;
-  return `<main class="live-page"><header class="live-head"><span class="live-badge"><i></i>Live</span><span>${state.isLinked ? "Judging" : "Not connected"}</span>${backButton("#call", "Back to call")}</header>
+  return `<main class="live-page"><header class="live-head">${state.isLinked ? '<span class="live-badge"><i></i>Live</span><span>Judging</span>' : '<span class="live-badge off"><i></i>Offline</span><span>Not connected</span>'}${backButton("#call", "Back to call")}</header>
     ${feeds}
     <div class="live-strip"><span><b>Cameras</b>${reading(status?.cameras?.left?.fps, (fps) => `${fps} fps`)} · ${reading(status?.cameras_apart_ms, (value) => `${value} ms apart`)}</span>
       <span><b>Last call</b>${lastCall}</span>

@@ -43,14 +43,14 @@ function rebuilt(serve, renderState) {
   }
   const message = { building: "Building the 3D replay · about 15 s", unavailable: `The 3D renderer did not answer at ${SOURCES.requestRender(serve.serve_id)}` }[renderState]
     ?? "Rebuild this serve in 3D from both cameras";
-  return `<figure class="feed rebuild ${renderState ?? "idle"}"><p class="waiting">${message}</p>
+  return `<figure class="feed rebuild ${renderState ?? "idle"}">${renderState === "building" ? '<div class="serve-loop" data-serve></div>' : ""}<p class="waiting">${message}</p>
     ${renderState === "building" ? "" : `<a class="button primary" data-action="request-render" data-id="${escapeHtml(serve.serve_id)}">Request 3D · ~15 s</a>`}</figure>`;
 }
 
 function viewTabs(view, serve, renderState) {
   const tabs = [["left", `Left camera${serve.best_camera === "left" ? " <small>best view</small>" : ""}`], ["right", `Right camera${serve.best_camera === "right" ? " <small>best view</small>" : ""}`],
-    ["3d", renderState === "ready" ? "3D" : "3D · <b>Request</b> · ~15 s"], ["compare", "Compare"]];
-  return `<nav class="views">${tabs.map(([id, label]) => `<a class="${id === view ? "on" : ""} ${id === "3d" && renderState !== "ready" ? "request" : ""}" href="${serveLink(id, serve)}">${label}</a>`).join("")}</nav>`;
+    ["3d", { ready: "3D", building: "3D · Building" }[renderState] ?? "3D · <b>Request</b> · ~15 s"], ["compare", "Compare"]];
+  return `<nav class="views">${tabs.map(([id, label]) => `<a class="${id === view ? "on" : ""} ${id === "3d" && !["ready", "building"].includes(renderState) ? "request" : ""}" href="${serveLink(id, serve)}">${label}</a>`).join("")}</nav>`;
 }
 
 /** The three readings and whether they agree. */
