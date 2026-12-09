@@ -298,15 +298,16 @@ main > * { position: absolute; }
 
 
 /* Waiting: both cameras watching one ball. Sight lines run from the camera tiles and from the top edge to the ball, a pulse travelling along each. The 3D build reuses the lines: they meet, the ball appears, its path draws. */
-.watched-ball { width: 190px; height: 190px; flex: none; margin-bottom: 26px; animation: hover 3.6s ease-in-out infinite; }
+.watched-ball { width: 250px; height: 250px; flex: none; margin-bottom: -44px; animation: hover 3.6s ease-in-out infinite; }
 @keyframes hover { 50% { transform: translateY(-8px); } }
 .sightlines { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
 .sightlines.watching { z-index: 8; }
 .sightlines line, .sightlines path { fill: none; vector-effect: non-scaling-stroke; }
 .sightlines .sight { stroke: rgb(245 242 234 / 0.32); stroke-width: 1.2; stroke-dasharray: 2 6; }
-.sightlines .pulse { stroke: var(--volt); stroke-width: 2; stroke-linecap: round; stroke-dasharray: 90 1000; animation: pulse-up 3.6s cubic-bezier(0.4, 0, 0.6, 1) infinite; filter: drop-shadow(0 0 4px var(--volt)); }
-.sightlines .pulse.late { animation-delay: 1.8s; }
-@keyframes pulse-up { from { stroke-dashoffset: 90; } to { stroke-dashoffset: -1000; } }
+/* Each line fills slowly from its end to the ball, like a progress bar, then fades and starts again. */
+.sightlines .pulse { stroke: var(--volt); stroke-width: 1.2; stroke-dasharray: 1000; animation: fill-in 4.8s ease-in-out infinite; }
+.sightlines .pulse.late { animation-delay: 2.4s; }
+@keyframes fill-in { 0% { stroke-dashoffset: 1000; opacity: 0; } 10% { opacity: 0.4; } 70% { stroke-dashoffset: 0; opacity: 0.4; } 100% { stroke-dashoffset: 0; opacity: 0; } }
 .sightlines .flight { stroke: var(--volt); stroke-width: 2; stroke-dasharray: 1000; animation: draw-flight 3s ease-in-out infinite; opacity: 0.8; }
 @keyframes draw-flight { 0%, 30% { stroke-dashoffset: 1000; } 75%, 100% { stroke-dashoffset: 0; } }
 .feed.rebuild.building { align-content: end; padding-bottom: 36px; }
