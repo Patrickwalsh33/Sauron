@@ -96,7 +96,7 @@ page.addEventListener("click", (event) => {
   if (action === "overrule" && serve) applyUmpireCall(serve, OPPOSITE[finalCall(serve)] ?? null);
   if (action === "request-render") buildRender(target.dataset.id);
   if (action === "export-csv") downloadCsv(state.serves);
-  if (action === "reconnect") location.reload();
+  if (action === "reconnect") connect();
 });
 
 /** A new verdict from the server: store it and, on screens that show calls, redraw. */
@@ -123,10 +123,18 @@ async function playIntro(intro) {
   if (intro.querySelector(".flat-ball")) end();
 }
 
+/** Open (or reopen) the link to the server; the page stays as it is. */
+function connect() {
+  serverLink?.close();
+  serverLink = watchServer({ onVerdict: receiveVerdict, onLinkChange(link) { app.link = link; draw(); } });
+  refreshReadings();
+}
+
+let serverLink;
+
 addEventListener("hashchange", draw);
 fitStage(document.querySelector(".stage"));
 draw();
 playIntro(document.querySelector(".intro"));
-watchServer({ onVerdict: receiveVerdict, onLinkChange(link) { app.link = link; draw(); } });
-refreshReadings();
+connect();
 setInterval(refreshReadings, STATUS_REFRESH_MS);
