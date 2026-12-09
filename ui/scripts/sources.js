@@ -1,9 +1,9 @@
 // Where every piece of data on the screens comes from. Only /events exists today (server/publish/umpire.py);
-// the rest are the endpoints the server will add (README "Data the screens expect"). Until then they answer nothing and the
+// the rest are the endpoints the server will add. Until then they answer nothing and the
 // screens show what they are waiting for, so each one fills in by itself once its endpoint lands.
 
 export const SOURCES = Object.freeze({
-  status: "/status", // cameras, sync and exposure; see README "Data the screens expect"
+  status: "/status", // cameras, sync and exposure
   calibration: "/calibration", // lens, court and height-check readings per camera
   liveCamera: (side) => `/cameras/${side}/live.mjpg`,
   cameraClip: (serveId, side) => `/serves/${encodeURIComponent(serveId)}/clip/${side}.mp4`,

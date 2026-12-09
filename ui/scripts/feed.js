@@ -27,7 +27,7 @@ export function watchServer({ onVerdict, onLinkChange }) {
   return events;
 }
 
-// Send the umpire's call to the server. The endpoint is not built yet (README "Data the screens expect"): false means "kept on this screen only".
+// Send the umpire's call to the server. The endpoint is not built yet: false means "kept on this screen only".
 export async function sendUmpireCall(serveId, call) {
   try {
     const response = await fetch(`/serves/${encodeURIComponent(serveId)}/call`, {
