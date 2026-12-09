@@ -7,7 +7,7 @@ import { nextServeNumber } from "./store.js";
 import { fitStage } from "./stage.js";
 
 const page = document.querySelector("#page");
-const state = { serves: [], serveNumber: 1, isLinked: false, isSample: false };
+const state = { serves: [], serveNumber: 1, isLinked: false };
 
 let readyTimer;
 

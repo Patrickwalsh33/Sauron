@@ -33,7 +33,7 @@ function tapButtons(kind, serve) {
 /** The status line: which serve, and whether Sauron is judging. */
 function statusLine(state, serve, kind) {
   const label = serve ? `Serve ${serve.number} · ${serveLabel(serve.serveNumber)}` : `Serve ${state.serves.length + 1} · ${serveLabel(state.serveNumber)}`;
-  const health = kind === "off" ? "Not connected" : state.isSample ? "Sample serves · not real" : "Watching for the next serve";
+  const health = kind === "off" ? "Not connected" : "Watching for the next serve";
   return `<span class="health ${kind === "off" ? "lost" : "watching"}"><i class="dot"></i>${health}</span><span class="serve-label">${label}</span>`;
 }
 
@@ -45,7 +45,7 @@ const watchingCameras = () => SIDES.map((side) => `<div class="watch-camera ${si
 export function render(state, { viewer = false } = {}) {
   const latest = state.serves.at(-1) ?? null;
   const serve = serveOnScreen(latest, state.nowS);
-  const words = describeCall({ serve, isLinked: state.isLinked || state.isSample, serveNumber: state.serveNumber, lastServe: latest });
+  const words = describeCall({ serve, isLinked: state.isLinked, serveNumber: state.serveNumber, lastServe: latest });
   const kind = words.kind;
   const needle = serve && ["fault", "legal"].includes(kind) ? needleDegrees(serve.verdict) : null;
   const cameras = viewer || kind !== "waiting" ? "" : watchingCameras();
