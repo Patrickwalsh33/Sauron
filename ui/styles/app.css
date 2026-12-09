@@ -28,7 +28,6 @@ main > * { position: absolute; }
 .dot.off, .lost .dot { background: var(--grey); box-shadow: none; }
 .heading { font: 600 46px/0.95 var(--font-text); letter-spacing: -0.045em; text-transform: uppercase; }
 .lead { font-size: 17px; color: var(--chalk-soft); }
-.glass { background: var(--glass); backdrop-filter: var(--glass-blur); border: 1px solid var(--chalk-line); }
 
 .button { display: inline-flex; align-items: center; height: 56px; padding: 0 26px; border-radius: 16px; white-space: nowrap; font: 500 17px var(--font-text);
   border: 1.5px solid rgb(245 242 234 / 0.3); background: rgb(11 31 92 / 0.35); backdrop-filter: blur(14px);
