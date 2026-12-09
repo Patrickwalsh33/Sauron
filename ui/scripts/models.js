@@ -1,5 +1,6 @@
 // The 3D Sauron ball and racket. [data-ball] spots get the ball alone: volt felt, navy seam, the wordmark printed on it;
-// data-spin is radians a second (0 holds still), data-trail adds fading copies behind it, the 3D version of a motion blur.
+// data-spin is radians a second (0 holds still), data-trail adds fading copies behind it, the 3D version of a motion blur,
+// data-follow makes it chase the pointer, rolling the way it moves.
 // [data-serve] spots play one serve (the opening intro): the ball drops and bounces, the racket swings in and hits it at the lens,
 // and the spot fires a "served" event as the ball reaches the lens.
 import {
@@ -157,10 +158,42 @@ async function drawBall(spot) {
   view.scene.add(ball, ...trailBehind(ball, Number(spot.dataset.trail ?? 0)));
   const spin = reducedMotion ? 0 : Number(spot.dataset.spin ?? 0.25);
   const startTurn = ball.rotation.y;
+  const roll = "follow" in spot.dataset && !reducedMotion ? followPointer(spot, ball) : null;
   animate(spot, view.renderer, (seconds) => {
-    ball.rotation.y = startTurn + Math.sin(seconds * spin) * 0.35;
+    if (roll) roll();
+    else ball.rotation.y = startTurn + Math.sin(seconds * spin) * 0.35;
     view.renderer.render(view.scene, view.camera);
   });
+}
+
+const FOLLOW_EASE = 0.08; // share of the gap to the pointer closed each frame
+const UP = new Vector3(0, 1, 0), RIGHT = new Vector3(1, 0, 0);
+
+/** Move the spot toward the pointer (home when it leaves the page) and return a per-frame step that rolls the ball
+ * by the distance moved, as if on the glass. Offsets are in the spot's own CSS pixels, so the stage's scale is undone. */
+function followPointer(spot, ball) {
+  let target = [0, 0], offset = [0, 0];
+  const onMove = (event) => {
+    const box = spot.getBoundingClientRect(), scale = box.width / spot.offsetWidth;
+    const homeX = box.left + box.width / 2 - offset[0] * scale, homeY = box.top + box.height / 2 - offset[1] * scale;
+    target = [(event.clientX - homeX) / scale, (event.clientY - homeY) / scale];
+  };
+  const goHome = () => (target = [0, 0]);
+  addEventListener("pointermove", onMove);
+  document.documentElement.addEventListener("pointerleave", goHome);
+  const ballRadiusPx = spot.offsetWidth * 0.32;
+  return () => {
+    if (!spot.isConnected) {
+      removeEventListener("pointermove", onMove);
+      document.documentElement.removeEventListener("pointerleave", goHome);
+      return;
+    }
+    const step = [(target[0] - offset[0]) * FOLLOW_EASE, (target[1] - offset[1]) * FOLLOW_EASE];
+    offset = [offset[0] + step[0], offset[1] + step[1]];
+    spot.style.translate = `${offset[0]}px ${offset[1]}px`;
+    ball.rotateOnWorldAxis(UP, step[0] / ballRadiusPx);
+    ball.rotateOnWorldAxis(RIGHT, step[1] / ballRadiusPx);
+  };
 }
 
 const BALL_SIZE = 0.62, RACKET_LENGTH = 3.2; // stylised: a real racket is about 7 balls long, which makes the ball a speck

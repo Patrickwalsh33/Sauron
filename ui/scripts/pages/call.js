@@ -53,7 +53,7 @@ export function render(state, { viewer = false } = {}) {
   return `<main class="call-page" data-scene="${kind}">
     <img class="player" src="assets/cutouts/${PLAYER[kind]}.png" alt="">
     <header class="status">${statusLine(state, serve, kind)}</header>
-    <div class="call-centre">${kind === "waiting" ? `<div class="watched-ball" data-ball data-spin="0.6"></div>` : `<div class="call-ring">${gauge({ kind, needle })}<span class="symbol">${SYMBOL[kind]}</span></div>`}
+    <div class="call-centre">${kind === "waiting" ? `<div class="watched-ball" data-ball data-follow></div>` : `<div class="call-ring">${gauge({ kind, needle })}<span class="symbol">${SYMBOL[kind]}</span></div>`}
       <h1 class="word">${words.word}</h1><p class="detail">${words.detail}</p><p class="reason">${escapeHtml(words.reason)}</p></div>
     ${controls}${cameras}${kind === "waiting" && !viewer ? WATCH_LINES : ""}<p class="saved-note" hidden></p></main>`;
 }
@@ -64,19 +64,26 @@ const WATCH_LINES = `<svg class="sightlines watching" viewBox="0 0 1600 900" ari
   <line class="pulse left low" pathLength="1000"/><line class="pulse right low late" pathLength="1000"/>
   <line class="pulse left high late" pathLength="1000"/><line class="pulse right high" pathLength="1000"/></svg>`;
 
-/** Aim the Ready sight lines at the ball's centre, in stage units: from the top middle of each camera tile, and from the top edge above it. */
+/** Aim the Ready sight lines at the ball's centre, in stage units, every frame as it follows the pointer:
+ * from the top middle of each camera tile, and from the top edge above it. */
 export function setup(root) {
   const lines = root.querySelector(".sightlines.watching"), ball = root.querySelector(".watched-ball");
   if (!lines || !ball) return;
   const page = root.querySelector(".call-page").getBoundingClientRect(), scale = page.width / 1600;
   const toStage = (x, y) => [(x - page.left) / scale, (y - page.top) / scale];
-  const ballBox = ball.getBoundingClientRect();
-  const [ballX, ballY] = toStage(ballBox.left + ballBox.width / 2, ballBox.top + ballBox.height / 2);
   for (const side of ["left", "right"]) {
     const tile = root.querySelector(`.watch-camera.${side}`).getBoundingClientRect();
     const [x, y] = toStage(tile.left + tile.width / 2, tile.top);
     for (const [end, startY] of [["low", y], ["high", 0]]) {
-      for (const line of lines.querySelectorAll(`.${side}.${end}`)) Object.entries({ x1: x, y1: startY, x2: ballX, y2: ballY }).forEach(([name, value]) => line.setAttribute(name, value));
+      for (const line of lines.querySelectorAll(`.${side}.${end}`)) Object.entries({ x1: x, y1: startY }).forEach(([name, value]) => line.setAttribute(name, value));
     }
   }
+  const aim = () => {
+    if (!ball.isConnected) return;
+    const ballBox = ball.getBoundingClientRect();
+    const [ballX, ballY] = toStage(ballBox.left + ballBox.width / 2, ballBox.top + ballBox.height / 2);
+    for (const line of lines.querySelectorAll("line")) { line.setAttribute("x2", ballX); line.setAttribute("y2", ballY); }
+    requestAnimationFrame(aim);
+  };
+  aim();
 }
