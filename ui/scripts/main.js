@@ -11,7 +11,7 @@ import { appMenu, watchFeeds } from "./pages/parts.js";
 import { setupProgress } from "./checks.js";
 import { finalCall, secondsLeftOnScreen } from "./call.js";
 import { sendUmpireCall, watchServer } from "./feed.js";
-import { SOURCES, fetchJson, requestRender } from "./sources.js";
+import { SOURCES, fetchJson, requestRender, setWatching } from "./sources.js";
 import { loadServeNumber, loadServes, recordServe, setUmpireCall } from "./store.js";
 import { drawModels } from "./models.js";
 import { fitStage } from "./stage.js";
@@ -22,14 +22,14 @@ const page = document.querySelector("#page");
 const menu = document.querySelector("#menu");
 const MENU_ROUTE = { cameras: "setup", lens: "setup", court: "setup", height: "setup", start: "setup" }; // setup steps light up Setup
 
-const app = { link: "connecting", status: null, calibration: null, renders: {} }; // renders: serve id → "building" | "ready" | "unavailable"
+const app = { link: "connecting", status: null, calibration: null, watching: null, renders: {} }; // renders: serve id → "building" | "ready" | "unavailable"
 
 /** Everything a page needs to draw itself, read fresh each time. */
 function currentState() {
   const [route, side, serveId] = location.hash.slice(1).split("/").map(decodeURIComponent);
   return {
     route: Object.hasOwn(PAGES, route) ? route : "welcome", side: side || "left", serveId,
-    isLinked: app.link === "connected", serves: loadServes(), serveNumber: loadServeNumber(),
+    isLinked: app.link === "connected", isWatching: app.watching !== false, serves: loadServes(), serveNumber: loadServeNumber(),
     status: app.status, calibration: app.calibration, progress: setupProgress(app.status, app.calibration), renders: app.renders,
     nowS: Date.now() / 1000,
   };
@@ -85,6 +85,16 @@ async function buildRender(serveId) {
   draw();
 }
 
+/** Pause or resume recording at once on screen; put it back and say so if the server does not take it. */
+async function changeWatching(isWatching) {
+  app.watching = isWatching;
+  draw();
+  if (await setWatching(isWatching)) return;
+  app.watching = !isWatching;
+  draw();
+  showSavedNote(`The server did not answer · Sauron is still ${isWatching ? "paused" : "recording serves"}`);
+}
+
 function downloadCsv(serves) {
   const url = URL.createObjectURL(new Blob([servesPage.toCsv(serves)], { type: "text/csv;charset=utf-8" }));
   const link = Object.assign(document.createElement("a"), { href: url, download: "serves.csv" });
@@ -103,6 +113,7 @@ page.addEventListener("click", (event) => {
   if (action === "request-render") buildRender(target.dataset.id);
   if (action === "export-csv") downloadCsv(state.serves);
   if (action === "reconnect") connect();
+  if (action === "pause" || action === "resume") changeWatching(action === "resume");
 });
 
 /** A new verdict from the server: store it and, on screens that show calls, redraw. */
@@ -113,10 +124,13 @@ function receiveVerdict(message) {
 
 /** Poll the endpoints that are not built yet; each page fills in as soon as one answers. */
 async function refreshReadings() {
-  const [status, calibration] = await Promise.all([fetchJson(SOURCES.status), fetchJson(SOURCES.calibration)]);
+  const [status, calibration, recording] = await Promise.all([fetchJson(SOURCES.status), fetchJson(SOURCES.calibration), fetchJson(SOURCES.watching)]);
+  const watching = recording?.watching ?? null; // null until the server says: today it always records
   const changed = JSON.stringify([status, calibration]) !== JSON.stringify([app.status, app.calibration]);
-  Object.assign(app, { status, calibration });
-  if (changed && ["welcome", "setup", "cameras", "lens", "court", "height", "start", "live"].includes(currentState().route)) draw();
+  const watchingChanged = watching !== app.watching;
+  Object.assign(app, { status, calibration, watching });
+  const route = currentState().route;
+  if ((changed && ["welcome", "setup", "cameras", "lens", "court", "height", "start", "live"].includes(route)) || (watchingChanged && route === "call")) draw();
 }
 
 /** The opening serve on the sky; fades out as the ball reaches the lens, or at once without motion or 3D. */

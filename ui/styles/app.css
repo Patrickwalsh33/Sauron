@@ -173,14 +173,19 @@ main > * { position: absolute; }
   background: radial-gradient(50% 50% at 50% 50%, rgb(11 31 92 / 0.35), rgb(11 31 92 / 0.12) 55%, transparent 75%); }
 
 .status { left: var(--edge); right: var(--edge); top: 30px; z-index: 9; display: flex; justify-content: space-between; gap: 22px; font: 500 17px var(--font-text); text-shadow: 0 1px 8px rgb(11 31 92 / 0.6); }
-.health { color: var(--chalk-soft); }
+.health { color: var(--chalk-soft); display: inline-flex; align-items: center; gap: 10px; pointer-events: auto; }
+.health b { margin-left: 6px; padding: 6px 16px; border-radius: 99px; font: 600 15px var(--font-text); color: var(--chalk); background: var(--glass); border: 1px solid var(--chalk-line); cursor: pointer; text-shadow: none; }
+.health b:hover { background: rgb(11 31 92 / 0.7); }
+.health.paused .dot { background: var(--grey); box-shadow: none; animation: none; }
+.health.paused b { background: var(--chalk); color: var(--cobalt-deep); }
 
 /* The ring (or the watched ball) and the words as one block, centred in whatever height the window gives */
 .call-centre { left: 0; right: 0; top: 64px; bottom: 56px; z-index: 9; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; pointer-events: none; }
 .call-centre > * { position: relative; }
 .call-ring { height: min(380px, 46%); aspect-ratio: 1; margin-bottom: 26px; z-index: 6; }
-[data-scene="waiting"] .word { font-size: 170px; text-shadow: 0 10px 40px rgb(11 31 92 / 0.45); }
-[data-scene="waiting"] .detail { font-size: 40px; }
+[data-scene="waiting"] .word, [data-scene="paused"] .word { font-size: 170px; text-shadow: 0 10px 40px rgb(11 31 92 / 0.45); }
+[data-scene="waiting"] .detail, [data-scene="paused"] .detail { font-size: 40px; }
+[data-scene="paused"] .watched-ball { opacity: 0.55; filter: saturate(0.4); animation: none; }
 .call-ring .symbol { position: absolute; inset: 0; display: grid; place-items: center; font: 500 140px/1 var(--font-text); }
 [data-scene="fault"] .call-ring .symbol { color: var(--fault); text-shadow: 0 0 18px rgb(255 26 0 / 0.6); }
 [data-scene="off"] .call-ring { filter: grayscale(1); opacity: 0.8; }

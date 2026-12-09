@@ -4,6 +4,7 @@
 
 export const SOURCES = Object.freeze({
   status: "/status", // cameras, sync and exposure
+  watching: "/watching", // GET {watching}: is Sauron recording serves; POST {watching} pauses or resumes it
   calibration: "/calibration", // lens, court and height-check readings per camera
   liveCamera: (side) => `/cameras/${side}/live.mjpg`,
   cameraClip: (serveId, side) => `/serves/${encodeURIComponent(serveId)}/clip/${side}.mp4`,
@@ -18,6 +19,16 @@ export async function fetchJson(url) {
     return response.ok ? await response.json() : null;
   } catch {
     return null;
+  }
+}
+
+/** Tell the server to start or stop recording serves. True once it has taken the change. */
+export async function setWatching(isWatching) {
+  try {
+    const response = await fetch(SOURCES.watching, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ watching: isWatching }) });
+    return response.ok;
+  } catch {
+    return false;
   }
 }
 

@@ -5,7 +5,7 @@ import { SIDES } from "../checks.js";
 import { SOURCES } from "../sources.js";
 import { cameraFeed, escapeHtml, gauge, sideName } from "./parts.js";
 
-const PLAYER = { waiting: "overhead", fault: "smash", legal: "ready", decide: "ready", off: "overhead" };
+const PLAYER = { waiting: "overhead", paused: "overhead", fault: "smash", legal: "ready", decide: "ready", off: "overhead" };
 const SYMBOL = { fault: "✕", legal: "✓", decide: "?", off: "!" };
 
 /** The two big taps for each moment: [icon, label, attributes]. */
@@ -14,6 +14,7 @@ function taps(kind, serve) {
   const overrule = serve?.umpireCall ? ["↺", "Undo my call", 'data-call="undo"'] : ["⇄", "Overrule", 'data-action="overrule"'];
   return {
     waiting: [["▶", "Replay last", replay], ["≡", "Serves", 'href="#serves"']],
+    paused: [["●", "Resume", 'data-action="resume"'], ["≡", "Serves", 'href="#serves"']],
     fault: [["▶", "Replay", replay], overrule],
     legal: [["▶", "Replay", replay], overrule],
     decide: [["✓", "Legal", 'data-call="LEGAL"'], ["✕", "Fault", 'data-call="FAULT"']],
@@ -30,11 +31,13 @@ function tapButtons(kind, serve) {
     <a class="tap right ${rightClass}" ${right[2]}><b>${right[0]}</b>${right[1]}</a>`;
 }
 
-/** The status line: which serve, and whether Sauron is judging. */
-function statusLine(state, serve, kind) {
+/** The status line: which serve, and whether Sauron is recording. On the umpire's screen it also pauses and resumes. */
+function statusLine(state, serve, kind, viewer) {
   const label = serve ? `Serve ${serve.number} · ${serveLabel(serve.serveNumber)}` : `Serve ${state.serves.length + 1} · ${serveLabel(state.serveNumber)}`;
-  const health = kind === "off" ? "Not connected" : "Watching for the next serve";
-  return `<span class="health ${kind === "off" ? "lost" : "watching"}"><i class="dot"></i>${health}</span><span class="serve-label">${label}</span>`;
+  const [health, look, toggle] = kind === "off" ? ["Not connected", "lost", ""]
+    : state.isWatching ? ["Watching for serves", "watching", '<b data-action="pause">Pause</b>']
+    : ["Paused · not recording", "paused", '<b data-action="resume">Resume</b>'];
+  return `<span class="health ${look}"><i class="dot"></i>${health}${viewer ? "" : toggle}</span><span class="serve-label">${label}</span>`;
 }
 
 /** While waiting for a serve: both cameras small in the bottom corners, so the umpire sees Sauron is watching. */
@@ -45,15 +48,15 @@ const watchingCameras = () => SIDES.map((side) => `<div class="watch-camera ${si
 export function render(state, { viewer = false } = {}) {
   const latest = state.serves.at(-1) ?? null;
   const serve = serveOnScreen(latest, state.nowS);
-  const words = describeCall({ serve, isLinked: state.isLinked, serveNumber: state.serveNumber, lastServe: latest });
+  const words = describeCall({ serve, isLinked: state.isLinked, serveNumber: state.serveNumber, lastServe: latest, isWatching: state.isWatching });
   const kind = words.kind;
   const needle = serve && ["fault", "legal"].includes(kind) ? needleDegrees(serve.verdict) : null;
   const cameras = viewer || kind !== "waiting" ? "" : watchingCameras();
   const controls = viewer ? "" : `${tapButtons(kind, serve ?? latest)}${["fault", "legal"].includes(kind) && !serve?.umpireCall ? `<a class="let" data-call="LET">Let</a>` : ""}`;
   return `<main class="call-page" data-scene="${kind}">
     <img class="player" src="assets/cutouts/${PLAYER[kind]}.png" alt="">
-    <header class="status">${statusLine(state, serve, kind)}</header>
-    <div class="call-centre">${kind === "waiting" ? `<div class="watched-ball" data-ball data-follow></div>` : `<div class="call-ring">${gauge({ kind, needle })}<span class="symbol">${SYMBOL[kind]}</span></div>`}
+    <header class="status">${statusLine(state, serve, kind, viewer)}</header>
+    <div class="call-centre">${["waiting", "paused"].includes(kind) ? `<div class="watched-ball" data-ball data-follow></div>` : `<div class="call-ring">${gauge({ kind, needle })}<span class="symbol">${SYMBOL[kind]}</span></div>`}
       <h1 class="word">${words.word}</h1><p class="detail">${words.detail}</p><p class="reason">${escapeHtml(words.reason)}</p></div>
     ${controls}${cameras}${kind === "waiting" && !viewer ? WATCH_LINES : ""}<p class="saved-note" hidden></p></main>`;
 }

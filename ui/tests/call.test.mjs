@@ -65,3 +65,10 @@ test("a serve Sauron could not call stays up until the umpire decides", () => {
   assert.equal(serveOnScreen({ ...unsure, umpireCall: "LEGAL", umpireCalledS: 9_990 }, 10_000)?.umpireCall, "LEGAL");
   assert.equal(serveOnScreen({ ...unsure, umpireCall: "LEGAL", umpireCalledS: 9_980 }, 10_000), null);
 });
+
+test("with no serve on screen and recording paused, the call screen says Paused", () => {
+  const words = describeCall({ serve: null, isLinked: true, serveNumber: 1, isWatching: false });
+  assert.equal(words.kind, "paused");
+  assert.equal(words.word, "Paused");
+  assert.equal(describeCall({ serve: null, isLinked: false, serveNumber: 1, isWatching: false }).kind, "off"); // no link outranks a pause
+});

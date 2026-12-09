@@ -56,9 +56,12 @@ function lastCallText(serve) {
  * The words for one moment of the call screen. serve is the one on screen (null for Ready); lastServe the latest one.
  * kind is the scene: "waiting" (Ready), "legal", "fault", "decide" (Sauron can't tell) or "off" (no link to the server).
  */
-export function describeCall({ serve, isLinked, serveNumber, lastServe = null }) {
+export function describeCall({ serve, isLinked, serveNumber, lastServe = null, isWatching = true }) {
   if (!isLinked) {
     return { kind: "off", word: "Not judging", detail: "Call serves yourself", reason: "No link to the Sauron server · serves are not being judged" };
+  }
+  if (!serve && !isWatching) {
+    return { kind: "paused", word: "Paused", detail: "Not recording serves", reason: "Tap Resume when play starts" };
   }
   if (!serve) {
     const reason = lastServe ? lastCallText(lastServe) : "Nothing to do · Sauron calls the next serve";
