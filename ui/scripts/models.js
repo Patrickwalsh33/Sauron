@@ -263,7 +263,9 @@ async function drawServe(spot) {
       ball.position.copy(SERVE_CAMERA).addScaledVector(direction, startDistance + (0.9 - startDistance) * flight);
     }
     ball.visible = elapsed < SERVE.hitS + SERVE.flyS; // gone past the lens until the next serve
-    ball.rotation.set(elapsed * 4, elapsed * 1.5, 0);
+    // spins on the way down, then turns as it leaves the strings so SAURON faces the lens on the way in
+    const spinAtHit = Math.min(elapsed, SERVE.hitS), turn = smoothstep(0, 1, (elapsed - SERVE.hitS) / 0.45);
+    ball.rotation.set(spinAtHit * 4 + (2 * Math.PI - SERVE.hitS * 4) * turn, spinAtHit * 1.5 * (1 - turn), 0);
     view.renderer.render(view.scene, view.camera);
   });
 }
