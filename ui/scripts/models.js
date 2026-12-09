@@ -1,6 +1,6 @@
 // The 3D Sauron ball and racket. [data-ball] spots get the ball alone: volt felt, navy seam, the wordmark printed on it;
 // data-spin is radians a second (0 holds still), data-trail adds fading copies behind it, the 3D version of a motion blur,
-// data-follow makes it chase the pointer, rolling the way it moves.
+// data-follow turns it in place with the pointer, rolling the way the pointer moves.
 // [data-serve] spots play one serve (the opening intro): the ball drops and bounces, the racket swings in and hits it at the lens,
 // and the spot fires a "served" event as the ball reaches the lens.
 import {
@@ -158,7 +158,7 @@ async function drawBall(spot) {
   view.scene.add(ball, ...trailBehind(ball, Number(spot.dataset.trail ?? 0)));
   const spin = reducedMotion ? 0 : Number(spot.dataset.spin ?? 0.25);
   const startTurn = ball.rotation.y;
-  const roll = "follow" in spot.dataset && !reducedMotion ? followPointer(spot, ball) : null;
+  const roll = "follow" in spot.dataset && !reducedMotion ? turnWithPointer(spot, ball) : null;
   animate(spot, view.renderer, (seconds) => {
     if (roll) roll();
     else ball.rotation.y = startTurn + Math.sin(seconds * spin) * 0.35;
@@ -166,33 +166,22 @@ async function drawBall(spot) {
   });
 }
 
-const FOLLOW_EASE = 0.08; // share of the gap to the pointer closed each frame
+const TURN_EASE = 0.12; // share of the pointer's unspent movement turned each frame, so the ball coasts to a stop
 const UP = new Vector3(0, 1, 0), RIGHT = new Vector3(1, 0, 0);
 
-/** Move the spot toward the pointer (home when it leaves the page) and return a per-frame step that rolls the ball
- * by the distance moved, as if on the glass. Offsets are in the spot's own CSS pixels, so the stage's scale is undone. */
-function followPointer(spot, ball) {
-  let target = [0, 0], offset = [0, 0];
-  const onMove = (event) => {
-    const box = spot.getBoundingClientRect(), scale = box.width / spot.offsetWidth;
-    const homeX = box.left + box.width / 2 - offset[0] * scale, homeY = box.top + box.height / 2 - offset[1] * scale;
-    target = [(event.clientX - homeX) / scale, (event.clientY - homeY) / scale];
-  };
-  const goHome = () => (target = [0, 0]);
+/** Return a per-frame step that turns the ball in place by the pointer's movement, as if the pointer rolled it. */
+function turnWithPointer(spot, ball) {
+  let pendingX = 0, pendingY = 0;
+  const onMove = (event) => { pendingX += event.movementX; pendingY += event.movementY; };
   addEventListener("pointermove", onMove);
-  document.documentElement.addEventListener("pointerleave", goHome);
-  const ballRadiusPx = spot.offsetWidth * 0.32;
+  const ballRadiusPx = spot.getBoundingClientRect().width * 0.32;
   return () => {
-    if (!spot.isConnected) {
-      removeEventListener("pointermove", onMove);
-      document.documentElement.removeEventListener("pointerleave", goHome);
-      return;
-    }
-    const step = [(target[0] - offset[0]) * FOLLOW_EASE, (target[1] - offset[1]) * FOLLOW_EASE];
-    offset = [offset[0] + step[0], offset[1] + step[1]];
-    spot.style.translate = `${offset[0]}px ${offset[1]}px`;
-    ball.rotateOnWorldAxis(UP, step[0] / ballRadiusPx);
-    ball.rotateOnWorldAxis(RIGHT, step[1] / ballRadiusPx);
+    if (!spot.isConnected) return removeEventListener("pointermove", onMove);
+    const stepX = pendingX * TURN_EASE, stepY = pendingY * TURN_EASE;
+    pendingX -= stepX;
+    pendingY -= stepY;
+    ball.rotateOnWorldAxis(UP, stepX / ballRadiusPx);
+    ball.rotateOnWorldAxis(RIGHT, stepY / ballRadiusPx);
   };
 }
 
