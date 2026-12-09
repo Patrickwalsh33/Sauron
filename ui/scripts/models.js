@@ -142,6 +142,7 @@ function animate(spot, renderer, drawFrame) {
     if (!spot.isConnected) {
       renderer.setAnimationLoop(null);
       renderer.dispose();
+      renderer.forceContextLoss(); // free the browser's WebGL slot now; it allows only about 16 at once
       return;
     }
     drawFrame(time / 1000);

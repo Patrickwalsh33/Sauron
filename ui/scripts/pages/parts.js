@@ -33,7 +33,7 @@ const tag = (text) => `<span class="tag"><i class="dot"></i>${text}</span>`;
 export function cameraFeed({ kind, source, label, waitingFor, overlay = "" }) {
   const media = kind === "video"
     ? `<video src="${source}" muted loop playsinline preload="metadata" data-media></video>`
-    : `<img src="${source}" alt="" data-media>`;
+    : `<img data-stream="${source}" alt="" data-media>`; // main.js starts the stream once the 3D models have loaded
   return `<figure class="feed">${media}<p class="waiting">${waitingFor}</p>${overlay}${tag(label)}</figure>`;
 }
 

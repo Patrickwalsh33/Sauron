@@ -43,8 +43,14 @@ function draw() {
   PAGES[state.route].setup?.(page, state);
   menu.innerHTML = appMenu(MENU_ROUTE[state.route] ?? state.route);
   watchFeeds(page);
-  drawModels(page);
+  drawModels(page).finally(() => startStreams(page));
   returnToReadyOnTime(state);
+}
+
+/** Start the live camera streams. They wait for the 3D models: each stream holds one of the six connections
+ * a browser keeps to a server, and the models must not queue behind them. */
+function startStreams(root) {
+  for (const stream of root.querySelectorAll("img[data-stream]")) stream.src = stream.dataset.stream;
 }
 
 let readyTimer;
