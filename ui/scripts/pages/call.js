@@ -58,12 +58,13 @@ export function render(state, { viewer = false } = {}) {
     ${controls}${cameras}${kind === "waiting" && !viewer ? WATCH_LINES : ""}<p class="saved-note" hidden></p></main>`;
 }
 
-// Ready: a sight line from each camera tile up to the ball, a pulse running along it, and the waist line through the ball.
+// Ready: sight lines from each camera tile, and from the top of the screen above them, meeting at the ball, a pulse running along each.
 const WATCH_LINES = `<svg class="sightlines watching" viewBox="0 0 1600 900" aria-hidden="true">
-  <line class="waist" x1="0" x2="1600"/><line class="sight left" pathLength="1000"/><line class="sight right" pathLength="1000"/>
-  <line class="pulse left" pathLength="1000"/><line class="pulse right late" pathLength="1000"/></svg>`;
+  ${["left", "right"].flatMap((side) => ["low", "high"].map((end) => `<line class="sight ${side} ${end}" pathLength="1000"/>`)).join("")}
+  <line class="pulse left low" pathLength="1000"/><line class="pulse right low late" pathLength="1000"/>
+  <line class="pulse left high late" pathLength="1000"/><line class="pulse right high" pathLength="1000"/></svg>`;
 
-/** Aim the Ready sight lines: from the top middle of each camera tile to the ball's centre, in stage units. */
+/** Aim the Ready sight lines at the ball's centre, in stage units: from the top middle of each camera tile, and from the top edge above it. */
 export function setup(root) {
   const lines = root.querySelector(".sightlines.watching"), ball = root.querySelector(".watched-ball");
   if (!lines || !ball) return;
@@ -74,8 +75,8 @@ export function setup(root) {
   for (const side of ["left", "right"]) {
     const tile = root.querySelector(`.watch-camera.${side}`).getBoundingClientRect();
     const [x, y] = toStage(tile.left + tile.width / 2, tile.top);
-    for (const line of lines.querySelectorAll(`.${side}`)) Object.entries({ x1: x, y1: y, x2: ballX, y2: ballY }).forEach(([name, value]) => line.setAttribute(name, value));
+    for (const [end, startY] of [["low", y], ["high", 0]]) {
+      for (const line of lines.querySelectorAll(`.${side}.${end}`)) Object.entries({ x1: x, y1: startY, x2: ballX, y2: ballY }).forEach(([name, value]) => line.setAttribute(name, value));
+    }
   }
-  lines.querySelector(".waist").setAttribute("y1", ballY);
-  lines.querySelector(".waist").setAttribute("y2", ballY);
 }
