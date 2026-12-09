@@ -3,7 +3,7 @@
 import { agreement, SIDES } from "../checks.js";
 import { centimetres, describeCall, heightAboveWaist } from "../call.js";
 import { SOURCES } from "../sources.js";
-import { backButton, cameraFeed, escapeHtml, rally, sideName } from "./parts.js";
+import { backButton, cameraFeed, escapeHtml, sideName, triangulating } from "./parts.js";
 
 const FRAME_S = 1 / 120; // the cameras record 120 frames a second
 
@@ -43,7 +43,7 @@ function rebuilt(serve, renderState) {
   }
   const message = { building: "Building the 3D replay · about 15 s", unavailable: `The 3D renderer did not answer at ${SOURCES.requestRender(serve.serve_id)}` }[renderState]
     ?? "Rebuild this serve in 3D from both cameras";
-  return `<figure class="feed rebuild ${renderState ?? "idle"}">${renderState === "building" ? `${rally()}<div class="build-progress"><i></i></div>` : ""}<p class="waiting">${message}</p>
+  return `<figure class="feed rebuild ${renderState ?? "idle"}">${renderState === "building" ? `${triangulating()}<div class="build-progress"><i></i></div>` : ""}<p class="waiting">${message}</p>
     ${renderState === "building" ? "" : `<a class="button primary" data-action="request-render" data-id="${escapeHtml(serve.serve_id)}">Request 3D · ~15 s</a>`}</figure>`;
 }
 

@@ -3,7 +3,7 @@
 import { describeCall, needleDegrees, serveLabel, serveOnScreen } from "../call.js";
 import { SIDES } from "../checks.js";
 import { SOURCES } from "../sources.js";
-import { cameraFeed, escapeHtml, gauge, rally, sideName } from "./parts.js";
+import { cameraFeed, escapeHtml, gauge, sideName } from "./parts.js";
 
 const PLAYER = { waiting: "overhead", fault: "smash", legal: "ready", decide: "ready", off: "overhead" };
 const SYMBOL = { fault: "✕", legal: "✓", decide: "?", off: "!" };
@@ -53,7 +53,29 @@ export function render(state, { viewer = false } = {}) {
   return `<main class="call-page" data-scene="${kind}">
     <img class="player" src="assets/cutouts/${PLAYER[kind]}.png" alt="">
     <header class="status">${statusLine(state, serve, kind)}</header>
-    <div class="call-centre">${kind === "waiting" ? rally() : `<div class="call-ring">${gauge({ kind, needle })}<span class="symbol">${SYMBOL[kind]}</span></div>`}
+    <div class="call-centre">${kind === "waiting" ? `<div class="watched-ball" data-ball data-spin="0.6"></div>` : `<div class="call-ring">${gauge({ kind, needle })}<span class="symbol">${SYMBOL[kind]}</span></div>`}
       <h1 class="word">${words.word}</h1><p class="detail">${words.detail}</p><p class="reason">${escapeHtml(words.reason)}</p></div>
-    ${controls}${cameras}<p class="saved-note" hidden></p></main>`;
+    ${controls}${cameras}${kind === "waiting" && !viewer ? WATCH_LINES : ""}<p class="saved-note" hidden></p></main>`;
+}
+
+// Ready: a sight line from each camera tile up to the ball, a pulse running along it, and the waist line through the ball.
+const WATCH_LINES = `<svg class="sightlines watching" viewBox="0 0 1600 900" aria-hidden="true">
+  <line class="waist" x1="0" x2="1600"/><line class="sight left" pathLength="1000"/><line class="sight right" pathLength="1000"/>
+  <line class="pulse left" pathLength="1000"/><line class="pulse right late" pathLength="1000"/></svg>`;
+
+/** Aim the Ready sight lines: from the top middle of each camera tile to the ball's centre, in stage units. */
+export function setup(root) {
+  const lines = root.querySelector(".sightlines.watching"), ball = root.querySelector(".watched-ball");
+  if (!lines || !ball) return;
+  const page = root.querySelector(".call-page").getBoundingClientRect(), scale = page.width / 1600;
+  const toStage = (x, y) => [(x - page.left) / scale, (y - page.top) / scale];
+  const ballBox = ball.getBoundingClientRect();
+  const [ballX, ballY] = toStage(ballBox.left + ballBox.width / 2, ballBox.top + ballBox.height / 2);
+  for (const side of ["left", "right"]) {
+    const tile = root.querySelector(`.watch-camera.${side}`).getBoundingClientRect();
+    const [x, y] = toStage(tile.left + tile.width / 2, tile.top);
+    for (const line of lines.querySelectorAll(`.${side}`)) Object.entries({ x1: x, y1: y, x2: ballX, y2: ballY }).forEach(([name, value]) => line.setAttribute(name, value));
+  }
+  lines.querySelector(".waist").setAttribute("y1", ballY);
+  lines.querySelector(".waist").setAttribute("y2", ballY);
 }

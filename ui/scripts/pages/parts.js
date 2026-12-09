@@ -16,8 +16,13 @@ export function appMenu(current) {
 }
 
 /** A small label on a camera picture, with the live dot. */
-/** The 3D waiting rally: a small racket, the ball bouncing on its strings. */
-export const rally = () => `<div class="rally" data-rally aria-hidden="true"></div>`;
+/** Two sight lines from the bottom corners meeting at a ball, a pulse running up each, and the path drawn through it:
+ * the two cameras finding the ball, then the rebuilt flight. Fills its box; the 3D ball sits where the lines meet. */
+export const triangulating = () => `<svg class="sightlines building" viewBox="0 0 1000 500" preserveAspectRatio="none" aria-hidden="true">
+  <line class="sight" x1="40" y1="500" x2="500" y2="210" pathLength="1000"/><line class="sight" x1="960" y1="500" x2="500" y2="210" pathLength="1000"/>
+  <line class="pulse" x1="40" y1="500" x2="500" y2="210" pathLength="1000"/><line class="pulse late" x1="960" y1="500" x2="500" y2="210" pathLength="1000"/>
+  <path class="flight" d="M 170 480 Q 300 70 500 210 T 900 330" pathLength="1000"/></svg>
+  <div class="found-ball" data-ball data-spin="0.8"></div>`;
 
 const tag = (text) => `<span class="tag"><i class="dot"></i>${text}</span>`;
 

@@ -67,7 +67,7 @@ main > * { position: absolute; }
 .gauge .disc { fill: rgb(11 31 92 / 0.28); stroke: rgb(245 242 234 / 0.55); stroke-width: 2; }
 .gauge .disc.fault { fill: rgb(255 26 0 / 0.22); stroke: rgb(255 120 80 / 0.8); } .gauge .disc.decide { stroke-dasharray: 10 9; } .gauge .disc.off { stroke: var(--grey); }
 .ring-ball { position: absolute; left: 22%; top: 22%; width: 56%; height: 56%; }
-[data-ball] canvas, [data-rally] canvas, [data-serve] canvas { display: block; width: 100% !important; height: 100% !important; }
+[data-ball] canvas, [data-serve] canvas { display: block; width: 100% !important; height: 100% !important; }
 .flat-ball { border-radius: 50%; background: radial-gradient(circle at 35% 30%, #e8ff8a, var(--volt) 45%, #8fb318); }
 
 /* ---------- Intro: the racket serves the ball at the lens over the sky, then the page shows ---------- */
@@ -175,7 +175,7 @@ main > * { position: absolute; }
 .status { left: var(--edge); right: var(--edge); top: 30px; z-index: 9; display: flex; justify-content: space-between; gap: 22px; font: 500 17px var(--font-text); text-shadow: 0 1px 8px rgb(11 31 92 / 0.6); }
 .health { color: var(--chalk-soft); }
 
-/* The ring (or the rally) and the words as one block, centred in whatever height the window gives */
+/* The ring (or the watched ball) and the words as one block, centred in whatever height the window gives */
 .call-centre { left: 0; right: 0; top: 64px; bottom: 56px; z-index: 9; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; pointer-events: none; }
 .call-centre > * { position: relative; }
 .call-ring { height: min(380px, 46%); aspect-ratio: 1; margin-bottom: 26px; z-index: 6; }
@@ -293,9 +293,24 @@ main > * { position: absolute; }
 [data-scene="waiting"] .detail { animation: rise 0.7s 0.15s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
 [data-scene="waiting"] .reason { animation: rise 0.7s 0.25s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
 @keyframes rise { from { opacity: 0; transform: translateY(28px); filter: blur(8px); } }
-@media (prefers-reduced-motion: reduce) { .watch-camera, [data-scene="waiting"] .word, [data-scene="waiting"] .detail, [data-scene="waiting"] .reason, .watch-camera .feed::after { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .watched-ball, .sightlines .pulse, .sightlines .flight, .found-ball, .watch-camera, [data-scene="waiting"] .word, [data-scene="waiting"] .detail, [data-scene="waiting"] .reason, .watch-camera .feed::after { animation: none; } }
 @media (prefers-reduced-motion: reduce) { .watching .dot { animation: none; } }
 
-/* Waiting: the racket and ball, small and whole, above the word */
-.rally { width: 360px; height: 300px; flex: none; }
-.rally canvas { filter: drop-shadow(0 16px 24px rgb(11 31 92 / 0.4)); }
+
+/* Waiting: both cameras watching one ball. Sight lines run from the camera tiles to the ball, a pulse travels up each,
+   and the waist line Sauron judges against passes through it. The 3D build reuses the lines: they meet, the ball appears, its path draws. */
+.watched-ball { width: 150px; height: 150px; flex: none; margin-bottom: 34px; animation: hover 3.6s ease-in-out infinite; }
+@keyframes hover { 50% { transform: translateY(-8px); } }
+.sightlines { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
+.sightlines.watching { z-index: 8; }
+.sightlines line, .sightlines path { fill: none; vector-effect: non-scaling-stroke; }
+.sightlines .sight { stroke: rgb(245 242 234 / 0.32); stroke-width: 1.2; stroke-dasharray: 2 6; }
+.sightlines .waist { stroke: rgb(245 242 234 / 0.18); stroke-width: 1; }
+.sightlines .pulse { stroke: var(--volt); stroke-width: 2; stroke-linecap: round; stroke-dasharray: 90 1000; animation: pulse-up 2.4s cubic-bezier(0.4, 0, 0.6, 1) infinite; filter: drop-shadow(0 0 4px var(--volt)); }
+.sightlines .pulse.late { animation-delay: 1.2s; }
+@keyframes pulse-up { from { stroke-dashoffset: 90; } to { stroke-dashoffset: -1000; } }
+.sightlines .flight { stroke: var(--volt); stroke-width: 2; stroke-dasharray: 1000; animation: draw-flight 3s ease-in-out infinite; opacity: 0.8; }
+@keyframes draw-flight { 0%, 30% { stroke-dashoffset: 1000; } 75%, 100% { stroke-dashoffset: 0; } }
+.feed.rebuild.building { align-content: end; padding-bottom: 36px; }
+.found-ball { position: absolute; left: 50%; top: 42%; width: 96px; height: 96px; translate: -50% -50%; animation: found 3s ease-out infinite; }
+@keyframes found { 0%, 22% { opacity: 0; scale: 0.6; } 34%, 100% { opacity: 1; scale: 1; } }

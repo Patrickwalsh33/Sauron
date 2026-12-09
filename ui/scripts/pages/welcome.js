@@ -1,5 +1,4 @@
 // Welcome: the brand poster before the umpire's tools. "Legal or fault", the server mid-serve leaving fire-red echoes, the ball at contact.
-import { checksPassed } from "../checks.js";
 
 const SERVER_CUTOUT = "assets/cutouts/smash.png";
 const ECHO_STEPS = [4, 3, 2, 1];
@@ -7,7 +6,7 @@ const ECHO_STEPS = [4, 3, 2, 1];
 /** How the court stands right now, under the headline. */
 function readyNote(state) {
   if (!state.isLinked) return "Not connected to the Sauron server yet";
-  return `Server connected · ${checksPassed(state.progress)} of 4 checks good`;
+  return "Server connected";
 }
 
 export function render(state) {

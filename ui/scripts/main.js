@@ -133,6 +133,12 @@ function connect() {
 let serverLink;
 
 addEventListener("hashchange", draw);
+// A hidden tab lets go of its camera streams: a browser keeps at most six connections to one server and each stream holds one,
+// so a second open tab would otherwise starve this one's pictures and models.
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) page.querySelectorAll("img[data-media]").forEach((stream) => (stream.src = ""));
+  else draw();
+});
 fitStage(document.querySelector(".stage"));
 draw();
 playIntro(document.querySelector(".intro"));
