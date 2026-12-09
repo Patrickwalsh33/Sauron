@@ -304,8 +304,8 @@ main > * { position: absolute; }
 .sightlines.watching { z-index: 8; }
 .sightlines line, .sightlines path { fill: none; vector-effect: non-scaling-stroke; }
 .sightlines .sight { stroke: rgb(245 242 234 / 0.32); stroke-width: 1.2; stroke-dasharray: 2 6; }
-.sightlines .pulse { stroke: var(--volt); stroke-width: 2; stroke-linecap: round; stroke-dasharray: 90 1000; animation: pulse-up 2.4s cubic-bezier(0.4, 0, 0.6, 1) infinite; filter: drop-shadow(0 0 4px var(--volt)); }
-.sightlines .pulse.late { animation-delay: 1.2s; }
+.sightlines .pulse { stroke: var(--volt); stroke-width: 2; stroke-linecap: round; stroke-dasharray: 90 1000; animation: pulse-up 3.6s cubic-bezier(0.4, 0, 0.6, 1) infinite; filter: drop-shadow(0 0 4px var(--volt)); }
+.sightlines .pulse.late { animation-delay: 1.8s; }
 @keyframes pulse-up { from { stroke-dashoffset: 90; } to { stroke-dashoffset: -1000; } }
 .sightlines .flight { stroke: var(--volt); stroke-width: 2; stroke-dasharray: 1000; animation: draw-flight 3s ease-in-out infinite; opacity: 0.8; }
 @keyframes draw-flight { 0%, 30% { stroke-dashoffset: 1000; } 75%, 100% { stroke-dashoffset: 0; } }
