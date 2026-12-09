@@ -1,6 +1,6 @@
 // The 3D Sauron ball and racket. [data-ball] spots get the ball alone: volt felt, navy seam, the wordmark printed on it;
 // data-spin is radians a second (0 holds still), data-trail adds fading copies behind it, the 3D version of a motion blur,
-// data-follow turns it in place with the pointer, rolling the way the pointer moves.
+// data-follow turns it in place to face the pointer.
 // [data-serve] spots play one serve (the opening intro): the ball drops and bounces, the racket swings in and hits it at the lens,
 // and the spot fires a "served" event as the ball reaches the lens.
 import {
@@ -166,22 +166,18 @@ async function drawBall(spot) {
   });
 }
 
-const TURN_EASE = 0.12; // share of the pointer's unspent movement turned each frame, so the ball coasts to a stop
-const UP = new Vector3(0, 1, 0), RIGHT = new Vector3(1, 0, 0);
+const FACE_TURN_RAD = 0.3, FACE_EASE = 0.02; // a calm turn: at most 0.3 rad toward the pointer, closing 2% of the gap a frame
 
-/** Return a per-frame step that turns the ball in place by the pointer's movement, as if the pointer rolled it. */
+/** Return a per-frame step that turns the ball in place to face the pointer. */
 function turnWithPointer(spot, ball) {
-  let pendingX = 0, pendingY = 0;
-  const onMove = (event) => { pendingX += event.movementX; pendingY += event.movementY; };
+  let target = [0, 0];
+  const onMove = (event) => (target = [(event.clientX / innerWidth - 0.5) * 2 * FACE_TURN_RAD, (event.clientY / innerHeight - 0.5) * 2 * FACE_TURN_RAD]);
   addEventListener("pointermove", onMove);
-  const ballRadiusPx = spot.getBoundingClientRect().width * 0.32;
+  const start = [ball.rotation.y, ball.rotation.x];
   return () => {
     if (!spot.isConnected) return removeEventListener("pointermove", onMove);
-    const stepX = pendingX * TURN_EASE, stepY = pendingY * TURN_EASE;
-    pendingX -= stepX;
-    pendingY -= stepY;
-    ball.rotateOnWorldAxis(UP, stepX / ballRadiusPx);
-    ball.rotateOnWorldAxis(RIGHT, stepY / ballRadiusPx);
+    ball.rotation.y += (start[0] + target[0] - ball.rotation.y) * FACE_EASE;
+    ball.rotation.x += (start[1] + target[1] - ball.rotation.x) * FACE_EASE;
   };
 }
 
