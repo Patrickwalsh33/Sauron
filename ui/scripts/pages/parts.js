@@ -16,7 +16,7 @@ export function appMenu(current) {
 }
 
 /** A small label on a camera picture, with the live dot. */
-export const tag = (text) => `<span class="tag"><i class="dot"></i>${text}</span>`;
+const tag = (text) => `<span class="tag"><i class="dot"></i>${text}</span>`;
 
 /**
  * A camera picture or video that shows what it is waiting for until its endpoint answers.

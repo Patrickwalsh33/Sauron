@@ -3,8 +3,8 @@
 const CENTIMETRES_PER_METRE = 100;
 const GAUGE_DEGREES_PER_CM = 4.2;
 const GAUGE_LIMIT_DEGREES = 110;
-export const CLOSE_CALL_M = 0.02;
-export const CALL_SHOWN_S = 15; // how long a call stays up before the screen goes back to Ready
+const CLOSE_CALL_M = 0.02;
+const CALL_SHOWN_S = 15; // how long a call stays up before the screen goes back to Ready
 const DECIDED = ["LEGAL", "FAULT", "LET"];
 
 /** The call that counts: the umpire's own call if they made one, otherwise the server's. */

@@ -19,7 +19,7 @@ function combine(results) {
 }
 
 /** Both cameras streaming and in step. status is GET /status, or null before that endpoint exists. */
-export function camerasCheck(status) {
+function camerasCheck(status) {
   if (!status?.cameras) return TODO;
   const streaming = SIDES.every((side) => status.cameras[side]?.connected);
   return streaming && status.cameras_apart_ms <= LIMITS.camerasApartMs ? GOOD : FIX;
@@ -42,7 +42,7 @@ export function courtCheck(court) {
 }
 
 /** The height check: the ball measured within 1 cm at every height that has been measured. */
-export function heightCheck(height) {
+function heightCheck(height) {
   const measured = (height?.heights ?? []).filter((step) => step.error_m != null);
   if (!measured.length) return TODO;
   if (measured.some((step) => Math.abs(step.error_m) > LIMITS.heightErrorM)) return FIX;

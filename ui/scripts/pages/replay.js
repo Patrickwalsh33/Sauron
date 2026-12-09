@@ -8,7 +8,7 @@ import { backButton, cameraFeed, escapeHtml, sideName } from "./parts.js";
 const FRAME_S = 1 / 120; // the cameras record 120 frames a second
 
 /** Height above the waist each view measured, in metres: per camera when the server sends it, the fused verdict for 3D. */
-export function readingsOf(serve) {
+function readingsOf(serve) {
   return {
     left: serve.cameras?.left?.height_above_waist_m ?? null,
     right: serve.cameras?.right?.height_above_waist_m ?? null,
