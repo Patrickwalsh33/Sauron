@@ -23,8 +23,8 @@ accept:
   min_coverage: 0.75       # share of a 4x4 image grid that has corners in some view
 
 live:                      # guided calibration on the umpire screen (server/calib/live.py)
-  still_px_per_s: 23       # corner speed under this counts as still (= still_px per 2 frames at 46 fps)
-  hold_s: 0.8              # held still inside the box this long, then the pose is captured
+  still_px: 6              # corners within this many pixels of where the hold began count as still
+  hold_s: 0.6              # held still over a clear square this long, then the view is captured
 
 # Camera pose (architecture §8, issue #12). Used by: python main.py calibrate-pose
 pose:

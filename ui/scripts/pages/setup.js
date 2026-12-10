@@ -62,11 +62,11 @@ function lens(state) {
 
 const LENS_BOARD = {
   none: ["searching", "Looking for the board", "Hold the printed board up to the camera"],
-  outside: ["outside", "Board seen", "Move it into the red box"],
-  moving: ["moving", "Board in the box", "Hold it still"],
+  covered: ["covered", "Already covered here", "Move it over a clear square"],
+  moving: ["moving", "Board seen", "Hold it still"],
   holding: ["holding", "Hold still", "Capturing"],
 };
-const PENDING_WORDS = { start: "Starting…", capture: "Capturing…", skip: "Skipping…", reset: "Clearing…", calibrate: "Calibrating… about 10 s" };
+const PENDING_WORDS = { start: "Starting…", reset: "Clearing…", calibrate: "Calibrating… about 10 s" };
 const lensButton = (action, label, primary = false, enabled = true, pending = null) =>
   `<a class="button ${primary ? "primary" : ""} ${enabled && !pending ? "" : "disabled"} ${pending === action ? "pending" : ""}" data-lens="${action}">${pending === action ? PENDING_WORDS[action] : label}</a>`;
 
@@ -80,24 +80,21 @@ function boardBanner(lensData) {
 /** The lens readings and buttons. Redrawn by itself every 300 ms (setup below), so the live picture is never reloaded. */
 function lensLive(lensData, side, pending = null, toast = null) {
   const state = lensData?.state, result = lensData?.result, check = lensCheck(lensData);
-  const canCalibrate = (lensData?.views ?? 0) >= (lensData?.views_to_calibrate ?? Infinity);
+  const canCalibrate = state === "ready"; // every square green and enough views
   let instruction;
   if (!lensData) instruction = "Waiting for the server";
   else if (!lensData.connected) instruction = "No picture from this camera. Start the server with <b>--cameras</b>";
-  else if (state === "capturing") instruction = `Pose ${lensData.step + 1} of ${lensData.steps}: <b>${escapeHtml(lensData.instruction)}</b>${boardBanner(lensData)}`;
-  else if (state === "ready") instruction = "Every pose captured. Press <b>Calibrate</b>";
+  else if (state === "capturing") instruction = `Move the board slowly over <b>every clear square</b> of the picture, a few seconds each. It captures by itself.${boardBanner(lensData)}`;
+  else if (state === "ready") instruction = "Every square is green. Press <b>Calibrate</b>";
   else if (state === "done") instruction = `Saved ${escapeHtml(result.wrote)}. Tape the focus ring`;
   else instruction = "Hold the printed board in front of the camera, then press <b>Start</b>";
   if (toast) instruction += `<span class="lens-toast ${toast.kind}">${escapeHtml(toast.text)}</span>`;
   const buttons = !state || state === "idle" ? lensButton("start", "Start", true, Boolean(lensData?.connected), pending)
     : state === "done" ? lensButton("start", "Calibrate again", false, true, pending)
-    : `${state === "capturing" ? lensButton("capture", "Capture now", false, true, pending) + lensButton("skip", "Skip pose", false, true, pending) : ""}
-       ${lensButton("reset", "Start over", false, true, pending)}${lensButton("calibrate", "Calibrate", state === "ready", canCalibrate, pending)}`;
+    : `${lensButton("reset", "Start over", false, true, pending)}${lensButton("calibrate", "Calibrate", state === "ready", canCalibrate, pending)}`;
   return `<div class="feedback six"><div class="instruction">${instruction}</div>
-      ${metric("Poses", reading(lensData?.views, (value) => `${value} of ${lensData.views_needed}`), lensData ? (canCalibrate ? "good" : "fix") : "", lensData ? `${lensData.views_to_calibrate} to calibrate` : NO_DATA)}
-      ${metric("Covered", reading(lensData?.coverage, percent), lensData ? (lensData.coverage >= LIMITS.lensCoverage ? "good" : "fix") : "", `needs ${percent(LIMITS.lensCoverage)}`)}
-      ${metric("Tilts", reading(lensData?.tilts_done, (value) => `${value} of ${lensData.tilts_needed}`), "", lensData?.still_need ? `still need ${lensData.still_need}` : "")}
-      ${metric("Distance", reading(lensData?.distances_done, (value) => `${value} of ${lensData.distances_needed}`), "", "near and far")}
+      ${metric("Poses", reading(lensData?.views, (value) => `${value} of ${lensData.views_to_calibrate}`), lensData ? (lensData.views >= lensData.views_to_calibrate ? "good" : "fix") : "", lensData ? "taken by itself" : NO_DATA)}
+      ${metric("Squares", reading(lensData?.squares_seen, (value) => `${value} of ${lensData.squares}`), lensData ? (lensData.coverage >= LIMITS.lensCoverage ? "good" : "fix") : "", `needs ${percent(LIMITS.lensCoverage)}`)}
       ${metric("Accuracy", reading(lensData?.rms_px, pixels), check === "todo" ? "" : check, result ? `fx ${result.fx} · ${result.views_used} views` : `good ≤ ${LIMITS.lensRmsPx} px`)}</div>
     <footer class="actions">${backButton("#cameras")}${buttons}<a class="button primary ${check === "good" ? "" : "disabled"}" href="${side === "left" ? "#lens/right" : "#court/left"}">${side === "left" ? "Next: right camera" : "Next: court"}</a></footer>`;
 }

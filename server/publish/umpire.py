@@ -86,7 +86,7 @@ class Verdicts:
 
 LIVE = re.compile(r"/cameras/(left|right)/live\.mjpg")
 LENS = re.compile(r"/calibration/lens/(left|right)")
-LENS_ACTIONS = {"start", "capture", "skip", "calibrate", "reset"}
+LENS_ACTIONS = {"start", "calibrate", "reset"}
 
 
 def make_handler(verdicts: Verdicts, calibration: Calibration):
