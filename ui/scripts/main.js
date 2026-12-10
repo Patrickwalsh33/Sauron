@@ -122,7 +122,8 @@ function receiveVerdict(message) {
   if (["call", "serves", "live"].includes(currentState().route)) draw();
 }
 
-/** Poll the endpoints that are not built yet; each page fills in as soon as one answers. */
+/** Poll the endpoints that are not built yet; each page fills in as soon as one answers.
+ * The lens page is left out: it updates its own strip, and a redraw would restart its live picture. */
 async function refreshReadings() {
   const [status, calibration, recording] = await Promise.all([fetchJson(SOURCES.status), fetchJson(SOURCES.calibration), fetchJson(SOURCES.watching)]);
   const watching = recording?.watching ?? null; // null until the server says: today it always records
@@ -130,7 +131,7 @@ async function refreshReadings() {
   const watchingChanged = watching !== app.watching;
   Object.assign(app, { status, calibration, watching });
   const route = currentState().route;
-  if ((changed && ["welcome", "setup", "cameras", "lens", "court", "height", "start", "live"].includes(route)) || (watchingChanged && route === "call")) draw();
+  if ((changed && ["welcome", "setup", "cameras", "court", "height", "start", "live"].includes(route)) || (watchingChanged && route === "call")) draw();
 }
 
 /** The opening serve on the sky; fades out as the ball reaches the lens, or at once without motion or 3D. */

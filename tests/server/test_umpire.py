@@ -10,7 +10,7 @@ import unittest
 import numpy as np
 
 from lib.contracts import CameraId, Frame, FrameHeader
-from server.publish.live import LiveCameras
+from server.calib.live import Calibration
 from server.publish.store import SERVE_FILE, save_serve
 from server.publish.umpire import Verdicts, serve
 from tests.server.test_pipeline import run
@@ -87,10 +87,12 @@ if __name__ == "__main__":
 class LivePicturesTest(unittest.TestCase):
     def test_a_camera_picture_streams_as_mjpeg_and_a_silent_camera_is_404(self):
         header = FrameHeader(CameraId.SIDE_LEFT, 3, 0, exposure_us=0, frame_duration_us=0)
-        cameras = LiveCameras()
-        cameras.show([Frame(header=header, image=np.zeros((972, 1296, 3), np.uint8))])
         with tempfile.TemporaryDirectory() as d:
-            server = serve(pathlib.Path(d), port=0, cameras=cameras)
+            cameras = Calibration(cameras_dir=d)
+            with cameras.new_frame:  # stand in for a Pi
+                frame = Frame(header=header, image=np.zeros((972, 1296, 3), np.uint8))
+                cameras.latest["left"] = (frame, time.monotonic())
+            server = serve(pathlib.Path(d), port=0, calibration=cameras)
             try:
                 page = http.client.HTTPConnection("localhost", server.server_address[1], timeout=5)
                 page.request("GET", "/cameras/right/live.mjpg")

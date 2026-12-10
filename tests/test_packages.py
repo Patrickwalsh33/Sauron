@@ -33,6 +33,7 @@ PACKAGE_NAMES = [
     "server.contact",
     "server.judge",
     "server.publish",
+    "server.calib",
 ]
 
 
