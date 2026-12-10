@@ -167,7 +167,7 @@ affect the lens measurement.
 ## Notes
 
 - **The pose in the file is a placeholder** until [pose calibration](#camera-pose) is run: the
-  yaml gets the *planned* camera position from `lib/testing/synthetic_serve.py`, labelled `PLANNED` in
+  yaml gets the *planned* camera position from `lib/camera.py` (`planned_camera`), labelled `PLANNED` in
   its header. Recalibrating the lens later keeps whatever pose is already in the file.
 - **Changing the board:** the board's size and dictionary are in `config/calibration.yaml`. If
   you change them, regenerate the image with
