@@ -2,7 +2,7 @@
 // Readings come from GET /status and GET /calibration; until those exist every reading shows a dash and "waiting".
 // The lens page is live: POST /calibration/lens/<side> drives the guided calibration (server/calib/live.py).
 import { LIMITS, SIDES, checksPassed, courtCheck, lensCheck, worstPointPx } from "../checks.js";
-import { SOURCES, fetchJson, lensAction } from "../sources.js";
+import { SOURCES, fetchJson, lensAction, setCameraMode } from "../sources.js";
 import { backButton, cameraFeed, escapeHtml, gauge, metric, reading, sideName, sideSwitch, stepRail } from "./parts.js";
 
 const NO_DATA = "waiting for data";
@@ -28,7 +28,7 @@ function checklist(state) {
   return `<main class="setup-page hub"><p class="link-note"><i class="dot ${state.isLinked ? "" : "off"}"></i>${state.isLinked ? "Server connected" : "Server not connected"}</p>
     <h1 class="heading">Get the court ready<span class="full-stop">.</span></h1><p class="lead">Each check shows whether it is good enough to judge serves.</p>
     <div class="checklist">${rows}</div>
-    <footer class="actions">${backButton("#welcome", "Home")}<a class="button" href="#call">Start anyway · calls marked unchecked</a>
+    <footer class="actions">${backButton("#welcome", "Home")}<a class="button" href="#call" data-action="start-game">Start anyway · calls marked unchecked</a>
       <a class="button primary ${allGood ? "" : "disabled"}" href="#start">Start game</a></footer></main>`;
 }
 
@@ -75,6 +75,7 @@ function lensLive(lensData, side) {
   else if (state === "done") instruction = `Saved ${escapeHtml(result.wrote)}. Tape the focus ring`;
   else instruction = "Hold the printed board in front of the camera, then press <b>Start</b>";
   if (lensData?.message && lensData.message !== "PASS") instruction += `<small class="note">${escapeHtml(lensData.message)}</small>`;
+  if (modeNote) instruction += `<small class="note">${escapeHtml(modeNote)}</small>`;
   const buttons = !state || state === "idle" ? lensButton("start", "Start", true, Boolean(lensData?.connected))
     : state === "done" ? lensButton("start", "Calibrate again")
     : `${state === "capturing" ? lensButton("capture", "Capture now") + lensButton("skip", "Skip pose") : ""}
@@ -89,6 +90,7 @@ function lensLive(lensData, side) {
 }
 
 let lensTimer;
+let modeNote = ""; // set when Start could not switch a camera to auto exposure
 /** On the lens page: poll the readings, redraw only the strip and buttons, and send the button presses. */
 export function setup(root) {
   clearInterval(lensTimer);
@@ -101,6 +103,10 @@ export function setup(root) {
     if (!button || button.classList.contains("disabled")) return;
     button.classList.add("disabled");
     if (button.dataset.lens === "calibrate") button.textContent = "Calibrating…";
+    if (button.dataset.lens === "start") { // auto exposure: a bright picture of the board; Start game pins it again
+      const notSwitched = await setCameraMode("calibrate");
+      modeNote = notSwitched ? `Auto exposure not set: ${notSwitched}. Calibrating with the game exposure` : "";
+    }
     show(await lensAction(side, button.dataset.lens));
   });
   lensTimer = setInterval(async () => {
@@ -147,7 +153,7 @@ function start(state) {
       <h1 class="heading big">${allGood ? "Ready to judge" : "Not ready yet"}<span class="full-stop">.</span></h1>
       <p class="lead">${allGood ? "Cameras, lens, court and height are all good." : "Finish the checks marked below, or start with calls marked unchecked."}</p>
       <p class="ticks">${ticks}</p></div>
-    <footer class="actions">${backButton("#height")}<a class="button primary start-game" href="#call">Start game</a></footer></main>`;
+    <footer class="actions">${backButton("#height")}<a class="button primary start-game" href="#call" data-action="start-game">Start game</a></footer></main>`;
 }
 
 const PAGES = { setup: checklist, cameras, lens, court, height, start };

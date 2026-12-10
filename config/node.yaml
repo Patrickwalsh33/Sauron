@@ -13,6 +13,9 @@ controls:
   analogue_gain: 7.81      # near the ~8 noise limit: more light gives margin
   colour_gains: [1.285, 1.548] # [red, blue]; fixed so the ball colour stays constant
 
+calibrate:                 # exposure mode "calibrate" (client/capture.py mode_controls): auto exposure
+  flicker_period_us: 10000 # lights on 50 Hz mains flicker at 100 Hz: exposures in whole 10 ms steps
+
 encoder:
   bitrate: 8000000         # about 8 Mbit/s per camera (§5)
   keyframe_interval: 46    # one IDR frame per second, so a late subscriber can start decoding

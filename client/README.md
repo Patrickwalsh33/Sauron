@@ -41,6 +41,22 @@ Find exposure, gain and colour gains for a new room with `--auto`, which holds t
 and lets the camera choose the rest, then paste them into `config/node.yaml`. Redo it only
 if the lighting changes.
 
+### Exposure modes: calibrate and game
+
+The table above is the **game** mode, for judging serves. Calibration wants the opposite: the
+board is held still, so blur doesn't matter, but at 2 ms the picture is too dark to find it.
+
+| Mode | Exposure | Used for |
+|---|---|---|
+| `game` (default) | Pinned: the values above | Judging serves |
+| `calibrate` | Auto exposure and white balance, in whole 10 ms steps so the lights' 100 Hz flicker leaves no bands, still 46 fps (so at most ~21 ms) | Lens and court calibration |
+
+Start the Pi with `--control tcp://*:5556` and the server switches it live, without
+restarting the capture (`client.capture.ModeControl`, `server/ingest/control.py`):
+**Start** on the lens page sets `calibrate` on every camera, and every **Start game** sets
+`game`. `--mode calibrate` starts in calibrate mode instead. Each frame's header carries its
+real exposure, so frames from either mode are always told apart.
+
 ### Encoding
 
 The Pi 4's **hardware** H.264 encoder compresses each frame at about **8 Mbit/s**, with one
@@ -356,6 +372,7 @@ On the Pi (from `~/Sauron`):
 .venv/bin/python -m client.capture --camera-id side_left --check 60          # 60 s timing check
 .venv/bin/python -m client.capture --camera-id side_left                     # record until Ctrl-C
 .venv/bin/python -m client.capture --camera-id side_left --publish tcp://*:5555   # record + stream
+.venv/bin/python -m client.capture --camera-id side_left --publish tcp://*:5555 --control tcp://*:5556   # + modes
 ```
 
 On the server or Mac:
