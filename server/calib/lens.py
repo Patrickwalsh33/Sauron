@@ -156,6 +156,16 @@ def calibrate(views, image_size, outlier_factor, fix_k3=True):
     }
 
 
+def failures(result, cover, accept):
+    """Why a calibration fails the accept limits; empty means PASS."""
+    problems = []
+    if result["rms_px"] > accept["max_rms_px"]:
+        problems.append(f"RMS {result['rms_px']:.3f} > {accept['max_rms_px']} px")
+    if cover < accept["min_coverage"]:
+        problems.append(f"coverage {cover:.0%}: show the board in the corners and edges too")
+    return problems
+
+
 def write_camera_yaml(path, camera_id, image_size, result, pose_note, pose):
     camera = CameraConfig(
         camera_id=CameraId(camera_id),
@@ -245,11 +255,6 @@ def main():
     write_camera_yaml(out, args.camera_id, image_size, result, note, pose)
     print(f"wrote {out} (pose: {note})")
 
-    accept = settings["accept"]
-    failures = []
-    if result["rms_px"] > accept["max_rms_px"]:
-        failures.append(f"RMS {result['rms_px']:.3f} > {accept['max_rms_px']} px")
-    if cover < accept["min_coverage"]:
-        failures.append(f"coverage {cover:.0%}: show the board in the corners and edges too")
-    print("PASS" if not failures else "FAIL: " + "; ".join(failures))
-    raise SystemExit(1 if failures else 0)
+    problems = failures(result, cover, settings["accept"])
+    print("PASS" if not problems else "FAIL: " + "; ".join(problems))
+    raise SystemExit(1 if problems else 0)

@@ -3,12 +3,13 @@
 import sys
 
 from server import run_session
+from server.calib import lens
 from server.ingest import ingest
 from server.publish import umpire
 from server.segment import segment
 from server.sync import sync
 from tools import label_ball
-from tools.calib import height, lens, pose
+from tools.calib import height, pose
 
 
 def synthetic_serve():

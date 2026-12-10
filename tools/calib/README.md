@@ -52,7 +52,26 @@ markers from `DICT_4X4_50`. The file is set to 300 dpi, so it prints at 251 × 1
    Every distance in the calibration is scaled from this number, so measure carefully (across
    several squares and divide, for example 7 squares = 231 mm → 0.033).
 
-### 2. Record the board on the Pi
+### 2a. Guided, on the umpire screen (recommended)
+
+The Pi streams; the server shows the live picture with a box where the board should go, and
+captures each pose by itself once the board is in the box and held still (`live` in
+`config/calibration.yaml`). No copying recordings around.
+
+On the Pi: `.venv/bin/python -m client.capture --camera-id side_left --publish tcp://*:5555`
+
+On the Mac:
+
+```bash
+.venv/bin/python main.py umpire --cameras tcp://<left-pi-ip>:5555 tcp://<right-pi-ip>:5555
+```
+
+Open `http://localhost:8000/#lens/left`, press **Start** and follow the box through 20 poses
+(Capture now / Skip pose if one won't take). Press **Calibrate** once it says so. On PASS it
+writes `config/cameras/side_left.yaml`; a FAIL leaves the file alone. Then do step 4 and 5.
+To try the page without a Pi, pass a recording instead: `--cameras data/sessions/<s>/side_left.jsonl`.
+
+### 2. Record the board on the Pi (by hand, instead of 2a)
 
 On the Pi:
 
@@ -148,7 +167,7 @@ affect the lens measurement.
 ## Notes
 
 - **The pose in the file is a placeholder** until [pose calibration](#camera-pose) is run: the
-  yaml gets the *planned* camera position from `lib/testing/synthetic_serve.py`, labelled `PLANNED` in
+  yaml gets the *planned* camera position from `lib/camera.py` (`planned_camera`), labelled `PLANNED` in
   its header. Recalibrating the lens later keeps whatever pose is already in the file.
 - **Changing the board:** the board's size and dictionary are in `config/calibration.yaml`. If
   you change them, regenerate the image with
