@@ -87,7 +87,7 @@ class Verdicts:
 
 LIVE = re.compile(r"/cameras/(left|right)/live\.mjpg")
 LENS = re.compile(r"/calibration/lens/(left|right)")
-LENS_ACTIONS = {"start", "capture", "skip", "calibrate", "reset"}
+LENS_ACTIONS = {"start", "calibrate", "reset"}
 
 
 def make_handler(verdicts: Verdicts, calibration: Calibration):
@@ -107,8 +107,10 @@ def make_handler(verdicts: Verdicts, calibration: Calibration):
                 return self.events()
             if path == "/calibration":
                 return self.send_json(calibration.snapshot())
+            if path == "/status":
+                return self.send_json(calibration.status())
             if match := LIVE.fullmatch(path):
-                return self.live(match[1])
+                return self.live(match[1], with_lens_guide="lens" in self.path.partition("?")[2])
             return self.ui_file()
 
         def do_POST(self):
@@ -133,12 +135,12 @@ def make_handler(verdicts: Verdicts, calibration: Calibration):
             self.end_headers()
             self.wfile.write(body)
 
-        def live(self, side):
+        def live(self, side, with_lens_guide=False):
             """MJPEG: the browser shows each JPEG part in place of the last, in a plain <img>.
             404 until that camera has sent a picture, so the screen says what it waits for."""
             if not calibration.has_picture(side):
                 return self.send_error(404)
-            return self.stream_jpegs(calibration.jpegs(side))
+            return self.stream_jpegs(calibration.jpegs(side, with_lens_guide))
 
         def stream_jpegs(self, frames):
             """Send each JPEG to the browser until the stream closes."""
