@@ -120,6 +120,8 @@ class HitRuleSettings(JsonRecord):
     min_break_height_m: float
     max_gap_between_flights_s: float
     max_speed_gain_after_hit_m_per_s: float
+    min_strike_speed_change_m_per_s: float
+    strike_window_s: float
     min_wrist_distance_m: float
     max_wrist_distance_m: float
     min_outgoing_frames_for_intersection: int
