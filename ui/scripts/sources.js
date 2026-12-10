@@ -1,4 +1,4 @@
-// Where every piece of data on the screens comes from. Only /events exists today (server/publish/umpire.py);
+// Where every piece of data on the screens comes from. /events, /calibration, the lens actions and the live cameras exist (server/publish/umpire.py);
 // the rest are the endpoints the server will add. Until then they answer nothing and the
 // screens show what they are waiting for, so each one fills in by itself once its endpoint lands.
 
@@ -6,6 +6,7 @@ export const SOURCES = Object.freeze({
   status: "/status", // cameras, sync and exposure
   watching: "/watching", // GET {watching}: is Sauron recording serves; POST {watching} pauses or resumes it
   calibration: "/calibration", // lens, court and height-check readings per camera
+  lensAction: (side) => `/calibration/lens/${side}`, // POST {action: start | capture | skip | calibrate | reset}
   liveCamera: (side) => `/cameras/${side}/live.mjpg`,
   cameraClip: (serveId, side) => `/serves/${encodeURIComponent(serveId)}/clip/${side}.mp4`,
   requestRender: (serveId) => `/serves/${encodeURIComponent(serveId)}/replay`,
@@ -39,5 +40,15 @@ export async function requestRender(serveId) {
     return response.ok;
   } catch {
     return false;
+  }
+}
+
+/** Press a lens calibration button on the server; the camera's new readings, or null if it did not answer. */
+export async function lensAction(side, action) {
+  try {
+    const response = await fetch(SOURCES.lensAction(side), { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action }) });
+    return response.ok ? await response.json() : null;
+  } catch {
+    return null;
   }
 }

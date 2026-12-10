@@ -111,6 +111,10 @@ main > * { position: absolute; }
 .side-switch a.on, .views a.on { background: var(--chalk); color: var(--cobalt-deep); }
 .feeds { left: 250px; right: var(--edge); top: 124px; bottom: 284px; display: flex; gap: 10px; } .feeds .feed { position: relative; flex: 1; }
 .feed-big { left: 250px; right: var(--edge); top: 124px; bottom: 284px; }
+.lens-live { display: contents; } .lens-live > * { position: absolute; }
+.lens .feed img { object-fit: contain; filter: none; } /* the whole picture, so the target box at the edge is never cropped */
+.lens .instruction small { display: block; margin-top: 6px; font-size: 14px; color: var(--chalk-soft); } .lens .instruction .note { color: var(--chalk); }
+.lens .actions .button { cursor: pointer; user-select: none; }
 .coverage { position: absolute; inset: 0; display: grid; grid-template: repeat(4, 1fr) / repeat(4, 1fr); z-index: 2; }
 .coverage span { border: 1px dashed rgb(255 26 0 / 0.5); } .coverage .seen { background: rgb(200 240 40 / 0.13); border: 1px solid rgb(200 240 40 / 0.35); }
 .point { position: absolute; z-index: 3; width: 34px; height: 34px; margin: -17px 0 0 -17px; display: grid; place-items: center; border-radius: 50%; border: 2px solid var(--chalk); font: 600 14px var(--font-text); background: rgb(11 31 92 / 0.6); }

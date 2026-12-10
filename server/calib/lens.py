@@ -26,6 +26,7 @@ import cv2
 import numpy as np
 import yaml
 
+from lib.camera import planned_camera
 from lib.config import CONFIG_DIR, CameraConfig, read_yaml
 from lib.contracts import CameraId
 from lib.serialisation import to_plain_value
@@ -155,6 +156,16 @@ def calibrate(views, image_size, outlier_factor, fix_k3=True):
     }
 
 
+def failures(result, cover, accept):
+    """Why a calibration fails the accept limits; empty means PASS."""
+    problems = []
+    if result["rms_px"] > accept["max_rms_px"]:
+        problems.append(f"RMS {result['rms_px']:.3f} > {accept['max_rms_px']} px")
+    if cover < accept["min_coverage"]:
+        problems.append(f"coverage {cover:.0%}: show the board in the corners and edges too")
+    return problems
+
+
 def write_camera_yaml(path, camera_id, image_size, result, pose_note, pose):
     camera = CameraConfig(
         camera_id=CameraId(camera_id),
@@ -183,10 +194,8 @@ def existing_or_planned_pose(path, camera_id):
         old = CameraConfig.from_dict(read_yaml(path))
         note = read_yaml_comment(path)
         return (old.rotation_matrix, old.translation_m), note
-    from lib.testing.synthetic_serve import planned_camera
-
     planned = planned_camera(CameraId(camera_id))
-    note = "PLANNED placeholder (lib/testing/synthetic_serve.py planned_camera); replace via #12"
+    note = "PLANNED placeholder; replace via #12"
     return (planned.rotation_matrix, planned.translation_m), note
 
 
@@ -246,11 +255,6 @@ def main():
     write_camera_yaml(out, args.camera_id, image_size, result, note, pose)
     print(f"wrote {out} (pose: {note})")
 
-    accept = settings["accept"]
-    failures = []
-    if result["rms_px"] > accept["max_rms_px"]:
-        failures.append(f"RMS {result['rms_px']:.3f} > {accept['max_rms_px']} px")
-    if cover < accept["min_coverage"]:
-        failures.append(f"coverage {cover:.0%}: show the board in the corners and edges too")
-    print("PASS" if not failures else "FAIL: " + "; ".join(failures))
-    raise SystemExit(1 if failures else 0)
+    problems = failures(result, cover, settings["accept"])
+    print("PASS" if not problems else "FAIL: " + "; ".join(problems))
+    raise SystemExit(1 if problems else 0)

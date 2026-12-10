@@ -22,7 +22,7 @@ ALLOWED = {
 PACKAGE_NAMES = [
     "client",
     "lib",
-    "lib.testing",
+    "tests.generators",
     "tools",
     "tools.calib",
     "server.ingest",
@@ -33,6 +33,7 @@ PACKAGE_NAMES = [
     "server.contact",
     "server.judge",
     "server.publish",
+    "server.calib",
 ]
 
 

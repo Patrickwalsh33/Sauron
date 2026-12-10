@@ -5,16 +5,16 @@ from dataclasses import replace
 
 import numpy as np
 
+from lib.camera import planned_cameras
 from lib.config import load_judge_config
 from lib.contracts import Joint, Skeleton3D, VerdictResult
-from lib.testing.synthetic_serve import (
+from server.pipeline import run_serve
+from tests.generators.synthetic_serve import (
     Finish,
     ServeScenario,
     frame_times_ns,
     make_synthetic_serve,
-    planned_cameras,
 )
-from server.pipeline import run_serve
 from tests.server.test_hit_rules import COURT, FIT_SETTINGS, HIT_SETTINGS, SPLIT_SETTINGS, WIDE_LENS
 
 CONFIG = replace(

@@ -1,8 +1,9 @@
 // Setup: the checklist, then one page per check (cameras, lens, court, height) and Ready to judge.
 // Readings come from GET /status and GET /calibration; until those exist every reading shows a dash and "waiting".
+// The lens page is live: POST /calibration/lens/<side> drives the guided calibration (server/calib/live.py).
 import { LIMITS, SIDES, checksPassed, courtCheck, lensCheck, worstPointPx } from "../checks.js";
-import { SOURCES } from "../sources.js";
-import { backButton, cameraFeed, gauge, metric, reading, sideName, sideSwitch, stepRail } from "./parts.js";
+import { SOURCES, fetchJson, lensAction } from "../sources.js";
+import { backButton, cameraFeed, escapeHtml, gauge, metric, reading, sideName, sideSwitch, stepRail } from "./parts.js";
 
 const NO_DATA = "waiting for data";
 const percent = (share) => `${Math.round(share * 100)} %`;
@@ -52,19 +53,60 @@ function verdictCell(result, words) {
 }
 
 function lens(state) {
-  const side = state.side, lensData = state.calibration?.lens?.[side];
-  const coverage = lensData?.cells_seen ? `<div class="coverage">${lensData.cells_seen.map((seen) => `<span class="${seen ? "seen" : ""}"></span>`).join("")}</div>` : "";
-  const instruction = lensData?.instruction ? `Now: <b>${lensData.instruction}</b>` : `Hold the printed board in front of the ${side} camera. Readings appear here as it finds the board.`;
-  const result = lensCheck(lensData);
+  const side = state.side;
   return `<main class="setup-page lens">${stepRail("lens", state.progress)}<h1 class="heading">Lens · ${side} camera<span class="full-stop">.</span></h1>${sideSwitch("lens", side)}
-    <div class="feed-big">${cameraFeed({ kind: "image", source: SOURCES.liveCamera(side), label: `${sideName(side)} · live`, waitingFor: `Waiting for ${SOURCES.liveCamera(side)}`, overlay: coverage })}</div>
-    <div class="feedback six"><p class="instruction">${instruction}</p>
-      ${metric("Still views", reading(lensData?.views, (value) => `${value} of ${lensData.views_needed}`), lensData ? (lensData.views >= lensData.views_needed ? "good" : "fix") : "", lensData ? "" : NO_DATA)}
+    <div class="feed-big">${cameraFeed({ kind: "image", source: SOURCES.liveCamera(side), label: `${sideName(side)} · live`, waitingFor: `Waiting for ${SOURCES.liveCamera(side)}` })}</div>
+    <div class="lens-live" data-lens-live="${side}">${lensLive(state.calibration?.lens?.[side], side)}</div></main>`;
+}
+
+const LENS_BOARD = { none: "Board not found", outside: "Move it into the box", moving: "Hold it still…", holding: "Holding…" };
+const lensButton = (action, label, primary = false, enabled = true) =>
+  `<a class="button ${primary ? "primary" : ""} ${enabled ? "" : "disabled"}" data-lens="${action}">${label}</a>`;
+
+/** The lens readings and buttons. Redrawn by itself every 300 ms (setup below), so the live picture is never reloaded. */
+function lensLive(lensData, side) {
+  const state = lensData?.state, result = lensData?.result, check = lensCheck(lensData);
+  const canCalibrate = (lensData?.views ?? 0) >= (lensData?.views_to_calibrate ?? Infinity);
+  let instruction;
+  if (!lensData) instruction = "Waiting for the server";
+  else if (!lensData.connected) instruction = "No picture from this camera. Start the server with <b>--cameras</b>";
+  else if (state === "capturing") instruction = `Pose ${lensData.step + 1} of ${lensData.steps}: <b>${escapeHtml(lensData.instruction)}</b><small>${LENS_BOARD[lensData.board] ?? ""}${lensData.board === "holding" ? ` ${Math.round(lensData.hold * 100)} %` : ""}</small>`;
+  else if (state === "ready") instruction = "Every pose captured. Press <b>Calibrate</b>";
+  else if (state === "done") instruction = `Saved ${escapeHtml(result.wrote)}. Tape the focus ring`;
+  else instruction = "Hold the printed board in front of the camera, then press <b>Start</b>";
+  if (lensData?.message && lensData.message !== "PASS") instruction += `<small class="note">${escapeHtml(lensData.message)}</small>`;
+  const buttons = !state || state === "idle" ? lensButton("start", "Start", true, Boolean(lensData?.connected))
+    : state === "done" ? lensButton("start", "Calibrate again")
+    : `${state === "capturing" ? lensButton("capture", "Capture now") + lensButton("skip", "Skip pose") : ""}
+       ${lensButton("reset", "Start over")}${lensButton("calibrate", "Calibrate", state === "ready", canCalibrate)}`;
+  return `<div class="feedback six"><p class="instruction">${instruction}</p>
+      ${metric("Poses", reading(lensData?.views, (value) => `${value} of ${lensData.views_needed}`), lensData ? (canCalibrate ? "good" : "fix") : "", lensData ? `${lensData.views_to_calibrate} to calibrate` : NO_DATA)}
       ${metric("Covered", reading(lensData?.coverage, percent), lensData ? (lensData.coverage >= LIMITS.lensCoverage ? "good" : "fix") : "", `needs ${percent(LIMITS.lensCoverage)}`)}
-      ${metric("Tilts", reading(lensData?.tilts_done, (value) => `${value} of ${lensData.tilts_needed}`), "", lensData?.still_need ? `still need: ${lensData.still_need}` : "")}
+      ${metric("Tilts", reading(lensData?.tilts_done, (value) => `${value} of ${lensData.tilts_needed}`), "", lensData?.still_need ? `still need ${lensData.still_need}` : "")}
       ${metric("Distance", reading(lensData?.distances_done, (value) => `${value} of ${lensData.distances_needed}`), "", "near and far")}
-      ${metric("Accuracy", reading(lensData?.rms_px, pixels), result === "todo" ? "" : result, `good ≤ ${LIMITS.lensRmsPx} px`)}</div>
-    <footer class="actions">${backButton("#cameras")}<a class="button primary ${result === "good" ? "" : "disabled"}" href="#court/left">Next: court</a></footer></main>`;
+      ${metric("Accuracy", reading(lensData?.rms_px, pixels), check === "todo" ? "" : check, result ? `fx ${result.fx} · ${result.views_used} views` : `good ≤ ${LIMITS.lensRmsPx} px`)}</div>
+    <footer class="actions">${backButton("#cameras")}${buttons}<a class="button primary ${check === "good" ? "" : "disabled"}" href="${side === "left" ? "#lens/right" : "#court/left"}">${side === "left" ? "Next: right camera" : "Next: court"}</a></footer>`;
+}
+
+let lensTimer;
+/** On the lens page: poll the readings, redraw only the strip and buttons, and send the button presses. */
+export function setup(root) {
+  clearInterval(lensTimer);
+  const live = root.querySelector("[data-lens-live]");
+  if (!live) return;
+  const side = live.dataset.lensLive;
+  const show = (lensData) => { if (live.isConnected && lensData) live.innerHTML = lensLive(lensData, side); };
+  live.addEventListener("click", async (event) => {
+    const button = event.target.closest("[data-lens]");
+    if (!button || button.classList.contains("disabled")) return;
+    button.classList.add("disabled");
+    if (button.dataset.lens === "calibrate") button.textContent = "Calibrating…";
+    show(await lensAction(side, button.dataset.lens));
+  });
+  lensTimer = setInterval(async () => {
+    if (!live.isConnected) return clearInterval(lensTimer);
+    show((await fetchJson(SOURCES.calibration))?.lens?.[side]);
+  }, 300);
 }
 
 function court(state) {

@@ -1,8 +1,10 @@
 """Stage 8 publish: push each new verdict to the umpire screen (architecture §7 stage 8, §9, #35).
 
-    python main.py umpire --serves data/serves --port 8000 \
-        --cameras tcp://<left-pi>:5555 tcp://<right-pi>:5555
-then open http://<server>:8000 on the umpire's screen. --cameras adds the live pictures (live.py).
+    python main.py umpire --serves data/serves --port 8000 [--cameras tcp://<pi>:5555 ...]
+then open http://<server>:8000 on the umpire's screen.
+
+With --cameras it also serves the live pictures (/cameras/<side>/live.mjpg) and the guided lens
+calibration (GET /calibration, POST /calibration/lens/<side>): see server/calib/live.py.
 
 The pipeline already saves every serve as <serves>/<serve_id>/serve.json (store.py). This
 watches that folder and pushes each new verdict to every open screen, so it needs no hook into
@@ -23,7 +25,7 @@ import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from server.publish.live import LiveCameras
+from server.calib.live import Calibration
 from server.publish.store import SERVE_FILE
 
 UI = pathlib.Path(__file__).resolve().parents[2] / "ui"  # the umpire screens, served as they are
@@ -82,38 +84,63 @@ class Verdicts:
                 self.scan()
 
 
-def make_handler(verdicts: Verdicts, cameras: LiveCameras | None = None):
+LIVE = re.compile(r"/cameras/(left|right)/live\.mjpg")
+LENS = re.compile(r"/calibration/lens/(left|right)")
+LENS_ACTIONS = {"start", "capture", "skip", "calibrate", "reset"}
+
+
+def make_handler(verdicts: Verdicts, calibration: Calibration):
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self):
-            if self.path == "/events":
-                return self.events()
             path = self.path.split("?", 1)[0]
-            if side := re.fullmatch(r"/cameras/(left|right)/live\.mjpg", path):
-                return self.live_pictures(side[1])
+            if path == "/events":
+                return self.events()
+            if path == "/calibration":
+                return self.send_json(calibration.snapshot())
+            if match := LIVE.fullmatch(path):
+                return self.live(match[1])
             return self.ui_file()
 
-        def live_pictures(self, side: str):
-            """Each new picture from one camera as MJPEG; 404 until that camera has sent one."""
-            if cameras is None or side not in cameras.pictures:
+        def do_POST(self):
+            match = LENS.fullmatch(self.path.split("?", 1)[0])
+            if not match:
+                return self.send_error(404)
+            try:
+                length = int(self.headers.get("Content-Length") or 0)
+                action = json.loads(self.rfile.read(length) or b"{}").get("action")
+            except (ValueError, AttributeError):
+                action = None
+            if action not in LENS_ACTIONS:
+                return self.send_error(400, f"action must be one of {sorted(LENS_ACTIONS)}")
+            return self.send_json(calibration.act(match[1], action))
+
+        def send_json(self, value):
+            body = json.dumps(value).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-cache")
+            self.end_headers()
+            self.wfile.write(body)
+
+        def live(self, side):
+            """MJPEG: the browser shows each JPEG part in place of the last, in a plain <img>.
+            404 until that camera has sent a picture, so the screen says what it waits for."""
+            if not calibration.has_picture(side):
                 return self.send_error(404)
             self.send_response(200)
             self.send_header("Content-Type", "multipart/x-mixed-replace; boundary=frame")
             self.send_header("Cache-Control", "no-cache")
             self.end_headers()
-            shown = None
             try:
-                while True:
-                    with cameras.changed:
-                        is_new = lambda last=shown: cameras.pictures[side] is not last  # noqa: E731
-                        cameras.changed.wait_for(is_new, timeout=HEARTBEAT_S)
-                        picture = cameras.pictures[side]
-                    if picture is shown:
-                        continue  # the camera went quiet; keep the screen's last picture
-                    part = b"--frame\r\nContent-Type: image/jpeg\r\nContent-Length: %d\r\n\r\n"
-                    self.wfile.write(part % len(picture))
-                    self.wfile.write(picture + b"\r\n")
+                for jpeg in calibration.jpegs(side):
+                    if jpeg is None:  # no picture for a while: an empty write finds a closed screen
+                        self.wfile.write(b"\r\n")
+                    else:
+                        self.wfile.write(b"--frame\r\nContent-Type: image/jpeg\r\n")
+                        self.wfile.write(f"Content-Length: {len(jpeg)}\r\n\r\n".encode())
+                        self.wfile.write(jpeg + b"\r\n")
                     self.wfile.flush()
-                    shown = picture
             except (BrokenPipeError, ConnectionResetError):
                 pass  # screen closed or moved to another page
 
@@ -124,7 +151,8 @@ def make_handler(verdicts: Verdicts, cameras: LiveCameras | None = None):
                 return self.send_error(404)
             body = path.read_bytes()
             self.send_response(200)
-            self.send_header("Content-Type", mimetypes.guess_type(path.name)[0] or "application/octet-stream")
+            kind = mimetypes.guess_type(path.name)[0] or "application/octet-stream"
+            self.send_header("Content-Type", kind)
             self.send_header("Content-Length", str(len(body)))
             self.send_header("Cache-Control", "no-cache")  # screens pick up a new version on reload
             self.end_headers()
@@ -161,12 +189,13 @@ def make_handler(verdicts: Verdicts, cameras: LiveCameras | None = None):
 
 
 def serve(
-    serves: pathlib.Path, port: int, poll_s: float = 0.25, cameras: LiveCameras | None = None
+    serves: pathlib.Path, port: int, poll_s: float = 0.25, calibration: Calibration | None = None
 ) -> ThreadingHTTPServer:
     """Start the umpire server in background threads; returns it (server_address has the port)."""
     verdicts = Verdicts(serves)
     threading.Thread(target=verdicts.watch, args=(poll_s,), daemon=True).start()
-    server = ThreadingHTTPServer(("", port), make_handler(verdicts, cameras))
+    calibration = calibration or Calibration()
+    server = ThreadingHTTPServer(("", port), make_handler(verdicts, calibration))
     server.daemon_threads = True
     threading.Thread(target=server.serve_forever, daemon=True).start()
     return server
@@ -176,14 +205,15 @@ def main():
     p = argparse.ArgumentParser(description="Stage 8: push each new verdict to the umpire screen")
     p.add_argument("--serves", type=pathlib.Path, default=pathlib.Path("data/serves"))
     p.add_argument("--port", type=int, default=8000)
-    p.add_argument("--cameras", nargs="*", default=[], help="Pi streams, e.g. tcp://<pi>:5555")
+    p.add_argument(
+        "--cameras",
+        nargs="*",
+        default=[],
+        metavar="SOURCE",
+        help="Pi streams (tcp://<pi>:5555) or recordings (<camera>.jsonl, looped)",
+    )
     args = p.parse_args()
-    cameras = None
-    if args.cameras:
-        cameras = LiveCameras()
-        cameras.watch(args.cameras)
-        print(f"live pictures from {', '.join(args.cameras)}")
-    server = serve(args.serves, args.port, cameras=cameras)
+    server = serve(args.serves, args.port, calibration=Calibration(args.cameras))
     print(f"umpire screen on http://<this machine>:{server.server_address[1]}  (Ctrl-C to stop)")
     print(f"watching {args.serves}/*/{SERVE_FILE}")
     try:

@@ -3,16 +3,16 @@
 import unittest
 from dataclasses import replace
 
+from lib.camera import planned_cameras
 from lib.config import BallFitSettings, TrackSplitSettings
 from lib.contracts import CameraId, SegmentKind
-from lib.testing.synthetic_serve import (
+from server.fuse.track_split import BreakKind, split_track
+from tests.generators.synthetic_serve import (
     CaptureSettings,
     Finish,
     ServeScenario,
     make_synthetic_serve,
-    planned_cameras,
 )
-from server.fuse.track_split import BreakKind, split_track
 
 FIT_SETTINGS = BallFitSettings(max_reprojection_error_px=8.0)
 SPLIT_SETTINGS = TrackSplitSettings(
