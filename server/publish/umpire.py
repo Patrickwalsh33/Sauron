@@ -1,7 +1,8 @@
 """Stage 8 publish: push each new verdict to the umpire screen (architecture §7 stage 8, §9, #35).
 
-    python main.py umpire --serves data/serves --port 8000
-then open http://<server>:8000 on the umpire's screen.
+    python main.py umpire --serves data/serves --port 8000 \
+        --cameras tcp://<left-pi>:5555 tcp://<right-pi>:5555
+then open http://<server>:8000 on the umpire's screen. --cameras adds the live pictures (live.py).
 
 The pipeline already saves every serve as <serves>/<serve_id>/serve.json (store.py). This
 watches that folder and pushes each new verdict to every open screen, so it needs no hook into
@@ -17,10 +18,12 @@ import argparse
 import json
 import mimetypes
 import pathlib
+import re
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+from server.publish.live import LiveCameras
 from server.publish.store import SERVE_FILE
 
 UI = pathlib.Path(__file__).resolve().parents[2] / "ui"  # the umpire screens, served as they are
@@ -79,12 +82,40 @@ class Verdicts:
                 self.scan()
 
 
-def make_handler(verdicts: Verdicts):
+def make_handler(verdicts: Verdicts, cameras: LiveCameras | None = None):
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self):
             if self.path == "/events":
                 return self.events()
+            path = self.path.split("?", 1)[0]
+            if side := re.fullmatch(r"/cameras/(left|right)/live\.mjpg", path):
+                return self.live_pictures(side[1])
             return self.ui_file()
+
+        def live_pictures(self, side: str):
+            """Each new picture from one camera as MJPEG; 404 until that camera has sent one."""
+            if cameras is None or side not in cameras.pictures:
+                return self.send_error(404)
+            self.send_response(200)
+            self.send_header("Content-Type", "multipart/x-mixed-replace; boundary=frame")
+            self.send_header("Cache-Control", "no-cache")
+            self.end_headers()
+            shown = None
+            try:
+                while True:
+                    with cameras.changed:
+                        is_new = lambda last=shown: cameras.pictures[side] is not last  # noqa: E731
+                        cameras.changed.wait_for(is_new, timeout=HEARTBEAT_S)
+                        picture = cameras.pictures[side]
+                    if picture is shown:
+                        continue  # the camera went quiet; keep the screen's last picture
+                    part = b"--frame\r\nContent-Type: image/jpeg\r\nContent-Length: %d\r\n\r\n"
+                    self.wfile.write(part % len(picture))
+                    self.wfile.write(picture + b"\r\n")
+                    self.wfile.flush()
+                    shown = picture
+            except (BrokenPipeError, ConnectionResetError):
+                pass  # screen closed or moved to another page
 
         def ui_file(self):
             name = self.path.split("?", 1)[0].lstrip("/") or "index.html"
@@ -129,11 +160,13 @@ def make_handler(verdicts: Verdicts):
     return Handler
 
 
-def serve(serves: pathlib.Path, port: int, poll_s: float = 0.25) -> ThreadingHTTPServer:
+def serve(
+    serves: pathlib.Path, port: int, poll_s: float = 0.25, cameras: LiveCameras | None = None
+) -> ThreadingHTTPServer:
     """Start the umpire server in background threads; returns it (server_address has the port)."""
     verdicts = Verdicts(serves)
     threading.Thread(target=verdicts.watch, args=(poll_s,), daemon=True).start()
-    server = ThreadingHTTPServer(("", port), make_handler(verdicts))
+    server = ThreadingHTTPServer(("", port), make_handler(verdicts, cameras))
     server.daemon_threads = True
     threading.Thread(target=server.serve_forever, daemon=True).start()
     return server
@@ -143,8 +176,14 @@ def main():
     p = argparse.ArgumentParser(description="Stage 8: push each new verdict to the umpire screen")
     p.add_argument("--serves", type=pathlib.Path, default=pathlib.Path("data/serves"))
     p.add_argument("--port", type=int, default=8000)
+    p.add_argument("--cameras", nargs="*", default=[], help="Pi streams, e.g. tcp://<pi>:5555")
     args = p.parse_args()
-    server = serve(args.serves, args.port)
+    cameras = None
+    if args.cameras:
+        cameras = LiveCameras()
+        cameras.watch(args.cameras)
+        print(f"live pictures from {', '.join(args.cameras)}")
+    server = serve(args.serves, args.port, cameras=cameras)
     print(f"umpire screen on http://<this machine>:{server.server_address[1]}  (Ctrl-C to stop)")
     print(f"watching {args.serves}/*/{SERVE_FILE}")
     try:
