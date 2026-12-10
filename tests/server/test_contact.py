@@ -7,9 +7,9 @@ import numpy as np
 
 from lib.ballistics import NANOSECONDS_PER_SECOND, position_at
 from lib.contracts import BallDetection2D, BallSegment3D, CameraId, ContactMethod, SegmentKind
-from lib.testing.synthetic_serve import ServeScenario
 from server.contact.contact import find_contact
 from server.fuse.ballistic_fit import BallFit
+from tests.generators.synthetic_serve import ServeScenario
 from tests.server.test_hit_rules import HIT_SETTINGS, WIDE_LENS, judge_hit
 
 MIN_OUTGOING_FRAMES = HIT_SETTINGS.min_outgoing_frames_for_intersection

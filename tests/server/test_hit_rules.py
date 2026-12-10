@@ -5,6 +5,7 @@ from dataclasses import replace
 
 import numpy as np
 
+from lib.camera import planned_cameras
 from lib.config import (
     BallFitSettings,
     CourtConfig,
@@ -12,16 +13,15 @@ from lib.config import (
     TrackSplitSettings,
 )
 from lib.contracts import Joint, SegmentKind, Skeleton3D
-from lib.testing.synthetic_serve import (
+from server.contact.hit_rules import check_hit
+from server.fuse.track_split import split_track
+from tests.generators.synthetic_serve import (
     CaptureSettings,
     Finish,
     ServeScenario,
     frame_times_ns,
     make_synthetic_serve,
-    planned_cameras,
 )
-from server.contact.hit_rules import check_hit
-from server.fuse.track_split import split_track
 
 FIT_SETTINGS = BallFitSettings(max_reprojection_error_px=8.0)
 SPLIT_SETTINGS = TrackSplitSettings(

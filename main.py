@@ -2,7 +2,7 @@
 
 import sys
 
-from lib.testing import synthetic_serve
+from server import run_session
 from server.calib import lens
 from server.ingest import ingest
 from server.publish import umpire
@@ -11,12 +11,20 @@ from server.sync import sync
 from tools import label_ball
 from tools.calib import height, pose
 
+
+def synthetic_serve():
+    from tests.generators.synthetic_serve import main as generate
+
+    generate()
+
+
 COMMANDS = {
-    "synthetic-serve": synthetic_serve.main,
+    "synthetic-serve": synthetic_serve,
     "ingest": ingest.main,
     "label-ball": label_ball.main,
     "sync-check": sync.main,
     "segment": segment.main,
+    "run": run_session.main,
     "umpire": umpire.main,
     "calibrate-lens": lens.main,
     "calibrate-pose": pose.main,
