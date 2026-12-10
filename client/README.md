@@ -80,7 +80,8 @@ Each run writes to `data/raw/` on the Pi:
   (#13) needs this sample to convert them
 
 **The recording rolls (#6).** Each segment starts on a keyframe, so it decodes on its own, and
-only the last 10 minutes are kept (`recording` in `config/node.yaml`): older segments are deleted,
+only the last 10 minutes are kept (`recording` in `config/node.yaml`; the count of segments
+includes the one being written, so in practice 9-10 minutes): older segments are deleted,
 so a long session never fills the SD card. The Pi writes every frame whether or not the network is
 up, so a network drop loses frames from the stream but never from this copy. There is no separate
 in-memory ring buffer: the segments on disk already hold the last minutes.
@@ -142,8 +143,9 @@ frames, and a count that goes back to 0 means the Pi restarted. The first frame 
 never counts as a gap.
 
 **Nothing is lost overall**: the network copy can drop frames, but the Pi's SD-card copy has
-all of them, and the server knows which ones it is missing. The ring buffer issue (#6) will
-make the Pi's copy easy to pull back.
+all of them, and the server knows which ones it is missing. The rolling recording (#6) keeps
+that copy on the Pi for the last 10 minutes. Fetching it is manual for now (`scp` the segments);
+the server cannot yet ask a Pi to resend what it missed.
 
 ### Test results
 
