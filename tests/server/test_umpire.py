@@ -7,6 +7,10 @@ import tempfile
 import time
 import unittest
 
+import numpy as np
+
+from lib.contracts import CameraId, Frame, FrameHeader
+from server.calib.live import Calibration
 from server.publish.store import SERVE_FILE, save_serve
 from server.publish.umpire import Verdicts, serve
 from tests.server.test_pipeline import run
@@ -53,7 +57,11 @@ class ScreenTest(unittest.TestCase):
             try:
                 page = http.client.HTTPConnection("localhost", port, timeout=5)
                 page.request("GET", "/")
+                self.assertIn(b"scripts/main.js", page.getresponse().read())
+                page.request("GET", "/scripts/feed.js")
                 self.assertIn(b"EventSource", page.getresponse().read())
+                page.request("GET", "/../pyproject.toml")
+                self.assertEqual(page.getresponse().status, 404)
 
                 screen = http.client.HTTPConnection("localhost", port, timeout=5)
                 screen.request("GET", "/events")
@@ -74,3 +82,28 @@ class ScreenTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class LivePicturesTest(unittest.TestCase):
+    def test_a_camera_picture_streams_as_mjpeg_and_a_silent_camera_is_404(self):
+        header = FrameHeader(CameraId.SIDE_LEFT, 3, 0, exposure_us=0, frame_duration_us=0)
+        with tempfile.TemporaryDirectory() as d:
+            cameras = Calibration(cameras_dir=d)
+            with cameras.new_frame:  # stand in for a Pi
+                frame = Frame(header=header, image=np.zeros((972, 1296, 3), np.uint8))
+                cameras.latest["left"] = (frame, time.monotonic())
+            server = serve(pathlib.Path(d), port=0, calibration=cameras)
+            try:
+                page = http.client.HTTPConnection("localhost", server.server_address[1], timeout=5)
+                page.request("GET", "/cameras/right/live.mjpg")
+                self.assertEqual(page.getresponse().status, 404)  # right camera sent nothing
+                page = http.client.HTTPConnection("localhost", server.server_address[1], timeout=5)
+                page.request("GET", "/cameras/left/live.mjpg")
+                response = page.getresponse()
+                content_type = response.getheader("Content-Type")
+                self.assertTrue(content_type.startswith("multipart/x-mixed-replace"))
+                first_part = response.read(200)
+                self.assertIn(b"Content-Type: image/jpeg", first_part)
+                self.assertIn(b"\xff\xd8", first_part)  # the JPEG itself starts
+            finally:
+                server.shutdown()

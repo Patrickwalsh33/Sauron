@@ -253,11 +253,12 @@ Sauron/
 │   ├── contact/           # stage 6: hit rules, path intersection
 │   ├── judge/             # stage 7
 │   ├── publish/           # stage 8: storage, umpire screen (SSE)
+│   ├── calib/             # lens maths (ChArUco) and the guided lens page's live session
 │   └── pipeline.py        # stages 5-7 for one serve
 ├── lib/                   # shared by client, server and tools: data contracts (§6), geometry,
 │                          # camera model, config loading, transport
 ├── tools/                 # operator and dev scripts; may import server, nothing imports tools
-│   ├── calib/             # ChArUco, court-point and height calibration (README = how-to)
+│   ├── calib/             # court-point and height calibration (README = how-to, lens too)
 │   ├── roadmap/           # roadmap_issues.py: writes ROADMAP.md and the GitHub issues
 │   └── label_ball.py
 ├── tests/                 # mirrors the tree; generators/ provides synthetic test inputs

@@ -1,0 +1,85 @@
+// What the call screen says: turns the server's verdict (or the umpire's own call) into the word, two lines and the gauge needle.
+
+const CENTIMETRES_PER_METRE = 100;
+const GAUGE_DEGREES_PER_CM = 4.2;
+const GAUGE_LIMIT_DEGREES = 110;
+const CLOSE_CALL_M = 0.02;
+const CALL_SHOWN_S = 15; // how long a call stays up before the screen goes back to Ready
+const DECIDED = ["LEGAL", "FAULT", "LET"];
+
+/** The call that counts: the umpire's own call if they made one, otherwise the server's. */
+export const finalCall = (serve) => serve.umpireCall ?? serve.verdict.result;
+
+/** A distance in metres as centimetres with one decimal, without a sign: 0.092 → "9.2". */
+export const centimetres = (metres) => (Math.abs(metres) * CENTIMETRES_PER_METRE).toFixed(1);
+
+/** How far above the waist the ball was hit, in metres (negative means below). The verdict's margin is waist minus contact. */
+export const heightAboveWaist = (verdict) => -verdict.margin_m;
+
+/** "9.2 cm above the waist" or "10.8 cm below the waist". */
+export function waistText(verdict) {
+  const above = heightAboveWaist(verdict);
+  return `${centimetres(above)} cm ${above > 0 ? "above" : "below"} the waist`;
+}
+
+/** Where the gauge needle points, in degrees from the waist notch: right is above (fault), left is below (legal). */
+export function needleDegrees(verdict) {
+  const aboveCm = heightAboveWaist(verdict) * CENTIMETRES_PER_METRE;
+  return Math.max(-GAUGE_LIMIT_DEGREES, Math.min(GAUGE_LIMIT_DEGREES, aboveCm * GAUGE_DEGREES_PER_CM));
+}
+
+/** "1st serve" or "2nd serve". */
+export const serveLabel = (serveNumber) => (serveNumber === 2 ? "2nd serve" : "1st serve");
+
+/** Seconds until the call screen should go back to Ready; null while the umpire still has to decide. */
+export function secondsLeftOnScreen(serve, nowS) {
+  if (!DECIDED.includes(finalCall(serve))) return null;
+  const shownFromS = Math.max(serve.saved_s ?? 0, serve.umpireCalledS ?? 0);
+  return Math.max(0, shownFromS + CALL_SHOWN_S - nowS);
+}
+
+/** The serve the call screen shows right now: the latest, until its time is up; null means Ready. */
+export function serveOnScreen(latest, nowS) {
+  if (!latest) return null;
+  const secondsLeft = secondsLeftOnScreen(latest, nowS);
+  return secondsLeft === null || secondsLeft > 0 ? latest : null;
+}
+
+/** "Last call: Fault · 9.2 cm above the waist", for the Ready screen. */
+function lastCallText(serve) {
+  const call = finalCall(serve);
+  const word = { LEGAL: "Legal", FAULT: "Fault", LET: "Let" }[call] ?? "Your call";
+  return call === "LET" ? `Last call: ${word}` : `Last call: ${word} · ${waistText(serve.verdict)}`;
+}
+
+/**
+ * The words for one moment of the call screen. serve is the one on screen (null for Ready); lastServe the latest one.
+ * kind is the scene: "waiting" (Ready), "legal", "fault", "decide" (Sauron can't tell) or "off" (no link to the server).
+ */
+export function describeCall({ serve, isLinked, serveNumber, lastServe = null, isWatching = true }) {
+  if (!isLinked) {
+    return { kind: "off", word: "Not judging", detail: "Call serves yourself", reason: "No link to the Sauron server · serves are not being judged" };
+  }
+  if (!serve && !isWatching) {
+    return { kind: "paused", word: "Paused", detail: "Not recording serves", reason: "Tap Resume when play starts" };
+  }
+  if (!serve) {
+    const reason = lastServe ? lastCallText(lastServe) : "Nothing to do · Sauron calls the next serve";
+    return { kind: "waiting", word: "Ready", detail: `Next: ${serveLabel(serveNumber)}`, reason };
+  }
+  const call = finalCall(serve);
+  const byUmpire = serve.umpireCall ? " · your call" : "";
+  if (call === "FAULT") {
+    return { kind: "fault", word: "Fault", detail: serve.serveNumber === 1 ? "Second serve" : "Double fault", reason: waistText(serve.verdict) + byUmpire };
+  }
+  if (call === "LEGAL") {
+    return { kind: "legal", word: "Legal", detail: "Play on", reason: waistText(serve.verdict) + byUmpire };
+  }
+  if (call === "LET") {
+    return { kind: "legal", word: "Let", detail: `Replay the ${serveLabel(serve.serveNumber)}`, reason: "Called by the umpire" };
+  }
+  return { kind: "decide", word: "Your call", detail: "Sauron can't tell", reason: serve.verdict.reasons?.[0] ?? "Too close to call" };
+}
+
+/** True when the contact was within 2 cm of the waist: worth a second look. */
+export const isCloseCall = (verdict) => verdict.margin_m != null && Math.abs(verdict.margin_m) < CLOSE_CALL_M;

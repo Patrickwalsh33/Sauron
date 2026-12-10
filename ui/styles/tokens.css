@@ -1,0 +1,31 @@
+/* The design system in one place. Change a value here, not in app.css. */
+
+/* Bundled fonts (assets/fonts/README.md). */
+@font-face { font-family: "Cormorant Garamond"; src: url("../assets/fonts/cormorant-garamond-600.woff2") format("woff2"); font-weight: 600; font-display: swap; }
+@font-face { font-family: "Geist"; src: url("../assets/fonts/geist-400.woff2") format("woff2"); font-weight: 400; font-display: swap; }
+@font-face { font-family: "Geist"; src: url("../assets/fonts/geist-500.woff2") format("woff2"); font-weight: 500; font-display: swap; }
+@font-face { font-family: "Geist"; src: url("../assets/fonts/geist-600.woff2") format("woff2"); font-weight: 600; font-display: swap; }
+/* Fallbacks sized to match, so the text never jumps when the real font arrives. */
+@font-face { font-family: "Cormorant Fallback"; src: local("Georgia"); size-adjust: 86%; ascent-override: 92%; descent-override: 28%; }
+@font-face { font-family: "Geist Fallback"; src: local("Arial"); size-adjust: 104%; ascent-override: 92%; descent-override: 24%; }
+
+:root {
+  /* Four colours. Cobalt is the sky, chalk the text and taps, volt the ball, fire red a fault or anything to fix. */
+  --cobalt: #1e4bd2;
+  --cobalt-deep: #0b1f5c;
+  --chalk: #f5f2ea;
+  --volt: #c8f028;
+  --fault: #ff1a00;
+  --grey: #8b93ab; /* only for "not judging" */
+
+  --chalk-soft: rgb(245 242 234 / 0.78); /* secondary text; nothing readable goes dimmer */
+  --chalk-line: rgb(245 242 234 / 0.22); /* hairlines and glass edges */
+  --glass: rgb(11 31 92 / 0.38); /* frosted panels over the sky */
+  --glass-blur: blur(18px) saturate(1.2);
+  --shadow-lift: 0 14px 30px rgb(11 31 92 / 0.3);
+
+  --font-display: "Cormorant Garamond", "Cormorant Fallback", Georgia, serif;
+  --font-text: "Geist", "Geist Fallback", Arial, sans-serif;
+
+  --edge: 40px; /* page margin on the 1180 × 820 stage */
+}
