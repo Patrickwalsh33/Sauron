@@ -11,7 +11,7 @@ import numpy as np
 from lib.config import CourtConfig, JudgeConfig
 from lib.contracts import BallDetection2D, CameraId, Skeleton3D
 from server.contact.contact import find_contact
-from server.contact.hit_rules import check_hit, first_hit_index
+from server.contact.hit_rules import check_hit, find_strike
 from server.fuse.skeleton import skeleton_at
 from server.fuse.track_split import split_track
 from server.fuse.waist import waist_height_m
@@ -35,15 +35,20 @@ def run_serve(
     """
     max_frame_gap_ns = round(config.skeleton.max_frame_gap_s * NANOSECONDS_PER_SECOND)
     track = split_track(detections, projections, config.ball_fit, config.track_split)
-    hit_index = first_hit_index(track)
+    bounce_height_m = config.track_split.max_bounce_height_m
+    strike = find_strike(track, projections, config.hit_rules, bounce_height_m)
     body_at_hit = None
-    if hit_index is not None:
-        body_at_hit = skeleton_at(skeletons, track.breaks[hit_index].t_ns, max_frame_gap_ns)
-    hit = check_hit(track, court, config.hit_rules, body_at_hit, frame_times_ns)
+    if strike is not None:
+        body_at_hit = skeleton_at(skeletons, strike.hit_break.t_ns, max_frame_gap_ns)
+    hit = check_hit(
+        track, projections, court, config.hit_rules, bounce_height_m, body_at_hit, frame_times_ns
+    )
     contact = None
     if hit.is_hit:
         min_frames = config.hit_rules.min_outgoing_frames_for_intersection
-        contact = find_contact(hit.post_bounce, hit.outgoing, min_frames)
+        contact = find_contact(
+            hit.post_bounce, hit.outgoing, hit.first_detection_after_hit_ns, min_frames
+        )
     body_at_contact = None
     if contact is not None:
         body_at_contact = skeleton_at(skeletons, contact.t_ns, max_frame_gap_ns)

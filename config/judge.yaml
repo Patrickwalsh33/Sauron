@@ -58,7 +58,13 @@ hit_rules:
   # A racket hit swaps flights within about one frame (21.7 ms at 46 fps); a carried ball takes longer.
   max_gap_between_flights_s: 0.035
   # After a racket hit the ball flies free; gaining more speed toward the net means a hand carry.
-  max_speed_gain_after_hit_m_per_s: 2.0
+  max_speed_gain_after_hit_m_per_s: 3.0
+  # A racket sends the ball off its post-bounce path at once: measured between a camera's first
+  # two sightings after the path ends. Synthetic serves, stock lens: 9-19 m/s serves give
+  # 8.6-21 m/s, hand throws under 6.8, catches under 6. Tune on real clips (#39).
+  min_strike_speed_change_m_per_s: 7.5
+  # Sightings used for that are the ones within this long of the first one after the path.
+  strike_window_s: 0.1
   min_wrist_distance_m: 0.4
   max_wrist_distance_m: 0.7
   min_outgoing_frames_for_intersection: 3

@@ -42,6 +42,8 @@ COURT = load_court_config()
 SMALL_BALL = replace(CONFIG.ball_detection, min_diameter_px=4, max_diameter_px=30)
 TEST_CONFIG = replace(CONFIG, ball_detection=SMALL_BALL)
 WAIST_OFFSET_M = 0.1
+# The stock OV5647 lens as calibrated on side_right (#11).
+CALIBRATED_STOCK_FOCAL_LENGTH_PX = 1117.0
 
 
 def header(camera_id, frame_number, sensor_timestamp_ns):
@@ -210,11 +212,12 @@ class EndToEndTest(unittest.TestCase):
         self.assertAlmostEqual(verdict.waist_height_m, 0.95 + WAIST_OFFSET_M, delta=0.03)
         self.assertTrue(verdict.foot_on_ground)
 
-    def test_stock_lens_session_explains_the_one_camera_outgoing_ball(self):
-        stock_lens = CaptureSettings()
+    def test_stock_lens_session_is_judged_up_to_contact_from_both_cameras(self):
+        stock_lens = CaptureSettings(focal_length_px=CALIBRATED_STOCK_FOCAL_LENGTH_PX)
         session = write_synthetic_session(self.root / "stock", ServeScenario(), stock_lens)
         cameras = planned_cameras(stock_lens.focal_length_px)
         (folder,) = self.run_pipeline("stock", cameras=cameras, session=session)
-        verdict = load_serve(folder).verdict
-        self.assertIs(verdict.result, VerdictResult.NOT_A_SERVE)
-        self.assertIn("one camera", " ".join(verdict.reasons))
+        record = load_serve(folder)
+        self.assertIs(record.verdict.result, VerdictResult.UNCERTAIN, record.verdict.reasons)
+        self.assertIn("UNCERTAIN waist height not measured", record.verdict.reasons)
+        self.assertAlmostEqual(record.contact.height_m, 0.7, delta=0.03)
