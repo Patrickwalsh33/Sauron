@@ -2,6 +2,7 @@
 
 import sys
 
+from server import run_session
 from server.ingest import ingest
 from server.publish import umpire
 from server.segment import segment
@@ -22,6 +23,7 @@ COMMANDS = {
     "label-ball": label_ball.main,
     "sync-check": sync.main,
     "segment": segment.main,
+    "run": run_session.main,
     "umpire": umpire.main,
     "calibrate-lens": lens.main,
     "calibrate-pose": pose.main,
