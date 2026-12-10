@@ -35,15 +35,16 @@ function checklist(state) {
 function cameras(state) {
   const status = state.status;
   const feeds = SIDES.map((side) => cameraFeed({ kind: "image", source: SOURCES.liveCamera(side), label: `${sideName(side)} · live`,
-    waitingFor: `Waiting for ${SOURCES.liveCamera(side)}`, overlay: `<div class="zone"><span>Service area</span></div>` })).join("");
-  const fps = status?.cameras?.left?.fps;
+    waitingFor: `Waiting for ${SOURCES.liveCamera(side)}`})).join("");
+  const both = (field, unit) => (status?.cameras ? SIDES.map((side) => `${status.cameras[side]?.[field] ?? "—"}`).join(" · ") + ` ${unit}` : "—");
+  const allConnected = SIDES.every((side) => status?.cameras?.[side]?.connected);
   return `<main class="setup-page cameras">${stepRail("cameras", state.progress)}<h1 class="heading">Cameras<span class="full-stop">.</span></h1>
     <div class="feeds">${feeds}</div>
-    <div class="feedback">${verdictCell(state.progress.cameras, { good: "Both cameras are ready", fix: "A camera needs attention", todo: "Waiting for the cameras" })}
-      ${metric("Frame rate", reading(fps, (value) => `${value} fps`), status ? "good" : "", "both cameras")}
-      ${metric("Cameras apart", reading(status?.cameras_apart_ms, (value) => `${value} ms`), status ? (status.cameras_apart_ms <= LIMITS.camerasApartMs ? "good" : "fix") : "", `needs under ${LIMITS.camerasApartMs} ms`)}
-      ${metric("Exposure", reading(status?.exposure_ms, (value) => `${value} ms`), "", "short enough to freeze the ball")}
-      ${metric("Serve area", status ? (status.serve_area_in_view ? "In view" : "Out of view") : "—", status?.serve_area_in_view ? "good" : "", "both cameras")}</div>
+    <div class="feedback">${verdictCell(state.progress.cameras, { good: "Both cameras are ready", fix: "A camera needs attention", todo: allConnected ? "Both cameras streaming · not yet checked in step" : "No camera readings from the server yet" })}
+      ${metric("Frame rate", both("fps", "fps"), status?.cameras ? (allConnected ? "good" : "fix") : "", "left · right")}
+      ${metric("Cameras apart", reading(status?.cameras_apart_ms, (value) => `${value} ms`), status?.cameras_apart_ms == null ? "" : status.cameras_apart_ms <= LIMITS.camerasApartMs ? "good" : "fix", status?.cameras_apart_ms == null ? "needs the sync check" : `needs under ${LIMITS.camerasApartMs} ms`)}
+      ${metric("Exposure", both("exposure_ms", "ms"), "", "left · right · short to freeze the ball")}
+      ${metric("Serve area", status?.serve_area_in_view == null ? "—" : status.serve_area_in_view ? "In view" : "Out of view", status?.serve_area_in_view ? "good" : "", status?.serve_area_in_view == null ? "needs court position" : "both cameras")}</div>
     <footer class="actions">${backButton("#setup", "Checklist")}<a class="button primary" href="#lens/left">Next: lens</a></footer></main>`;
 }
 
@@ -55,31 +56,44 @@ function verdictCell(result, words) {
 function lens(state) {
   const side = state.side;
   return `<main class="setup-page lens">${stepRail("lens", state.progress)}<h1 class="heading">Lens · ${side} camera<span class="full-stop">.</span></h1>${sideSwitch("lens", side)}
-    <div class="feed-big">${cameraFeed({ kind: "image", source: SOURCES.liveCamera(side), label: `${sideName(side)} · live`, waitingFor: `Waiting for ${SOURCES.liveCamera(side)}` })}</div>
+    <div class="feed-big">${cameraFeed({ kind: "image", source: `${SOURCES.liveCamera(side)}?lens`, label: `${sideName(side)} · live`, waitingFor: `Waiting for ${SOURCES.liveCamera(side)}` })}</div>
     <div class="lens-live" data-lens-live="${side}">${lensLive(state.calibration?.lens?.[side], side)}</div></main>`;
 }
 
-const LENS_BOARD = { none: "Board not found", outside: "Move it into the box", moving: "Hold it still…", holding: "Holding…" };
-const lensButton = (action, label, primary = false, enabled = true) =>
-  `<a class="button ${primary ? "primary" : ""} ${enabled ? "" : "disabled"}" data-lens="${action}">${label}</a>`;
+const LENS_BOARD = {
+  none: ["searching", "Looking for the board", "Hold the printed board up to the camera"],
+  outside: ["outside", "Board seen", "Move it into the red box"],
+  moving: ["moving", "Board in the box", "Hold it still"],
+  holding: ["holding", "Hold still", "Capturing"],
+};
+const PENDING_WORDS = { start: "Starting…", capture: "Capturing…", skip: "Skipping…", reset: "Clearing…", calibrate: "Calibrating… about 10 s" };
+const lensButton = (action, label, primary = false, enabled = true, pending = null) =>
+  `<a class="button ${primary ? "primary" : ""} ${enabled && !pending ? "" : "disabled"} ${pending === action ? "pending" : ""}" data-lens="${action}">${pending === action ? PENDING_WORDS[action] : label}</a>`;
+
+/** What the camera sees right now, in one coloured line, with a bar that fills while the board is held. */
+function boardBanner(lensData) {
+  const [kind, title, hint] = LENS_BOARD[lensData.board] ?? LENS_BOARD.none;
+  const hold = kind === "holding" ? lensData.hold : 0;
+  return `<div class="board-banner ${kind}"><i></i><span><b>${title}</b>${hint}${kind === "holding" ? ` ${Math.round(hold * 100)} %` : ""}</span><em style="width:${hold * 100}%"></em></div>`;
+}
 
 /** The lens readings and buttons. Redrawn by itself every 300 ms (setup below), so the live picture is never reloaded. */
-function lensLive(lensData, side) {
+function lensLive(lensData, side, pending = null, toast = null) {
   const state = lensData?.state, result = lensData?.result, check = lensCheck(lensData);
   const canCalibrate = (lensData?.views ?? 0) >= (lensData?.views_to_calibrate ?? Infinity);
   let instruction;
   if (!lensData) instruction = "Waiting for the server";
   else if (!lensData.connected) instruction = "No picture from this camera. Start the server with <b>--cameras</b>";
-  else if (state === "capturing") instruction = `Pose ${lensData.step + 1} of ${lensData.steps}: <b>${escapeHtml(lensData.instruction)}</b><small>${LENS_BOARD[lensData.board] ?? ""}${lensData.board === "holding" ? ` ${Math.round(lensData.hold * 100)} %` : ""}</small>`;
+  else if (state === "capturing") instruction = `Pose ${lensData.step + 1} of ${lensData.steps}: <b>${escapeHtml(lensData.instruction)}</b>${boardBanner(lensData)}`;
   else if (state === "ready") instruction = "Every pose captured. Press <b>Calibrate</b>";
   else if (state === "done") instruction = `Saved ${escapeHtml(result.wrote)}. Tape the focus ring`;
   else instruction = "Hold the printed board in front of the camera, then press <b>Start</b>";
-  if (lensData?.message && lensData.message !== "PASS") instruction += `<small class="note">${escapeHtml(lensData.message)}</small>`;
-  const buttons = !state || state === "idle" ? lensButton("start", "Start", true, Boolean(lensData?.connected))
-    : state === "done" ? lensButton("start", "Calibrate again")
-    : `${state === "capturing" ? lensButton("capture", "Capture now") + lensButton("skip", "Skip pose") : ""}
-       ${lensButton("reset", "Start over")}${lensButton("calibrate", "Calibrate", state === "ready", canCalibrate)}`;
-  return `<div class="feedback six"><p class="instruction">${instruction}</p>
+  if (toast) instruction += `<span class="lens-toast ${toast.kind}">${escapeHtml(toast.text)}</span>`;
+  const buttons = !state || state === "idle" ? lensButton("start", "Start", true, Boolean(lensData?.connected), pending)
+    : state === "done" ? lensButton("start", "Calibrate again", false, true, pending)
+    : `${state === "capturing" ? lensButton("capture", "Capture now", false, true, pending) + lensButton("skip", "Skip pose", false, true, pending) : ""}
+       ${lensButton("reset", "Start over", false, true, pending)}${lensButton("calibrate", "Calibrate", state === "ready", canCalibrate, pending)}`;
+  return `<div class="feedback six"><div class="instruction">${instruction}</div>
       ${metric("Poses", reading(lensData?.views, (value) => `${value} of ${lensData.views_needed}`), lensData ? (canCalibrate ? "good" : "fix") : "", lensData ? `${lensData.views_to_calibrate} to calibrate` : NO_DATA)}
       ${metric("Covered", reading(lensData?.coverage, percent), lensData ? (lensData.coverage >= LIMITS.lensCoverage ? "good" : "fix") : "", `needs ${percent(LIMITS.lensCoverage)}`)}
       ${metric("Tilts", reading(lensData?.tilts_done, (value) => `${value} of ${lensData.tilts_needed}`), "", lensData?.still_need ? `still need ${lensData.still_need}` : "")}
@@ -89,23 +103,39 @@ function lensLive(lensData, side) {
 }
 
 let lensTimer;
+const TOAST_MS = 3000; // how long a button's result stays on screen
 /** On the lens page: poll the readings, redraw only the strip and buttons, and send the button presses. */
 export function setup(root) {
   clearInterval(lensTimer);
   const live = root.querySelector("[data-lens-live]");
   if (!live) return;
   const side = live.dataset.lensLive;
-  const show = (lensData) => { if (live.isConnected && lensData) live.innerHTML = lensLive(lensData, side); };
+  let latest = null, pending = null, toast = null, views = null;
+  const say = (kind, text) => { toast = { kind, text, until: Date.now() + TOAST_MS }; };
+  const show = (lensData) => {
+    if (lensData) {
+      if (views != null && lensData.views > views) say("good", `Pose ${lensData.views} captured ✓`);
+      views = lensData.views;
+      latest = lensData;
+    }
+    if (toast && Date.now() > toast.until) toast = null;
+    if (live.isConnected && latest) live.innerHTML = lensLive(latest, side, pending, toast);
+  };
   live.addEventListener("click", async (event) => {
     const button = event.target.closest("[data-lens]");
     if (!button || button.classList.contains("disabled")) return;
-    button.classList.add("disabled");
-    if (button.dataset.lens === "calibrate") button.textContent = "Calibrating…";
-    show(await lensAction(side, button.dataset.lens));
+    pending = button.dataset.lens;
+    show(null); // the pressed button says what it is doing at once
+    const answer = await lensAction(side, pending);
+    pending = null;
+    if (!answer) say("fix", "The server did not answer. Is it still running?");
+    else if (answer.message && answer.message !== "PASS") say("fix", answer.message);
+    show(answer);
   });
   lensTimer = setInterval(async () => {
     if (!live.isConnected) return clearInterval(lensTimer);
-    show((await fetchJson(SOURCES.calibration))?.lens?.[side]);
+    const lensData = (await fetchJson(SOURCES.calibration))?.lens?.[side];
+    if (!pending) show(lensData);
   }, 300);
 }
 

@@ -97,8 +97,10 @@ def make_handler(verdicts: Verdicts, calibration: Calibration):
                 return self.events()
             if path == "/calibration":
                 return self.send_json(calibration.snapshot())
+            if path == "/status":
+                return self.send_json(calibration.status())
             if match := LIVE.fullmatch(path):
-                return self.live(match[1])
+                return self.live(match[1], with_lens_guide="lens" in self.path.partition("?")[2])
             return self.ui_file()
 
         def do_POST(self):
@@ -123,7 +125,7 @@ def make_handler(verdicts: Verdicts, calibration: Calibration):
             self.end_headers()
             self.wfile.write(body)
 
-        def live(self, side):
+        def live(self, side, with_lens_guide=False):
             """MJPEG: the browser shows each JPEG part in place of the last, in a plain <img>.
             404 until that camera has sent a picture, so the screen says what it waits for."""
             if not calibration.has_picture(side):
@@ -133,7 +135,7 @@ def make_handler(verdicts: Verdicts, calibration: Calibration):
             self.send_header("Cache-Control", "no-cache")
             self.end_headers()
             try:
-                for jpeg in calibration.jpegs(side):
+                for jpeg in calibration.jpegs(side, with_lens_guide):
                     if jpeg is None:  # no picture for a while: an empty write finds a closed screen
                         self.wfile.write(b"\r\n")
                     else:

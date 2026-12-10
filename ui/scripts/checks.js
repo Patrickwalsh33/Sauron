@@ -21,8 +21,9 @@ function combine(results) {
 /** Both cameras streaming and in step. status is GET /status, or null before that endpoint exists. */
 function camerasCheck(status) {
   if (!status?.cameras) return TODO;
-  const streaming = SIDES.every((side) => status.cameras[side]?.connected);
-  return streaming && status.cameras_apart_ms <= LIMITS.camerasApartMs ? GOOD : FIX;
+  if (!SIDES.every((side) => status.cameras[side]?.connected)) return FIX;
+  if (status.cameras_apart_ms == null) return TODO; // streaming, but not yet measured in step
+  return status.cameras_apart_ms <= LIMITS.camerasApartMs ? GOOD : FIX;
 }
 
 /** One camera's lens: sharp enough (RMS) over enough of the picture (coverage). */

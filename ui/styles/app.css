@@ -54,9 +54,6 @@ main > * { position: absolute; }
 .build-progress { width: 260px; height: 3px; border-radius: 99px; overflow: hidden; background: var(--chalk-line); }
 .build-progress i { display: block; height: 100%; background: var(--volt); animation: build 15s cubic-bezier(0.2, 0.6, 0.3, 1) forwards; transform-origin: left; }
 @keyframes build { from { transform: scaleX(0); } to { transform: scaleX(0.96); } }
-.zone { position: absolute; left: 16%; top: 38%; width: 68%; height: 44%; border: 2px dashed var(--volt); }
-.zone span { position: absolute; left: 8px; top: 6px; font: 600 11px var(--font-text); letter-spacing: 0.12em; text-transform: uppercase; color: var(--volt); }
-.feed:not(.ready) .zone { display: none; }
 
 /* The gauge: waist notch at the top, legal round to the left, fault hatched to the right. */
 .gauge { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
@@ -113,8 +110,23 @@ main > * { position: absolute; }
 .feed-big { left: 250px; right: var(--edge); top: 124px; bottom: 284px; }
 .lens-live { display: contents; } .lens-live > * { position: absolute; }
 .lens .feed img { object-fit: contain; filter: none; } /* the whole picture, so the target box at the edge is never cropped */
+/* The camera's 4:3 picture as big as the stage allows, its readings in a column beside it, so no box is half empty. */
+.lens .feed-big { top: 124px; bottom: 120px; right: auto; width: calc((900px - 124px - 120px) * 4 / 3); }
+.lens .feedback.six { left: calc(250px + (900px - 124px - 120px) * 4 / 3 + 20px); top: 124px; bottom: 120px; height: auto; padding: 22px 22px 0; grid-template-columns: 1fr 1fr; grid-auto-rows: min-content; align-content: start; row-gap: 22px; }
+.lens .feedback.six > * { margin-right: 0; padding: 0 0 18px; border-right: 0; border-bottom: 1px solid var(--chalk-line); } .lens .feedback.six > :first-child { grid-column: 1 / -1; }
 .lens .instruction small { display: block; margin-top: 6px; font-size: 14px; color: var(--chalk-soft); } .lens .instruction .note { color: var(--chalk); }
 .lens .actions .button { cursor: pointer; user-select: none; }
+.lens .actions .button.pending { opacity: 1; border-style: solid; animation: pending-pulse 1s ease-in-out infinite; }
+@keyframes pending-pulse { 50% { opacity: 0.55; } }
+.board-banner { position: relative; overflow: hidden; display: flex; gap: 12px; align-items: center; margin-top: 14px; padding: 12px 14px; border-radius: 12px; background: rgb(255 255 255 / 0.1); font-size: 15px; }
+.board-banner span { position: relative; z-index: 1; } .instruction .board-banner b { display: block; padding: 0; background: none; font-size: 18px; }
+.board-banner i { position: relative; z-index: 1; flex: none; width: 14px; height: 14px; border-radius: 50%; background: var(--chalk-soft); }
+.board-banner.searching i { animation: pending-pulse 1s ease-in-out infinite; }
+.board-banner.outside i { background: rgb(255 26 0); } .board-banner.moving i { background: var(--chalk); }
+.board-banner.holding i { background: var(--volt); }
+.board-banner em { position: absolute; left: 0; top: 0; bottom: 0; background: rgb(200 240 40 / 0.3); transition: width 0.3s linear; }
+.lens-toast { display: block; margin-top: 12px; padding: 10px 14px; border-radius: 12px; font-size: 16px; font-weight: 600; }
+.lens-toast.good { background: var(--volt); color: #0b1f5c; } .lens-toast.fix { background: rgb(255 26 0 / 0.85); }
 .coverage { position: absolute; inset: 0; display: grid; grid-template: repeat(4, 1fr) / repeat(4, 1fr); z-index: 2; }
 .coverage span { border: 1px dashed rgb(255 26 0 / 0.5); } .coverage .seen { background: rgb(200 240 40 / 0.13); border: 1px solid rgb(200 240 40 / 0.35); }
 .point { position: absolute; z-index: 3; width: 34px; height: 34px; margin: -17px 0 0 -17px; display: grid; place-items: center; border-radius: 50%; border: 2px solid var(--chalk); font: 600 14px var(--font-text); background: rgb(11 31 92 / 0.6); }
