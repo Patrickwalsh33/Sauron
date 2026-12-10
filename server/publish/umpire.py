@@ -26,6 +26,7 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from server.calib.live import Calibration
+from server.publish.live_pose import pose_jpegs
 from server.publish.store import SERVE_FILE
 
 UI = pathlib.Path(__file__).resolve().parents[2] / "ui"  # the umpire screens, served as they are
@@ -93,6 +94,15 @@ def make_handler(verdicts: Verdicts, calibration: Calibration):
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self):
             path = self.path.split("?", 1)[0]
+            if match := re.fullmatch(r"/cameras/(left|right)/pose\.mjpg", path):
+                side = match[1]
+                if not calibration.has_picture(side):
+                    return self.send_error(404)
+                try:
+                    frames = pose_jpegs(calibration, side)
+                except (ImportError, OSError, RuntimeError) as error:
+                    return self.send_error(503, "Pose model unavailable", explain=str(error))
+                return self.stream_jpegs(frames)
             if path == "/events":
                 return self.events()
             if path == "/calibration":
@@ -128,12 +138,16 @@ def make_handler(verdicts: Verdicts, calibration: Calibration):
             404 until that camera has sent a picture, so the screen says what it waits for."""
             if not calibration.has_picture(side):
                 return self.send_error(404)
+            return self.stream_jpegs(calibration.jpegs(side))
+
+        def stream_jpegs(self, frames):
+            """Send each JPEG to the browser until the stream closes."""
             self.send_response(200)
             self.send_header("Content-Type", "multipart/x-mixed-replace; boundary=frame")
             self.send_header("Cache-Control", "no-cache")
             self.end_headers()
             try:
-                for jpeg in calibration.jpegs(side):
+                for jpeg in frames:
                     if jpeg is None:  # no picture for a while: an empty write finds a closed screen
                         self.wfile.write(b"\r\n")
                     else:

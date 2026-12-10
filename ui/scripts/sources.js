@@ -7,6 +7,7 @@ export const SOURCES = Object.freeze({
   watching: "/watching", // GET {watching}: is Sauron recording serves; POST {watching} pauses or resumes it
   calibration: "/calibration", // lens, court and height-check readings per camera
   lensAction: (side) => `/calibration/lens/${side}`, // POST {action: start | capture | skip | calibrate | reset}
+  poseCamera: (side) => `/cameras/${side}/pose.mjpg`,
   liveCamera: (side) => `/cameras/${side}/live.mjpg`,
   cameraClip: (serveId, side) => `/serves/${encodeURIComponent(serveId)}/clip/${side}.mp4`,
   requestRender: (serveId) => `/serves/${encodeURIComponent(serveId)}/replay`,
