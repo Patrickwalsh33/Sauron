@@ -6,8 +6,9 @@ export const SOURCES = Object.freeze({
   status: "/status", // cameras, sync and exposure
   watching: "/watching", // GET {watching}: is Sauron recording serves; POST {watching} pauses or resumes it
   calibration: "/calibration", // lens, court and height-check readings per camera
-  lensAction: (side) => `/calibration/lens/${side}`, // POST {action: start | capture | skip | calibrate | reset}
+  lensAction: (side) => `/calibration/lens/${side}`, // POST {action: start | calibrate | reset}
   liveCamera: (side) => `/cameras/${side}/live.mjpg`,
+  cameraMode: "/cameras/mode", // POST {mode: calibrate | game}: auto exposure for calibrating, pinned for judging
   cameraClip: (serveId, side) => `/serves/${encodeURIComponent(serveId)}/clip/${side}.mp4`,
   requestRender: (serveId) => `/serves/${encodeURIComponent(serveId)}/replay`,
   rendered: (serveId) => `/serves/${encodeURIComponent(serveId)}/replay.mp4`,
@@ -40,6 +41,22 @@ export async function requestRender(serveId) {
     return response.ok;
   } catch {
     return false;
+  }
+}
+
+/**
+ * Switch every camera's exposure: "calibrate" (auto, bright) or "game" (pinned, short, for judging).
+ * Resolves to the cameras that did not switch, as text, or "" when every one did.
+ */
+export async function setCameraMode(mode) {
+  try {
+    const response = await fetch(SOURCES.cameraMode, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ mode }) });
+    if (!response.ok) return "the server did not answer";
+    const { cameras } = await response.json();
+    if (!cameras.length) return "the server has no cameras (start it with --cameras)";
+    return cameras.filter((camera) => camera.error || camera.mode !== mode).map((camera) => camera.camera_id ?? camera.endpoint).join(", ");
+  } catch {
+    return "the server did not answer";
   }
 }
 

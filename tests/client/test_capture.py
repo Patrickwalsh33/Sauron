@@ -12,10 +12,13 @@ import unittest
 
 from client.capture import (
     FrameRecorder,
+    ModeControl,
     camera_controls,
     check_failures,
     frame_stats,
     load_config,
+    mode_controls,
+    supported,
 )
 
 CFG = load_config()
@@ -40,6 +43,53 @@ class ControlsTest(unittest.TestCase):
         self.assertFalse(c["AwbEnable"])
         self.assertEqual(c["FrameDurationLimits"], (21739, 21739))  # 1/46 s
         self.assertEqual(c["ExposureTime"], CFG["controls"]["exposure_us"])
+
+
+class FakeCamera:
+    def __init__(self):
+        self.applied = []
+
+    def set_controls(self, controls):
+        self.applied.append(controls)
+
+
+class ModeTest(unittest.TestCase):
+    def test_game_is_the_pinned_controls(self):
+        self.assertEqual(mode_controls(CFG, "game"), camera_controls(CFG))
+
+    def test_calibrate_is_auto_exposure_at_the_same_frame_rate_without_flicker(self):
+        c = mode_controls(CFG, "calibrate")
+        self.assertTrue(c["AeEnable"])
+        self.assertTrue(c["AwbEnable"])
+        self.assertEqual(c["AeFlickerPeriod"], 10000)  # 100 Hz flicker of 50 Hz mains lights
+        self.assertEqual(c["FrameDurationLimits"], camera_controls(CFG)["FrameDurationLimits"])
+        self.assertNotIn("ExposureTime", c)  # left to the auto exposure
+
+    def test_controls_the_camera_lacks_are_dropped(self):
+        available = {"AeEnable": 0, "AwbEnable": 0, "FrameDurationLimits": 0}
+        self.assertEqual(set(supported(mode_controls(CFG, "calibrate"), available)), set(available))
+
+    def test_switching_applies_controls_and_a_bad_mode_changes_nothing(self):
+        camera = FakeCamera()
+        everything = {
+            name: 0
+            for name in [
+                *mode_controls(CFG, "calibrate"),
+                "ExposureTime",
+                "AnalogueGain",
+                "ColourGains",
+            ]
+        }
+        modes = ModeControl(camera, CFG, "side_left", "game", everything)
+        self.assertEqual(modes.handle({}), {"camera_id": "side_left", "mode": "game"})
+        self.assertEqual(modes.handle({"mode": "calibrate"})["mode"], "calibrate")
+        self.assertTrue(camera.applied[-1]["AeEnable"])
+        reply = modes.handle({"mode": "sunny"})
+        self.assertIn("error", reply)
+        self.assertEqual(reply["mode"], "calibrate")
+        self.assertEqual(len(camera.applied), 1)
+        modes.handle({"mode": "game"})
+        self.assertFalse(camera.applied[-1]["AeEnable"])
 
 
 class FrameStatsTest(unittest.TestCase):

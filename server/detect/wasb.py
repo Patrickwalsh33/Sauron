@@ -9,8 +9,8 @@ import collections
 import cv2
 import numpy as np
 import torch
-
 from common.contracts import BallDetection2D, CameraId, Frame
+
 from server.detect.wasb_network import FRAMES_IN, WasbNetwork
 
 INPUT_WIDTH_PX = 512

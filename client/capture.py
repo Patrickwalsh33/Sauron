@@ -7,6 +7,11 @@ Runs on the Pi. Picamera2 comes from apt (python3-picamera2), so create the venv
     python -m client.capture --camera-id side_left --check 60    # record 60 s, report frame timing
     python -m client.capture --camera-id side_left               # record until Ctrl-C
     python -m client.capture --camera-id side_left --publish tcp://*:5555   # also stream (§5)
+    python -m client.capture --camera-id side_left --publish tcp://*:5555 --control tcp://*:5556
+
+--control lets the server switch the exposure mode while the camera runs (ModeControl):
+game pins every setting (camera_controls); calibrate turns auto exposure on, for a bright
+picture of a board held still. --mode picks the mode at start (default game).
 
 Each run writes to data/raw/: <camera_id>_<start>.h264, a .jsonl with one metadata line per frame,
 and a .session.json with the config used and a sample of the Pi's clocks (for stage 2 sync).
@@ -37,6 +42,8 @@ except ImportError:  # not on a Pi: the pure functions below still import and te
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 CAMERA_IDS = ("side_left", "side_right")
+MODES = ("game", "calibrate")
+FLICKER_MANUAL = 1  # libcamera AeFlickerModeEnum: 0 off, 1 manual, 2 auto
 
 
 def load_config(path=ROOT / "config" / "node.yaml"):
@@ -59,6 +66,74 @@ def camera_controls(cfg):
         "ColourGains": tuple(c["colour_gains"]),
         "FrameDurationLimits": (duration, duration),
     }
+
+
+def mode_controls(cfg, mode):
+    """Controls for an exposure mode.
+
+    game: every automatic setting pinned (camera_controls): short exposure, constant ball colour.
+    calibrate: auto exposure and white balance, so a board held still is bright and sharp
+    whatever the room. Exposure is kept to whole periods of the lights' flicker (no dark bands)
+    and the frame rate stays fixed, which also caps exposure at one frame (~21 ms).
+    """
+    if mode == "game":
+        return camera_controls(cfg)
+    if mode != "calibrate":
+        raise ValueError(f"mode must be one of {MODES}, not {mode!r}")
+    duration = frame_duration_us(cfg["sensor"]["fps"])
+    return {
+        "AeEnable": True,
+        "AwbEnable": True,
+        "AeFlickerMode": FLICKER_MANUAL,
+        "AeFlickerPeriod": cfg["calibrate"]["flicker_period_us"],
+        "FrameDurationLimits": (duration, duration),
+    }
+
+
+def supported(controls, available):
+    """Only the controls this camera has: AeFlicker* is missing from older libcamera builds."""
+    return {name: value for name, value in controls.items() if name in available}
+
+
+class ModeControl:
+    """Takes the server's mode requests on a ZeroMQ REP socket and applies them live.
+
+    Request {"mode": "game" | "calibrate"} switches; {} only asks. The reply is always
+    {"camera_id", "mode"}, or {"error"} for a request it could not apply.
+    ponytail: REP answers one request at a time; plenty for a button press now and then.
+    """
+
+    def __init__(self, camera, cfg, camera_id, mode, available):
+        self.camera, self.cfg, self.camera_id = camera, cfg, camera_id
+        self.mode, self.available = mode, available
+
+    def handle(self, request: dict) -> dict:
+        mode = request.get("mode")
+        if mode is not None:
+            try:
+                controls = supported(mode_controls(self.cfg, mode), self.available)
+            except ValueError as error:
+                return {"camera_id": self.camera_id, "mode": self.mode, "error": str(error)}
+            self.camera.set_controls(controls)
+            self.mode = mode
+            print(f"exposure mode: {mode}")
+        return {"camera_id": self.camera_id, "mode": self.mode}
+
+    def serve(self, socket):
+        """Answer requests on a bound REP socket until it is closed (runs on its own thread)."""
+        import zmq
+
+        while True:
+            try:
+                raw = socket.recv()
+            except zmq.ZMQError:  # closed at stop
+                return
+            try:
+                request = json.loads(raw)
+                reply = self.handle(request if isinstance(request, dict) else {})
+            except Exception as error:  # a bad request must never take the camera down
+                reply = {"camera_id": self.camera_id, "mode": self.mode, "error": str(error)}
+            socket.send_json(reply)
 
 
 def frame_stats(sensor_ts_ns, encoder_ts_us, durations_us, gap_factor):
@@ -298,6 +373,8 @@ def main():
     p.add_argument("--check", type=float, metavar="SECONDS", help="record, then report timing")
     p.add_argument("--auto", action="store_true", help="print AE/AWB values and exit")
     p.add_argument("--publish", metavar="ENDPOINT", help="stream frames, e.g. tcp://*:5555")
+    p.add_argument("--control", metavar="ENDPOINT", help="take mode requests, e.g. tcp://*:5556")
+    p.add_argument("--mode", choices=MODES, default="game", help="exposure mode at start")
     args = p.parse_args()
     cfg = load_config(args.config)
 
@@ -308,12 +385,17 @@ def main():
     if args.auto:
         return print_auto_values(picam2, cfg)
 
-    controls = camera_controls(cfg)
+    controls = supported(mode_controls(cfg, args.mode), picam2.camera_controls)
     picam2.configure(video_config(picam2, cfg, controls))
     out = pathlib.Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
     stem = out / f"{args.camera_id}_{time.strftime('%Y%m%d_%H%M%S')}"
-    session = {"camera_id": args.camera_id, "config": cfg, "clocks": sample_clocks()}
+    session = {
+        "camera_id": args.camera_id,
+        "mode": args.mode,  # a later switch shows in each frame's exposure_us
+        "config": cfg,
+        "clocks": sample_clocks(),
+    }
     pathlib.Path(f"{stem}.session.json").write_text(json.dumps(session, indent=1))
 
     publisher = None
@@ -324,6 +406,15 @@ def main():
         publisher.setsockopt(zmq.SNDHWM, cfg["publish"]["hwm_frames"])
         publisher.bind(args.publish)
         print(f"publishing on {args.publish}")
+    control = None
+    if args.control:
+        import zmq
+
+        control = zmq.Context.instance().socket(zmq.REP)
+        control.bind(args.control)
+        modes = ModeControl(picam2, cfg, args.camera_id, args.mode, picam2.camera_controls)
+        threading.Thread(target=modes.serve, args=(control,), daemon=True).start()
+        print(f"taking mode requests on {args.control} (mode {args.mode})")
     rec = cfg["recording"]
     recorder = FrameRecorder(
         stem,
@@ -351,6 +442,8 @@ def main():
         pass
     finally:
         picam2.stop_recording()
+        if control is not None:
+            control.close(linger=0)
         if publisher is not None:
             publisher.close(linger=1000)  # deliver the tail if a server is there, never hang
             print(f"published {recorder.published} frame(s)")
