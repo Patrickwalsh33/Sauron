@@ -115,14 +115,15 @@ def session_judge_maker(config: JudgeConfig) -> Callable:
     """offsets_ns -> SessionJudge; WASB and RTMPose load at the first serve (slow, large)."""
     from server.run_session import SessionJudge, load_ball_detector, load_pose_models
 
-    cameras = load_camera_configs()
-
     @functools.cache
     def models():
-        return load_ball_detector(), load_pose_models(list(cameras), config, False)
+        return load_ball_detector(), load_pose_models(list(load_camera_configs()), config, False)
 
     def make(offsets_ns):
         detector, pose_models = models()
+        cameras = (
+            load_camera_configs()
+        )  # read each serve: the camera position page may rewrite them
         return SessionJudge(cameras, offsets_ns, config, detector, pose_models)
 
     return make

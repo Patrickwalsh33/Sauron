@@ -19,6 +19,7 @@ import time
 from lib.config import CONFIG_DIR
 from server.calib import lens
 from server.calib.lens_session import LensSession
+from server.calib.position_session import PositionSession
 from server.ingest.feeds import SIDES, CameraFeeds
 
 
@@ -29,6 +30,7 @@ class Calibration:
         self.settings = settings or lens.load_settings()
         self.feeds = CameraFeeds(sources)
         self.sessions = {side: LensSession(side, self.settings, cameras_dir) for side in SIDES}
+        self.position = PositionSession(self.feeds, cameras_dir)
         for side in SIDES:
             threading.Thread(target=self.detect, args=(side,), daemon=True).start()
 
@@ -46,12 +48,13 @@ class Calibration:
                 session.process(frame)
 
     def snapshot(self):
-        """GET /calibration: every camera's lens readings."""
+        """GET /calibration: every camera's lens readings, and the camera position page's."""
         return {
             "lens": {
                 side: session.snapshot(self.feeds.connected(side))
                 for side, session in self.sessions.items()
-            }
+            },
+            "position": self.position.snapshot(),
         }
 
     def act(self, side, action):

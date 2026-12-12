@@ -6,7 +6,7 @@ const goodLens = { rms_px: 0.31, coverage: 0.81 };
 const status = { cameras: { left: { connected: true }, right: { connected: true } }, cameras_apart_ms: 0.4 };
 
 test("with no endpoints yet, every step is still to do", () => {
-  assert.deepEqual(setupProgress(null, null), { cameras: "todo", lens: "todo", court: "todo", height: "todo" });
+  assert.deepEqual(setupProgress(null, null), { cameras: "todo", lens: "todo", position: "todo" });
 });
 
 test("a step passes only when both cameras pass", () => {
@@ -16,17 +16,11 @@ test("a step passes only when both cameras pass", () => {
   assert.equal(setupProgress(status, { lens: { left: goodLens } }).lens, "todo");
 });
 
-test("one court point over 2 px needs fixing", () => {
-  const court = { left: { points: [{ error_px: 0.4 }] }, right: { points: [{ error_px: 0.6 }, { error_px: 3.1 }] } };
-  assert.equal(setupProgress(status, { court }).court, "fix");
-});
-
-test("the height check passes once every height is within 1 cm", () => {
-  const partly = { heights: [{ error_m: 0.004 }, { error_m: null }] };
-  const done = { heights: [{ error_m: 0.004 }, { error_m: -0.007 }] };
-  assert.equal(setupProgress(status, { height: partly }).height, "todo");
-  assert.equal(setupProgress(status, { height: done }).height, "good");
-  assert.equal(checksPassed(setupProgress(status, { height: done })), 2);
+test("camera position passes once a walked position is saved for both cameras", () => {
+  assert.equal(setupProgress(status, { position: { state: "idle", calibrated: null } }).position, "todo");
+  const saved = { position: { state: "saved", calibrated: "2026-12-12, fit 1.4 px" } };
+  assert.equal(setupProgress(status, saved).position, "good");
+  assert.equal(checksPassed(setupProgress(status, saved)), 2);
 });
 
 test("cameras out of step fail", () => {

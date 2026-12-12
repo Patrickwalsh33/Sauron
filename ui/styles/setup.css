@@ -78,7 +78,7 @@
 /* Checklist */
 .link-note { right: var(--edge); top: 30px; font: 600 12px var(--font-text); letter-spacing: 0.14em; text-transform: uppercase; }
 .hub .heading { left: var(--edge); top: 84px; font-size: 48px; } .hub .lead { left: var(--edge); top: 140px; }
-.checklist { left: var(--edge); right: var(--edge); top: 200px; height: 330px; display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; }
+.checklist { left: var(--edge); right: var(--edge); top: 200px; height: 330px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
 .check { display: flex; flex-direction: column; gap: 18px; padding: 28px; border-radius: 22px; font-size: 26px; font-weight: 500;
   background: var(--glass); backdrop-filter: var(--glass-blur); border: 1px solid var(--chalk-line); transition: background 0.2s; }
 .check:hover { background: rgb(11 31 92 / 0.5); }
@@ -100,3 +100,33 @@
 .ticks span { padding: 10px 18px; border-radius: 99px; font-size: 15px; background: rgb(11 31 92 / 0.45); border: 1px solid var(--chalk-line); }
 .ticks .fix { background: var(--fault); }
 .start .actions { left: 250px; } .start-game { background: var(--volt) !important; padding: 0 70px; height: 68px; font-size: 22px; }
+
+/* Camera position: walk, check the proposed layout from above, save. */
+.position-live { display: contents; } .position-live > * { position: absolute; }
+.feedback.position { grid-template-columns: 2.4fr 1fr; height: 150px; }
+.position .instruction ol { margin: 6px 0 0; padding-left: 22px; font-size: 16px; line-height: 1.5; color: var(--chalk-soft); }
+.position .instruction li b { background: var(--volt); color: var(--cobalt-deep); }
+.position-problem { margin: 0; color: var(--chalk); font-weight: 600; } .position-problem::before { content: "! "; color: var(--fault); }
+.position-done { margin: 0; color: var(--volt); font-weight: 600; }
+.height-field { display: grid; align-content: start; gap: 6px; font-size: 15px; color: var(--chalk-soft); }
+.height-field input { width: 110px; height: 52px; padding: 0 12px; border: 1px solid var(--chalk-line); border-radius: 12px; background: rgb(255 255 255 / 0.08); color: var(--chalk); font: 600 26px var(--font-text); }
+.height-field input:focus { outline: 2px solid var(--volt); border-color: transparent; }
+.height-field small { font-size: 13px; }
+.walk-title { margin: 0 0 10px; font-size: 18px; font-weight: 600; }
+.walk-bar { position: relative; height: 12px; border-radius: 6px; background: var(--chalk-line); overflow: hidden; }
+.walk-bar em { position: absolute; inset: 0 auto 0 0; background: var(--volt); transition: width 0.3s linear; }
+.chips { display: flex; gap: 10px; margin: 12px 0 0; }
+.seen { padding: 4px 12px; border-radius: 999px; font-size: 14px; font-weight: 600; }
+.seen.yes { background: rgb(200 240 40 / 0.2); color: var(--volt); } .seen.no { background: rgb(255 26 0 / 0.2); color: var(--chalk); }
+.proposal { left: 250px; right: var(--edge); top: 124px; bottom: 124px; z-index: 4; display: grid; grid-template-columns: 1fr 1fr; gap: 40px; align-items: center;
+  padding: 30px 40px; border-radius: 20px; background: var(--cobalt-deep); box-shadow: 0 20px 60px rgb(11 31 92 / 0.5); }
+.proposal.saved { grid-template-columns: 1fr; text-align: center; }
+.proposal h2 { margin: 0 0 18px; font: 600 40px/1 var(--font-text); letter-spacing: -0.03em; }
+.proposal .metric { padding: 12px 0; border-bottom: 1px solid var(--chalk-line); }
+.plan svg { width: 100%; max-height: 560px; }
+.plan .view { fill: rgb(200 240 40 / 0.18); stroke: var(--volt); stroke-width: 1.5; }
+.plan .body { fill: var(--chalk); }
+.plan .walker { fill: var(--fault); }
+.plan text { fill: var(--chalk); font: 600 15px var(--font-text); text-anchor: middle; }
+.position .actions .button { cursor: pointer; user-select: none; }
+.position .actions .button.pending { animation: pending-pulse 1s ease-in-out infinite; }

@@ -81,6 +81,9 @@ class UmpireHandler(BaseHTTPRequestHandler):
             else:
                 self.live_judge.disarm()
             return self.send_json({"watching": self.live_judge.is_armed})
+        if path == "/calibration/position":  # walk, check the proposed layout, save it
+            self.calibration.position.act(body.get("action"), body.get("height_cm"))
+            return self.send_json(self.calibration.position.snapshot())
         match = LENS.fullmatch(path)
         if not match:
             return self.send_error(404)

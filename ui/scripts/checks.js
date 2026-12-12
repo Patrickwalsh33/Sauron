@@ -3,8 +3,6 @@
 export const LIMITS = Object.freeze({
   lensRmsPx: 0.5, // accept.max_rms_px
   lensCoverage: 0.75, // accept.min_coverage
-  courtPointPx: 2.0, // pose.max_error_px
-  heightErrorM: 0.01, // height.max_error_m
   camerasApartMs: 1.0, // the two cameras must expose within 1 ms of each other
   readingsAgreeM: 0.01, // the replay readings agree when they are within 1 cm of each other
 });
@@ -32,35 +30,19 @@ export function lensCheck(lens) {
   return lens.rms_px <= LIMITS.lensRmsPx && lens.coverage >= LIMITS.lensCoverage ? GOOD : FIX;
 }
 
-/** The worst court point of one camera, in pixels, or null without data. */
-export const worstPointPx = (court) => (court?.points?.length ? Math.max(...court.points.map((point) => point.error_px)) : null);
-
-/** One camera's court position: every clicked point within 2 px. */
-export function courtCheck(court) {
-  const worst = worstPointPx(court);
-  if (worst === null) return TODO;
-  return worst <= LIMITS.courtPointPx ? GOOD : FIX;
-}
-
-/** The height check: the ball measured within 1 cm at every height that has been measured. */
-function heightCheck(height) {
-  const measured = (height?.heights ?? []).filter((step) => step.error_m != null);
-  if (!measured.length) return TODO;
-  if (measured.some((step) => Math.abs(step.error_m) > LIMITS.heightErrorM)) return FIX;
-  return measured.length === height.heights.length ? GOOD : TODO;
-}
+/** Camera position: saved from a body walk, for both cameras. */
+const positionCheck = (position) => (position?.calibrated ? GOOD : TODO);
 
 /** Each setup step's state, from GET /status and GET /calibration (either may be null). */
 export function setupProgress(status, calibration) {
   return {
     cameras: camerasCheck(status),
     lens: combine(SIDES.map((side) => lensCheck(calibration?.lens?.[side]))),
-    court: combine(SIDES.map((side) => courtCheck(calibration?.court?.[side]))),
-    height: heightCheck(calibration?.height),
+    position: positionCheck(calibration?.position),
   };
 }
 
-/** How many setup checks pass, out of four. */
+/** How many setup checks pass, out of three. */
 export const checksPassed = (progress) => Object.values(progress).filter((state) => state === GOOD).length;
 
 /**
