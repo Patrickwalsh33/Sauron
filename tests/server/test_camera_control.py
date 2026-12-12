@@ -37,12 +37,15 @@ class FakePi:
             name: 0 for name in [*mode_controls(CFG, "calibrate"), *mode_controls(CFG, "game")]
         }
         self.modes = ModeControl(self.camera, CFG, camera_id, "game", available)
-        self.socket = zmq.Context.instance().socket(zmq.REP)
-        self.socket.bind(control_endpoint(self.stream))
-        threading.Thread(target=self.modes.serve, args=(self.socket,), daemon=True).start()
+        socket = zmq.Context.instance().socket(zmq.REP)
+        socket.bind(control_endpoint(self.stream))
+        self.stop = threading.Event()
+        self.thread = threading.Thread(target=self.modes.serve, args=(socket, self.stop))
+        self.thread.start()
 
     def close(self):
-        self.socket.close(linger=0)
+        self.stop.set()
+        self.thread.join()
 
 
 class ControlTest(unittest.TestCase):
