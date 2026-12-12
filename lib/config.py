@@ -117,6 +117,11 @@ class LiveServeSettings(JsonRecord):
     max_serve_s: float
     seconds_before_first_sighting: float
     seconds_after_last_sighting: float
+    hit_min_px_s: float  # the hit: the ball at least this fast (raw pixels a second)...
+    hit_speedup: float  # ...and this many times faster than just before (a bounce comes off slower)
+    hit_max_turn_deg: float  # the two sightings after the hit head the same way (not a false jump)
+    seconds_before_hit: float  # judged from here (the drop and bounce)...
+    seconds_after_hit: float  # ...to here; the serve ends this long after the hit
 
 
 @dataclass(frozen=True)

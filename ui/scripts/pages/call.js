@@ -1,6 +1,6 @@
 // The live call: one big gauge ring in the centre with the call inside, the word under it, a tap on each side.
 // Each moment has its own sky and a blurred player behind everything (Ready, Fault, Legal, Your call, Not judging).
-import { describeCall, needleDegrees, serveLabel, serveOnScreen } from "../call.js";
+import { describeCall, needleDegrees, serveLabel, serveOnScreen, watchingText } from "../call.js";
 import { SIDES } from "../checks.js";
 import { SOURCES } from "../sources.js";
 import { cameraFeed, escapeHtml, gauge, sideName } from "./parts.js";
@@ -36,7 +36,7 @@ function tapButtons(kind, serve) {
 function statusLine(state, serve, kind, viewer) {
   const label = serve ? `Serve ${serve.number} · ${serveLabel(serve.serveNumber)}` : `Serve ${state.serves.length + 1} · ${serveLabel(state.serveNumber)}`;
   const [health, look, toggle] = kind === "off" ? ["Not connected", "lost", ""]
-    : state.isWatching ? ["Watching for the serve", "watching", '<b data-action="pause">Cancel</b>']
+    : state.isWatching ? [watchingText(state), "watching", '<b data-action="pause">Cancel</b>']
     : ["Not watching", "paused", ""]; // the big Ready tap arms it
   return `<span class="health ${look}"><i class="dot"></i>${health}${viewer ? "" : toggle}</span><span class="serve-label">${label}</span>`;
 }
@@ -49,7 +49,7 @@ const watchingCameras = (overlays) => SIDES.map((side) => `<div class="watch-cam
 export function render(state, { viewer = false } = {}) {
   const latest = state.serves.at(-1) ?? null;
   const serve = serveOnScreen(latest, state.nowS);
-  const words = describeCall({ serve, isLinked: state.isLinked, serveNumber: state.serveNumber, lastServe: latest, isWatching: state.isWatching });
+  const words = describeCall({ serve, isLinked: state.isLinked, serveNumber: state.serveNumber, lastServe: latest, isWatching: state.isWatching, watchStage: state.watchStage, sightings: state.sightings });
   const kind = words.kind;
   const needle = serve && ["fault", "legal"].includes(kind) ? needleDegrees(serve.verdict) : null;
   const cameras = viewer || kind !== "waiting" ? "" : watchingCameras(state.overlays);

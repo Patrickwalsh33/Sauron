@@ -56,12 +56,18 @@ function lastCallText(serve) {
  * The words for one moment of the call screen. serve is the one on screen (null for Ready); lastServe the latest one.
  * kind is the scene: "waiting" (Ready), "legal", "fault", "decide" (Sauron can't tell) or "off" (no link to the server).
  */
-export function describeCall({ serve, isLinked, serveNumber, lastServe = null, isWatching = true }) {
+export function describeCall({ serve, isLinked, serveNumber, lastServe = null, isWatching = true, watchStage = null, sightings = 0 }) {
   if (!isLinked) {
     return { kind: "off", word: "Not judging", detail: "Call serves yourself", reason: "No link to the Sauron server · serves are not being judged" };
   }
   if (!serve && !isWatching) {
     return { kind: "paused", word: "Press Ready", detail: "Then serve", reason: "Sauron judges the next serve after Ready, then waits for Ready again" };
+  }
+  if (!serve && watchStage === "judging") {
+    return { kind: "waiting", word: "Judging…", detail: "Looking at every frame", reason: "The serve is over · the call comes in a few seconds" };
+  }
+  if (!serve && watchStage === "ball moving") {
+    return { kind: "waiting", word: "Ball moving", detail: watchingText({ watchStage, sightings }).split(" · ")[1], reason: "Sauron sees the ball · judging once it stops" };
   }
   if (!serve) {
     const reason = lastServe ? lastCallText(lastServe) : "Nothing to do · Sauron calls the next serve";
@@ -94,3 +100,10 @@ export function shortReason(reasons = []) {
 
 /** True when the contact was within 2 cm of the waist: worth a second look. */
 export const isCloseCall = (verdict) => verdict.margin_m != null && Math.abs(verdict.margin_m) < CLOSE_CALL_M;
+
+/** What Sauron is doing after Ready, as the server reports it. */
+export function watchingText({ watchStage, sightings }) {
+  if (watchStage === "judging") return "Judging the serve…";
+  if (watchStage === "ball moving") return `Ball moving · ${sightings} sighting${sightings === 1 ? "" : "s"}`;
+  return "Watching for the serve";
+}

@@ -19,6 +19,7 @@ from server.detect import live_ball
 from server.detect.live import LiveDetectors
 from server.ingest import control
 from server.ingest.feeds import small
+from server.publish.clips import clip_mp4
 from server.publish.live_judge import LiveJudge, session_judge_maker
 from server.publish.live_pose import pose_overlay
 from server.publish.store import SERVE_FILE
@@ -29,6 +30,7 @@ HEARTBEAT_S = 15  # a comment line now and then, so a closed screen is noticed a
 
 
 LIVE = re.compile(r"/cameras/(left|right)/live\.mjpg")
+CLIP = re.compile(r"/serves/([\w-]+)/clip/(left|right)\.mp4")
 LENS = re.compile(r"/calibration/lens/(left|right)")
 LENS_ACTIONS = {"start", "calibrate", "reset"}
 LIVE_DETECTORS = {"ball": live_ball.start}
@@ -55,7 +57,9 @@ class UmpireHandler(BaseHTTPRequestHandler):
         if path == "/cameras/mode":
             return self.send_json({"cameras": control.ask_all(self.calibration.feeds.streams)})
         if path == "/watching":  # armed by Ready: judging the next serve
-            return self.send_json({"watching": self.live_judge.is_armed})
+            return self.send_json(self.live_judge.progress())
+        if match := CLIP.fullmatch(path):
+            return self.clip(*match.groups())
         return self.ui_file()
 
     def do_POST(self):
@@ -80,7 +84,7 @@ class UmpireHandler(BaseHTTPRequestHandler):
                 self.live_judge.arm()
             else:
                 self.live_judge.disarm()
-            return self.send_json({"watching": self.live_judge.is_armed})
+            return self.send_json(self.live_judge.progress())
         if path == "/calibration/position":  # walk, check the proposed layout, save it
             self.calibration.position.act(body.get("action"), body.get("height_cm"))
             return self.send_json(self.calibration.position.snapshot())
@@ -146,6 +150,36 @@ class UmpireHandler(BaseHTTPRequestHandler):
                 self.wfile.flush()
         except (BrokenPipeError, ConnectionResetError):
             pass  # screen closed or moved to another page
+
+    def clip(self, serve_id, side):
+        """A judged serve's camera clip as MP4 (made on first ask, a few seconds); 404 if none."""
+        folder = self.verdicts.serves / serve_id
+        if not (folder / SERVE_FILE).is_file() or not (folder / "replay").is_dir():
+            return self.send_error(404)
+        try:
+            body = clip_mp4(folder, side).read_bytes()
+        except (OSError, KeyError, ValueError) as error:  # no frames, or a camera not set up
+            return self.send_error(404, str(error))
+        start, end = 0, len(body) - 1  # a byte range, so browsers can seek and loop the video
+        ranged = re.fullmatch(r"bytes=(\d*)-(\d*)", self.headers.get("Range") or "")
+        if ranged and ranged[1]:
+            start, end = int(ranged[1]), min(int(ranged[2] or end), end)
+        elif ranged and ranged[2]:  # bytes=-N: the last N bytes
+            start = max(len(body) - int(ranged[2]), 0)
+        if ranged and not ranged[1] and not ranged[2]:
+            ranged = None
+        self.send_response(206 if ranged else 200)
+        self.send_header("Content-Type", "video/mp4")
+        self.send_header("Accept-Ranges", "bytes")
+        if ranged:
+            self.send_header("Content-Range", f"bytes {start}-{end}/{len(body)}")
+        self.send_header("Content-Length", str(end - start + 1))
+        self.end_headers()
+        try:
+            self.wfile.write(body[start : end + 1])
+        except (BrokenPipeError, ConnectionResetError):
+            pass  # the browser had enough and closed it
+        return None
 
     def ui_file(self):
         name = self.path.split("?", 1)[0].lstrip("/") or "index.html"

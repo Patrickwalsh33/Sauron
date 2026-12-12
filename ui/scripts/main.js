@@ -18,6 +18,7 @@ import { fitStage } from "./stage.js";
 
 const PAGES = { welcome, setup, cameras: setup, lens: setup, position: setup, start: setup, call, replay, live: liveView, serves: servesPage };
 const STATUS_REFRESH_MS = 2000;
+const WATCH_REFRESH_MS = 500;
 const page = document.querySelector("#page");
 const menu = document.querySelector("#menu");
 const MENU_ROUTE = { cameras: "setup", lens: "setup", position: "setup", start: "setup" }; // setup steps light up Setup
@@ -29,7 +30,7 @@ function currentState() {
   const [route, side, serveId] = location.hash.slice(1).split("/").map(decodeURIComponent);
   return {
     route: Object.hasOwn(PAGES, route) ? route : "welcome", side: side || "left", serveId,
-    isLinked: app.link === "connected", isWatching: app.watching !== false, serves: loadServes(), serveNumber: loadServeNumber(), overlays: loadOverlays(),
+    isLinked: app.link === "connected", isWatching: app.watching !== false, watchStage: app.watchStage, sightings: app.sightings, serves: loadServes(), serveNumber: loadServeNumber(), overlays: loadOverlays(),
     status: app.status, serverPingMs: app.serverPingMs, calibration: app.calibration, progress: setupProgress(app.status, app.calibration), renders: app.renders,
     nowS: Date.now() / 1000,
   };
@@ -164,8 +165,9 @@ async function refreshReadings() {
   const [[status, serverPingMs], calibration, recording] = await Promise.all([timedStatus, fetchJson(SOURCES.calibration), fetchJson(SOURCES.watching)]);
   const watching = recording?.watching ?? null; // null until the server says: today it always records
   const changed = JSON.stringify([status, calibration]) !== JSON.stringify([app.status, app.calibration]);
-  const watchingChanged = watching !== app.watching;
-  Object.assign(app, { status, calibration, watching, serverPingMs: status ? serverPingMs : null }); // this screen to the server
+  const [watchStage, sightings] = [recording?.stage ?? null, recording?.sightings ?? 0]; // watching, ball moving, judging
+  const watchingChanged = watching !== app.watching || watchStage !== app.watchStage || sightings !== app.sightings;
+  Object.assign(app, { status, calibration, watching, watchStage, sightings, serverPingMs: status ? serverPingMs : null }); // this screen to the server
   const route = currentState().route;
   if ((changed && ["welcome", "setup", "cameras", "start", "live"].includes(route)) || (watchingChanged && route === "call")) draw();
 }
@@ -201,3 +203,5 @@ draw();
 playIntro(document.querySelector(".intro"));
 connect();
 setInterval(refreshReadings, STATUS_REFRESH_MS);
+// While Ready is on, ask more often, so "Ball moving" and "Judging" show as they happen.
+setInterval(() => app.watching && currentState().route === "call" && refreshReadings(), WATCH_REFRESH_MS);

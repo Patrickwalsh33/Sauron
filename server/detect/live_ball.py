@@ -20,6 +20,7 @@ MARK_RADIUS_PX = 16
 NS_PER_S = 1_000_000_000
 TRAIL_S = 0.75
 GAP_S = 0.25  # no sighting for this long breaks the line (a lost ball); runs are ~0.17 s apart
+TOO_FAST_PX_S = 8000.0  # a jump faster than this is a false sighting, not the ball: no line
 FASTEST_PX_S = 3000.0  # full-size frame pixels a second drawn red; tune to the serve speeds seen
 
 
@@ -68,10 +69,11 @@ def draw_ball(picture, trail: Trail, scale):
     for older, newer in zip(trail.sightings, trail.sightings[1:], strict=False):
         gap_s = (newer.t_ns - older.t_ns) / NS_PER_S
         a, b = at(older), at(newer)
-        if gap_s > GAP_S or math.dist(a, b) < 2:  # a gap, or a ball lying still
+        speed = math.dist(older.uv, newer.uv) / gap_s
+        if gap_s > GAP_S or speed > TOO_FAST_PX_S or math.dist(a, b) < 2:  # gap, jump or still
             continue
         fade = max(1 - (trail.now_ns - newer.t_ns) / (TRAIL_S * NS_PER_S), 0.0)
-        colour = speed_colour(math.dist(older.uv, newer.uv) / gap_s)
+        colour = speed_colour(speed)
         blend_line(picture, a, b, colour, 2 + round(4 * fade), 0.2 + 0.8 * fade)
     newest = trail.sightings[-1]
     if trail.now_ns - newest.t_ns > GAP_S * NS_PER_S:
