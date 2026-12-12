@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { describeCall, isCloseCall, needleDegrees, serveOnScreen, shortReason, waistText } from "../scripts/call.js";
+import { describeCall, isCloseCall, needleDegrees, serveOnScreen, shortReason, waistText, watchingText } from "../scripts/call.js";
 
 const fault = { serveNumber: 1, umpireCall: null, verdict: { result: "FAULT", margin_m: -0.092, reasons: ["contact 9.2 cm above the waist"] } };
 const legal = { serveNumber: 2, umpireCall: null, verdict: { result: "LEGAL", margin_m: 0.108, reasons: [] } };
@@ -85,4 +85,12 @@ test("a serve Sauron saw no hit in says No serve and keeps the serve number", ()
   assert.equal(words.kind, "noserve");
   assert.equal(words.word, "No serve");
   assert.equal(words.reason, "No strike after a bounce");
+});
+
+test("after Ready the status says what Sauron is doing", () => {
+  assert.equal(watchingText({ watchStage: "watching", sightings: 0 }), "Watching for the serve");
+  assert.equal(watchingText({ watchStage: "ball moving", sightings: 1 }), "Ball moving · 1 sighting");
+  assert.equal(watchingText({ watchStage: "ball moving", sightings: 12 }), "Ball moving · 12 sightings");
+  assert.equal(watchingText({ watchStage: "judging", sightings: 12 }), "Judging the serve…");
+  assert.equal(watchingText({ watchStage: null, sightings: 0 }), "Watching for the serve"); // an older server
 });

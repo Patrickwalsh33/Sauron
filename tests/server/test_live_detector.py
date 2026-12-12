@@ -84,3 +84,9 @@ class TrailTest(unittest.TestCase):
         draw_ball(picture, Trail(moving, 500_000_000), scale=1.0)
         self.assertTrue(picture[300, 150].any())  # 0 -> 20 ms: drawn
         self.assertFalse(picture[300, 350].any())  # 20 -> 500 ms: a gap, not drawn
+
+    def test_a_jump_no_ball_could_make_draws_no_line(self):
+        picture = np.zeros((480, 640, 3), np.uint8)
+        jump = (sighting(0, 100.0), sighting(20, 600.0))  # 500 px in 20 ms: 25000 px/s
+        draw_ball(picture, Trail(jump, 20_000_000), scale=1.0)
+        self.assertFalse(picture[300, 350].any())

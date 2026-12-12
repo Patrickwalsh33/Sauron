@@ -94,3 +94,10 @@ export function shortReason(reasons = []) {
 
 /** True when the contact was within 2 cm of the waist: worth a second look. */
 export const isCloseCall = (verdict) => verdict.margin_m != null && Math.abs(verdict.margin_m) < CLOSE_CALL_M;
+
+/** What Sauron is doing after Ready, as the server reports it. */
+export function watchingText({ watchStage, sightings }) {
+  if (watchStage === "judging") return "Judging the serve…";
+  if (watchStage === "ball moving") return `Ball moving · ${sightings} sighting${sightings === 1 ? "" : "s"}`;
+  return "Watching for the serve";
+}
