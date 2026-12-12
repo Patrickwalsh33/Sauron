@@ -144,10 +144,12 @@ class Decoder:
 
     def _frames(self, decoded) -> list[Frame]:
         frames = []
-        for f in decoded:
-            header = self.headers.pop(f.pts, None)
+        for picture in decoded:
+            header = self.headers.pop(picture.pts, None)
             if header is not None:  # no header means we can't time the frame: drop it
-                frames.append(Frame(header=header, image=f.to_ndarray(format="bgr24")))
+                # The Pi encodes Rec.709 but the stream does not say so; read as BT.601 it turns green.
+                bgr = picture.reformat(format="bgr24", src_colorspace="ITU709", dst_colorspace="ITU709")
+                frames.append(Frame(header=header, image=bgr.to_ndarray()))
         return frames
 
 
