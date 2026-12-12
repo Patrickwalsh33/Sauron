@@ -62,12 +62,15 @@ function startStreams(root) {
 const playingFeeds = () => new Map([...page.querySelectorAll("img[data-stream]")]
   .filter((stream) => stream.getAttribute("src") === stream.dataset.stream).map((stream) => [stream.dataset.stream, stream.closest(".feed")]));
 
-/** Put each still-playing picture back in place of the new copy of its feed. */
+/** Put each still-playing picture back in place of the new copy of its feed, and close the rest:
+ * Chrome keeps a removed picture's stream open until memory clean-up, and each holds one of six. */
 function keepPlaying(playing) {
   for (const stream of page.querySelectorAll("img[data-stream]")) {
     const feed = playing.get(stream.dataset.stream);
     if (feed) stream.closest(".feed").replaceWith(feed);
+    playing.delete(stream.dataset.stream);
   }
+  for (const feed of playing.values()) feed.querySelector("img[data-stream]").src = "";
 }
 
 let readyTimer;
