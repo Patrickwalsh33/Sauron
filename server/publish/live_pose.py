@@ -53,7 +53,7 @@ def pose_overlay(side: str):
         """`picture`, with the skeleton the model found most recently.
 
         The model (~0.2-0.3 s) runs beside the picture, never in front of it: the live picture
-        stays at STREAM_FPS and the skeleton follows one model run behind.
+        keeps the camera's frame rate and the skeleton follows one model run behind.
         """
         with lock:
             start, found = not latest["busy"], latest["found"]

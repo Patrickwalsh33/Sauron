@@ -16,7 +16,6 @@ from server.ingest.recording import SessionRecorder
 SIDES = ("left", "right")
 FPS_WINDOW = 46  # frames behind the measured frame rate: about the last second
 CONNECTED_S = 2.0  # a camera silent for longer than this counts as disconnected
-STREAM_FPS = 10  # the screens only need to follow the action, not every frame
 STREAM_WIDTH = 960
 JPEG_QUALITY = 80
 RECENT_FRAMES = 3  # the most frames in a row a live detector looks at once (WASB takes 3)
@@ -163,22 +162,22 @@ class CameraFeeds:
         return {"cameras": cameras, "cameras_apart_ms": None, "serve_area_in_view": None}
 
     def shared(self, side, frame):
-        """(frame, JPEG) every screen shows now: made at most STREAM_FPS times a second however
-        many screens watch; the first to ask after that makes the next from `frame`."""
+        """(frame, JPEG) every screen shows now: one JPEG per frame however many screens watch;
+        the first to ask for a new frame makes it."""
         with self.shared_lock:
             made = self.shared_jpeg.get(side)
-            if made is None or time.monotonic() - made[2] >= 1 / STREAM_FPS:
-                made = (frame, to_jpeg(small(frame.image)), time.monotonic())
+            if made is None or made[0] is not frame:
+                made = (frame, to_jpeg(small(frame.image)))
                 self.shared_jpeg[side] = made
-            return made[0], made[1]
+            return made
 
     def jpegs(self, side, draw=None, timeout=15.0):
-        """JPEGs of the live picture at up to STREAM_FPS. With `draw` (image -> image) this screen
+        """JPEGs of the live picture, every frame the camera sends (46 fps): a screen that falls
+        behind skips to the newest frame. With `draw` (image -> image) this screen
         gets a picture of its own, such as the lens overlay; without it, the shared one.
         Yields None when the camera is silent for `timeout`, so the caller can check its screen."""
         last = None
         while True:
-            started = time.monotonic()
             frame = self.next_frame(side, last, timeout)
             if frame is None:
                 yield None
@@ -188,4 +187,3 @@ class CameraFeeds:
             else:
                 last, jpeg = frame, to_jpeg(draw(frame.image))
             yield jpeg
-            time.sleep(max(0.0, 1 / STREAM_FPS - (time.monotonic() - started)))  # the rest of it
