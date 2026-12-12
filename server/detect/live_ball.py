@@ -1,6 +1,6 @@
 """The ball on the live camera pictures: WASB on each camera's last 3 frames, marked on screen.
 
-Needs torch: pip install -e ".[ball]".
+Needs torch: uv sync installs it.
 """
 
 import cv2
