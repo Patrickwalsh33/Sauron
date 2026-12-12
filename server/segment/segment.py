@@ -1,27 +1,8 @@
-"""Stage 3: find each serve in the stream and cut a clip around it (architecture §7, #18).
-
-A cheap watcher, so the heavy stages (ball detector, pose, fit) only run on 1-2 s per serve:
-
-1. Only the box behind the service line is watched (floor up to roi_height_m), projected into
-   each camera's image with its pose, on frames shrunk by `downscale`.
-2. Each frame, the ball is the biggest ball-shaped yellow blob that differs from a running
-   background (stage 4's colour/shape filter), so a ball lying still doesn't count.
-3. A serve starts with a drop then a bounce: the ball moves down the image min_fall_frames
-   running, then up min_rise_frames running. Carrying or rolling a ball rarely does that.
-4. It ends when the ball has left the box (crossed the service line after the hit) for
-   end_missing_frames, or max_serve_s after the drop.
-
-Either camera can trigger; triggers within merge_s are one serve. Each serve's clip runs from
-seconds_before_drop before the drop to seconds_after_service_line after the end, from both
-cameras:
-    python main.py segment data/sessions/<session> --out data/serves
-"""
+"""Find serve windows from a falling ball, its bounce and its exit from the service box."""
 
 import argparse
 import pathlib
 from collections.abc import Iterable
-
-import numpy as np
 
 from lib.config import (
     BallDetectionSettings,
@@ -36,6 +17,7 @@ from lib.contracts import CameraId, Frame
 from server.segment.watcher import ServeWatcher as ServeWatcher
 from server.segment.watcher import roi_mask as roi_mask
 from server.segment.watcher import scaled as scaled
+from server.sync.arrival import ArrivalClock
 
 NS_PER_S = 1_000_000_000
 
@@ -83,27 +65,24 @@ def find_serves(
     the median timestamp difference to the reference camera's latest frame is the offset.
     ponytail: tens of ms accurate, plenty for merge_s and 0.5 s padding; not for 3D sync.
     """
-    last_ns: dict[CameraId, int] = {}
-    differences: dict[CameraId, list[int]] = {cam: [] for cam in cameras}
-    ref = sorted(cameras)[0]
     watchers = {
         cam: ServeWatcher(
             roi_mask(c, court, settings.roi_height_m, settings.downscale), ball, settings
         )
         for cam, c in cameras.items()
     }
+
+    clock = ArrivalClock(list(cameras))
     for frame in frames:
-        cam, t = frame.header.camera_id, frame.header.sensor_timestamp_ns
-        if cam not in watchers:
-            continue
-        watchers[cam].feed(frame)
-        last_ns[cam] = t
-        if ref in last_ns:
-            differences[cam].append(last_ns[ref] - t)
-    for w in watchers.values():
-        w.finish()
+        watcher = watchers.get(frame.header.camera_id)
+        if watcher is not None:
+            watcher.feed(frame)
+            if offsets_ns is None:
+                clock.observe(frame.header)
     if offsets_ns is None:
-        offsets_ns = {c: int(np.median(d)) if d else 0 for c, d in differences.items()}
+        offsets_ns = clock.offsets_ns()
+    for watcher in watchers.values():
+        watcher.finish()
     return merge({c: w.serves for c, w in watchers.items()}, offsets_ns, settings)
 
 

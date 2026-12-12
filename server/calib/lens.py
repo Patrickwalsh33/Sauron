@@ -164,9 +164,13 @@ def main():
     if not args.recording:
         p.error("give a recording, or --print-board")
 
+    calibrate_recordings(args.recording, args.camera_id, args.out, settings)
+
+
+def calibrate_recordings(recordings, camera_id, out, settings):
     board = make_board(settings["board"])
-    frames = itertools.chain.from_iterable(frames_from(r) for r in args.recording)
-    frames = (f for f in frames if f.header.camera_id == args.camera_id)
+    frames = itertools.chain.from_iterable(frames_from(r) for r in recordings)
+    frames = (f for f in frames if f.header.camera_id == camera_id)
     first = next(frames)
     image_size = (first.image.shape[1], first.image.shape[0])
     views = select_views(itertools.chain([first], frames), board, settings["selection"], image_size)
@@ -186,9 +190,9 @@ def main():
     print(f"distortion {np.round(d, 4)}")
     print(f"coverage {cover:.0%} of the image")
 
-    out = args.out or CONFIG_DIR / "cameras" / f"{args.camera_id}.yaml"
-    pose, note = existing_or_planned_pose(out, args.camera_id)
-    write_camera_yaml(out, args.camera_id, image_size, result, note, pose)
+    out = out or CONFIG_DIR / "cameras" / f"{camera_id}.yaml"
+    pose, note = existing_or_planned_pose(out, camera_id)
+    write_camera_yaml(out, camera_id, image_size, result, note, pose)
     print(f"wrote {out} (pose: {note})")
 
     problems = failures(result, cover, settings["accept"])
