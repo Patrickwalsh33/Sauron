@@ -10,8 +10,8 @@ from lib.contracts import BallDetection2D
 from server.detect.live import LiveDetector
 from server.ingest.feeds import CameraFeeds
 
-WEIGHTS = CONFIG_DIR.parent / "data" / "models" / "wasb_tennis.pth.tar"
-MIN_SCORE = 0.5  # heatmap peak below this is not a ball
+WEIGHTS = CONFIG_DIR.parent / "data" / "models" / "wasb_finetuned_kitchen.pth.tar"
+MIN_SCORE = 0.9  # heatmap peak below this is not a ball; the fine-tuned model is cleanest here
 YELLOW = (40, 240, 200)  # BGR
 MARK_RADIUS_PX = 16
 
@@ -31,12 +31,17 @@ def start(feeds: CameraFeeds) -> LiveDetector:
     from server.detect.wasb_network import FRAMES_IN
 
     if not WEIGHTS.exists():  # data/ is not in git: each machine downloads the weights once
-        raise FileNotFoundError(f"WASB weights not found at {WEIGHTS} (WASB-SBDT's tennis model)")
+        raise FileNotFoundError(
+            f"WASB weights not found at {WEIGHTS} (WASB fine-tuned on our labelled clip)"
+        )
     device = fastest_torch_device()
 
     def make_finder(side):
         """This camera's WASB: frames -> the ball in the newest one, or None."""
-        detector = WasbBallDetector(load_wasb_network(str(WEIGHTS), device), MIN_SCORE, device)
+        network = load_wasb_network(str(WEIGHTS), device)
+        if device != "cpu":  # half precision: twice as fast on the GPU, scores move < 0.03
+            network = network.half()
+        detector = WasbBallDetector(network, MIN_SCORE, device)
         return lambda frames: detector.detect(frames)[-1]  # the ball in the newest frame
 
     return LiveDetector(feeds, make_finder, draw_ball, frames_in=FRAMES_IN)

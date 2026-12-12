@@ -21,7 +21,7 @@ IMAGENET_STD_RGB = np.array([0.229, 0.224, 0.225])
 
 def input_transform(image_width_px: int, image_height_px: int) -> np.ndarray:
     """Return the 2x3 affine taking a camera image into the network input, centred, aspect kept."""
-    scale = INPUT_WIDTH_PX / max(image_width_px, image_height_px)
+    scale = min(INPUT_WIDTH_PX / image_width_px, INPUT_HEIGHT_PX / image_height_px)
     return np.array(
         [
             [scale, 0, INPUT_WIDTH_PX / 2 - scale * image_width_px / 2],
@@ -112,12 +112,14 @@ class WasbBallDetector:
         self.network = network
         self.min_score = min_score
         self.device = device
+        self.dtype = next(network.parameters()).dtype  # float16 when the network was halved
 
     def heatmaps(self, images: list[np.ndarray], transform: np.ndarray) -> np.ndarray:
         """Return the 3 ball heatmaps (0-1) for 3 consecutive images."""
         with torch.no_grad():
-            logits = self.network(network_input(images, transform).to(self.device))
-        return logits.sigmoid()[0].cpu().numpy()
+            inputs = network_input(images, transform).to(self.device, self.dtype)
+            logits = self.network(inputs)
+        return logits.sigmoid()[0].float().cpu().numpy()
 
     def detect_camera(self, frames: list[Frame]) -> list[BallDetection2D | None]:
         """Return the ball in each of one camera's frames, in order."""
