@@ -8,179 +8,30 @@ test and is skipped.
 """
 
 from collections.abc import Sequence
-from dataclasses import dataclass
-from enum import StrEnum
-from itertools import pairwise
 
 import numpy as np
 
-from lib.ballistics import NANOSECONDS_PER_SECOND, position_at, velocity_at
+from lib.ballistics import NANOSECONDS_PER_SECOND
 from lib.config import CourtConfig, HitRuleSettings
-from lib.contracts import BallDetection2D, CameraId, Joint, SegmentKind, Skeleton3D
-from lib.geometry import distance_to_sight_line_m
-from server.fuse.ballistic_fit import BallFit
-from server.fuse.track_split import Y_AXIS, Z_AXIS, BreakKind, TrackBreak, TrackSplit
+from lib.contracts import CameraId, Joint, Skeleton3D
+from server.contact.flight_rules import free_flight_rule, height_rule
+from server.contact.flight_rules import has_lost_frames as has_lost_frames
+from server.contact.rule_results import HitDecision, RuleResult, RuleStatus
+from server.contact.strike import (
+    Strike,
+    detections_after,
+    find_strike,
+    outgoing_flight,
+    separation_speed_m_per_s,
+    speed_gain_toward_net_m_per_s,
+)
+from server.contact.strike import ends_on_the_floor as ends_on_the_floor
+from server.contact.strike import first_two_sightings_by_camera as first_two_sightings_by_camera
+from server.contact.strike import strike_speed_m_per_s as strike_speed_m_per_s
+from server.fuse.track_split import Y_AXIS, BreakKind, TrackBreak, TrackSplit
 
 MILLISECONDS_PER_SECOND = 1000
 WRIST_JOINTS = (Joint.LEFT_WRIST, Joint.RIGHT_WRIST)
-
-
-class RuleStatus(StrEnum):
-    PASS = "PASS"
-    FAIL = "FAIL"
-    SKIP = "SKIP"
-
-
-@dataclass(frozen=True)
-class RuleResult:
-    """One rule's outcome and a sentence explaining it."""
-
-    status: RuleStatus
-    explanation: str
-
-    def as_reason(self) -> str:
-        """Return the line written into the verdict's reasons."""
-        return f"{self.status} {self.explanation}"
-
-
-@dataclass(frozen=True, eq=False)
-class HitDecision:
-    """Whether the serve has a valid racket hit, the flights around it, and every rule's reason."""
-
-    is_hit: bool
-    drop: BallFit | None
-    post_bounce: BallFit | None
-    outgoing: BallFit | None
-    hit_break: TrackBreak | None
-    reasons: list[str]
-    first_detection_after_hit_ns: int | None = None
-
-
-@dataclass(frozen=True, eq=False)
-class Strike:
-    """A post-bounce flight that ends with the ball leaving its path sharply, as a racket does."""
-
-    post_bounce_index: int
-    hit_break: TrackBreak
-    first_detection_after_ns: int
-    speed_change_m_per_s: float
-
-
-def detections_after(track: TrackSplit, t_ns: int) -> list[BallDetection2D]:
-    """Return every detection after t_ns, fitted into a later flight or not, in time order."""
-    later = [detection for detection in track.unfitted_detections if detection.t_ns > t_ns]
-    for fit in track.segments:
-        later += [detection for detection in fit.inliers + fit.outliers if detection.t_ns > t_ns]
-    return sorted(later, key=lambda detection: detection.t_ns)
-
-
-def outgoing_flight(track: TrackSplit, post_bounce_index: int) -> BallFit | None:
-    """Return the flight after the hit if both cameras saw enough of it to fit, else None."""
-    next_index = post_bounce_index + 1
-    if next_index < len(track.segments):
-        candidate = track.segments[next_index]
-        if candidate.segment.kind is SegmentKind.OUTGOING:
-            return candidate
-    return None
-
-
-def first_two_sightings_by_camera(
-    later: list[BallDetection2D], settings: HitRuleSettings
-) -> dict[CameraId, list[BallDetection2D]]:
-    """Return up to the first two detections per camera soon after the post-bounce flight."""
-    window_end_ns = later[0].t_ns + settings.strike_window_s * NANOSECONDS_PER_SECOND
-    sightings: dict[CameraId, list[BallDetection2D]] = {}
-    for detection in later:
-        camera_sightings = sightings.setdefault(detection.camera_id, [])
-        if detection.t_ns <= window_end_ns and len(camera_sightings) < 2:
-            camera_sightings.append(detection)
-    return sightings
-
-
-def separation_speed_m_per_s(
-    post_bounce: BallFit,
-    later: list[BallDetection2D],
-    projections: dict[CameraId, np.ndarray],
-    settings: HitRuleSettings,
-) -> float | None:
-    """Return how fast the ball moves away from the post-bounce curve just after it ends.
-
-    Each sighting puts the ball on its camera's line of sight; between a camera's first two
-    sightings, the growth of that line's distance from the curve over the time between them is
-    how fast the ball leaves the curve, whenever the change happened. None without two sightings
-    from any camera.
-    """
-    speeds = []
-    for camera_id, sightings in first_two_sightings_by_camera(later, settings).items():
-        if len(sightings) < 2:
-            continue
-        distances_m = [
-            distance_to_sight_line_m(
-                projections[camera_id], sighting.uv, position_at(post_bounce.segment, sighting.t_ns)
-            )
-            for sighting in sightings
-        ]
-        seconds_between = (sightings[1].t_ns - sightings[0].t_ns) / NANOSECONDS_PER_SECOND
-        speeds.append((distances_m[1] - distances_m[0]) / seconds_between)
-    return max(speeds) if speeds else None
-
-
-def speed_gain_toward_net_m_per_s(earlier: BallFit, later: BallFit) -> float:
-    """Return the speed toward the net (+Y) gained from the end of one flight to the next."""
-    return float(
-        velocity_at(later.segment, later.segment.t_start_ns)[Y_AXIS]
-        - velocity_at(earlier.segment, earlier.segment.t_end_ns)[Y_AXIS]
-    )
-
-
-def ends_on_the_floor(track: TrackSplit, index: int, max_bounce_height_m: float) -> bool:
-    """Return whether the flight at index ends in a bounce rather than in the air."""
-    if index < len(track.breaks):
-        return track.breaks[index].kind is BreakKind.BOUNCE
-    end = track.segments[index].segment
-    return position_at(end, end.t_end_ns)[Z_AXIS] <= max_bounce_height_m
-
-
-def strike_speed_m_per_s(
-    track: TrackSplit,
-    index: int,
-    projections: dict[CameraId, np.ndarray],
-    settings: HitRuleSettings,
-) -> float | None:
-    """Return how sharply the ball's motion changed at the end of the flight at index.
-
-    From two sightings in one camera when there are any; otherwise from the outgoing flight,
-    when both cameras saw enough of it to fit. None when neither is available.
-    """
-    post_bounce = track.segments[index]
-    later = detections_after(track, post_bounce.segment.t_end_ns)
-    if not later:
-        return None
-    separation_speed = separation_speed_m_per_s(post_bounce, later, projections, settings)
-    if separation_speed is not None:
-        return separation_speed
-    outgoing = outgoing_flight(track, index)
-    return None if outgoing is None else speed_gain_toward_net_m_per_s(post_bounce, outgoing)
-
-
-def find_strike(
-    track: TrackSplit,
-    projections: dict[CameraId, np.ndarray],
-    settings: HitRuleSettings,
-    max_bounce_height_m: float,
-) -> Strike | None:
-    """Return the first post-bounce flight that ends in a strike, or None if none does."""
-    for index, fit in enumerate(track.segments):
-        is_post_bounce = fit.segment.kind is SegmentKind.POST_BOUNCE
-        if not is_post_bounce or ends_on_the_floor(track, index, max_bounce_height_m):
-            continue
-        speed = strike_speed_m_per_s(track, index, projections, settings)
-        if speed is not None and speed >= settings.min_strike_speed_change_m_per_s:
-            first_after_ns = detections_after(track, fit.segment.t_end_ns)[0].t_ns
-            t_ns = (fit.segment.t_end_ns + first_after_ns) // 2
-            hit_break = TrackBreak(BreakKind.HIT, t_ns, position_at(fit.segment, t_ns))
-            return Strike(index, hit_break, first_after_ns, speed)
-    return None
 
 
 def no_hit_result() -> RuleResult:
@@ -204,59 +55,6 @@ def bounce_rule(bounce: TrackBreak | None, court: CourtConfig) -> RuleResult:
             f"(y = {court.service_line_y_m:.2f} m)",
         )
     return RuleResult(RuleStatus.PASS, f"bounce behind the service line at y = {bounce_y_m:.2f} m")
-
-
-def has_lost_frames(
-    frame_times_ns: Sequence[int], start_ns: int, end_ns: int, max_spacing_s: float
-) -> bool:
-    """Return whether no frame was decoded for longer than max_spacing_s from start to end."""
-    times_ns = [start_ns, *sorted(t for t in frame_times_ns if start_ns < t < end_ns), end_ns]
-    max_spacing_ns = max_spacing_s * NANOSECONDS_PER_SECOND
-    return any(later - earlier > max_spacing_ns for earlier, later in pairwise(times_ns))
-
-
-def free_flight_rule(
-    gap_start_ns: int,
-    gap_end_ns: int,
-    settings: HitRuleSettings,
-    frame_times_ns: Sequence[int] | None,
-) -> RuleResult:
-    """Return whether the ball goes straight from free flight to being struck.
-
-    A long gap is a carry only if frames kept arriving through it. Frames lost on the network
-    (ingest then waits for the next keyframe) leave a gap too, and that is skipped instead.
-    """
-    gap_s = (gap_end_ns - gap_start_ns) / NANOSECONDS_PER_SECOND
-    gap_ms = gap_s * MILLISECONDS_PER_SECOND
-    max_gap_s = settings.max_gap_between_flights_s
-    if (
-        gap_s > max_gap_s
-        and frame_times_ns is not None
-        and has_lost_frames(frame_times_ns, gap_start_ns, gap_end_ns, max_gap_s)
-    ):
-        return RuleResult(
-            RuleStatus.SKIP,
-            f"{gap_ms:.0f} ms between the flights, but frames were lost there: "
-            "a carry can't be told from a strike",
-        )
-    if gap_s > max_gap_s:
-        return RuleResult(
-            RuleStatus.FAIL,
-            f"{gap_ms:.0f} ms between the post-bounce flight and the next sighting: "
-            "the ball was carried, not struck",
-        )
-    return RuleResult(RuleStatus.PASS, f"ball in free flight up to the hit ({gap_ms:.0f} ms gap)")
-
-
-def height_rule(hit_break: TrackBreak, settings: HitRuleSettings) -> RuleResult:
-    """Return whether the hit is high enough above the floor to be a racket strike."""
-    height_m = hit_break.position[Z_AXIS]
-    if height_m < settings.min_break_height_m:
-        return RuleResult(
-            RuleStatus.FAIL,
-            f"hit height {height_m:.2f} m is below {settings.min_break_height_m:.2f} m",
-        )
-    return RuleResult(RuleStatus.PASS, f"hit height {height_m:.2f} m")
 
 
 def strike_result(strike: Strike) -> RuleResult:
