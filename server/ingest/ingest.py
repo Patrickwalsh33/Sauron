@@ -48,9 +48,8 @@ class FrameBuffer:
     def add(self, frame: Frame):
         frames = self.frames[frame.header.camera_id]
         frames.append(frame)
-        while frames[-1].header.sensor_timestamp_ns - frames[0].header.sensor_timestamp_ns > (
-            self.span_ns
-        ):
+        oldest_allowed_ns = frame.header.sensor_timestamp_ns - self.span_ns
+        while frames[0].header.sensor_timestamp_ns < oldest_allowed_ns:
             frames.popleft()
 
     def between(self, camera: str, t0_ns: int, t1_ns: int) -> list[Frame]:

@@ -1,11 +1,4 @@
-"""Stage 6 hit rules: find the serve's racket hit in the split track, or say why there is none.
-
-The hit is the first post-bounce flight that ends in a strike: the ball's velocity changes
-sharply at the break. Both cameras fit the post-bounce flight up to contact; the strike only
-needs the first detection after it in whichever camera still sees the ball, so the ball can
-leave the frame straight after. A bounce-and-catch routine before the serve fails the strike
-test and is skipped.
-"""
+"""Apply the serve rules to the first racket strike after a bounce."""
 
 from collections.abc import Sequence
 
@@ -176,6 +169,12 @@ def check_hit(
     frames lost at the hit can't be told from a carried ball.
     """
     strike = find_strike(track, projections, settings, max_bounce_height_m)
+    return assess_strike(track, strike, projections, court, settings, skeleton, frame_times_ns)
+
+
+def assess_strike(
+    track, strike, projections, court, settings, skeleton, frame_times_ns
+) -> HitDecision:
     if strike is None:
         return HitDecision(False, None, None, None, None, [no_hit_result().as_reason()])
     results = hit_rule_results(

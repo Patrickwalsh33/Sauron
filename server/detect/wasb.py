@@ -63,6 +63,21 @@ def to_image_uv(uv: tuple[float, float], transform: np.ndarray) -> tuple[float, 
     return float(u), float(v)
 
 
+def detection_from_heatmap(frame, heatmap, transform, min_score) -> BallDetection2D | None:
+    found = ball_in_heatmap(heatmap, min_score)
+    if found is None:
+        return None
+    u, v, confidence = found
+    return BallDetection2D(
+        camera_id=frame.header.camera_id,
+        # The session runner converts sensor time to the shared clock.
+        t_ns=frame.header.sensor_timestamp_ns,
+        uv=to_image_uv((u, v), transform),
+        confidence=confidence,
+        blur_vec=None,
+    )
+
+
 def load_wasb_network(weights_path: str, device: str) -> WasbNetwork:
     """Return the network with WASB's published weights, ready to run on device."""
     checkpoint = torch.load(weights_path, map_location="cpu", weights_only=True)
@@ -112,19 +127,11 @@ class WasbBallDetector:
         for start in window_starts(len(frames)):
             group = frames[start : start + FRAMES_IN]
             for offset, heatmap in enumerate(self.heatmaps([f.image for f in group], transform)):
-                found = ball_in_heatmap(heatmap, self.min_score)
-                if found is None:
-                    continue
-                u, v, confidence = found
-                frame = group[offset]
-                detections[start + offset] = BallDetection2D(
-                    camera_id=frame.header.camera_id,
-                    # The session runner converts sensor time to the shared clock.
-                    t_ns=frame.header.sensor_timestamp_ns,
-                    uv=to_image_uv((u, v), transform),
-                    confidence=confidence,
-                    blur_vec=None,
+                detection = detection_from_heatmap(
+                    group[offset], heatmap, transform, self.min_score
                 )
+                if detection is not None:
+                    detections[start + offset] = detection
         return detections
 
     def detect(self, frames: list[Frame]) -> list[BallDetection2D | None]:

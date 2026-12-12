@@ -1,9 +1,4 @@
-"""Stage 4 ball: find the ball in each camera frame, behind one interface (architecture §7).
-
-OpenCvBallDetector: pixels that differ from the clip's median background AND are ball yellow,
-grouped into blobs; a blob counts if its width is a ball's diameter and it is round enough (a
-short blur streak passes, a long one doesn't). The biggest such blob is the ball.
-"""
+"""Detect a moving yellow ball against each camera's median background."""
 
 import collections
 import math

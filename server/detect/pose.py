@@ -36,10 +36,7 @@ class PoseModel(Protocol):
 def most_confident_person(
     people_points: np.ndarray, people_scores: np.ndarray, min_person_confidence: float
 ) -> tuple[np.ndarray, np.ndarray] | None:
-    """Return the points and scores of the person with the highest mean score, or None.
-
-    shortcut: assumes the most confident person is the server; revisit when the partner is in view.
-    """
+    """Use mean joint confidence to select the presumed server."""
     if len(people_points) == 0:
         return None
     person_confidences = np.mean(people_scores, axis=1)
