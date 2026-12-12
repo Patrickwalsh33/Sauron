@@ -81,13 +81,16 @@ class LiveJudge:
     def follow_ball(self, serve: LiveServe) -> bool:
         """Feed live sightings to `serve`; True once it is over, False if Ready was cancelled."""
         ball = self.start_ball()
+        fed_ns = dict.fromkeys(SIDES, -1)  # each camera's newest sighting fed to the serve
         while self.is_armed:
             now_s = time.monotonic()
             for side in SIDES:
                 ball.watched_at[side] = now_s  # keep WASB running with no screen open
-                sighting = ball.latest(side)
-                if sighting is not None:
-                    serve.add(sighting, now_s)
+                trail = ball.latest(side)  # the ball trail on screen: every frame's sighting
+                for sighting in trail.sightings if trail else ():
+                    if sighting.t_ns > fed_ns[side]:
+                        serve.add(sighting, now_s)
+                        fed_ns[side] = sighting.t_ns
             if serve.is_over(now_s):
                 return True
             time.sleep(POLL_S)

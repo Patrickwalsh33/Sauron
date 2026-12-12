@@ -8,6 +8,7 @@ import unittest
 
 from lib.config import load_judge_config
 from lib.contracts import BallDetection2D, CameraId
+from server.detect.live_ball import Trail
 from server.ingest.feeds import CameraFeeds
 from server.publish.live_judge import LiveJudge
 
@@ -26,7 +27,8 @@ class MovingBall:
             return None
         self.calls += 1
         uv = (100.0 + 20.0 * self.calls, 300.0)
-        return BallDetection2D(CameraId.SIDE_LEFT, self.calls * FRAME_NS, uv, 0.95, None)
+        sighting = BallDetection2D(CameraId.SIDE_LEFT, self.calls * FRAME_NS, uv, 0.95, None)
+        return Trail((sighting,), sighting.t_ns)
 
 
 def live_judge(folder: pathlib.Path, ball, judged: list) -> LiveJudge:

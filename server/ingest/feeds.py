@@ -18,7 +18,7 @@ FPS_WINDOW = 46  # frames behind the measured frame rate: about the last second
 CONNECTED_S = 2.0  # a camera silent for longer than this counts as disconnected
 STREAM_WIDTH = 960
 JPEG_QUALITY = 80
-RECENT_FRAMES = 3  # the most frames in a row a live detector looks at once (WASB takes 3)
+RECENT_FRAMES = 12  # 0.26 s: a live detector looks at every frame since its last run, if it can
 PING_EVERY_S = 2.0  # as often as the screens ask for /status
 
 
