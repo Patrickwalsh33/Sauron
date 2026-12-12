@@ -7,7 +7,13 @@ from lib.config import HitRuleSettings
 from lib.contracts import BallDetection2D, CameraId, SegmentKind
 from lib.geometry import distance_to_sight_line_m
 from server.fuse.ballistic_fit import BallFit
-from server.fuse.track_split import Y_AXIS, Z_AXIS, BreakKind, TrackBreak, TrackSplit
+from server.fuse.track_split import (
+    Z_AXIS,
+    BreakKind,
+    TrackBreak,
+    TrackSplit,
+    horizontal_speed_gain_m_per_s,
+)
 
 
 @dataclass(frozen=True, eq=False)
@@ -79,11 +85,11 @@ def separation_speed_m_per_s(
     return max(speeds) if speeds else None
 
 
-def speed_gain_toward_net_m_per_s(earlier: BallFit, later: BallFit) -> float:
-    """Return the speed toward the net (+Y) gained from the end of one flight to the next."""
-    return float(
-        velocity_at(later.segment, later.segment.t_start_ns)[Y_AXIS]
-        - velocity_at(earlier.segment, earlier.segment.t_end_ns)[Y_AXIS]
+def speed_gain_m_per_s(earlier: BallFit, later: BallFit) -> float:
+    """Return the speed across the floor gained from the end of one flight to the next."""
+    return horizontal_speed_gain_m_per_s(
+        velocity_at(earlier.segment, earlier.segment.t_end_ns),
+        velocity_at(later.segment, later.segment.t_start_ns),
     )
 
 
@@ -114,7 +120,7 @@ def strike_speed_m_per_s(
     if separation_speed is not None:
         return separation_speed
     outgoing = outgoing_flight(track, index)
-    return None if outgoing is None else speed_gain_toward_net_m_per_s(post_bounce, outgoing)
+    return None if outgoing is None else speed_gain_m_per_s(post_bounce, outgoing)
 
 
 def find_strike(

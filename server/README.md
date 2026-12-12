@@ -11,8 +11,8 @@ Sauron detects the padel ball in each camera and fits a 3D flight path to the ob
 ## Run the whole pipeline on a recorded session
 
 ```
-python main.py run data/sessions/<session> --waist-offset-m 0.12          # with pose (needs onnxruntime)
-python main.py run data/sessions/<session> --waist-offset-m 0.12 --no-pose
+python main.py run data/sessions/<session>            # with pose (needs onnxruntime)
+python main.py run data/sessions/<session> --no-pose
 ```
 
 It finds the serves (stage 3), then for each one detects the ball and the body (stage 4), fits the flights and skeleton, applies the hit rules, finds the contact and judges it (stages 5-7), and writes `data/serves/<session>_serveNNN/serve.json` plus a `replay/` clip (stage 8). [Session runner](run_session.py)

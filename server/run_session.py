@@ -1,6 +1,6 @@
 """Offline runner (#25): one command turns a recorded session into per-serve verdict folders.
 
-    python main.py run data/sessions/<session> --waist-offset-m 0.12 [--no-pose]
+    python main.py run data/sessions/<session> [--no-pose]
 
 Stage 3 finds the serves; then, per serve: decode its frames, stage 4 ball detection and pose,
 stage 5 skeleton, stages 5-7 (server.pipeline), and stage 8 saves serve.json and a replay clip.
@@ -61,11 +61,9 @@ def replay_window(window: Window, config: JudgeConfig) -> Window:
 class SessionJudge:
     cameras: Mapping[CameraId, CameraConfig]
     offsets_ns: Mapping[CameraId, int]
-    court: CourtConfig
     config: JudgeConfig
     detector: BallDetector
     pose_models: Mapping[CameraId, PoseModel] | None
-    waist_offset_m: float
 
     def judge_clip(self, serve_id: str, clip: Sequence[Frame]) -> ServeRecord:
         camera_projections = projections(dict(self.cameras))
@@ -83,27 +81,9 @@ class SessionJudge:
             detections,
             skeletons,
             camera_projections,
-            self.court,
             self.config,
-            self.waist_offset_m,
             frame_times,
         )
-
-
-def judge_clip(
-    serve_id: str,
-    clip: Sequence[Frame],
-    cameras: Mapping[CameraId, CameraConfig],
-    offsets_ns: Mapping[CameraId, int],
-    court: CourtConfig,
-    config: JudgeConfig,
-    detector: BallDetector,
-    pose_models: Mapping[CameraId, PoseModel] | None,
-    waist_offset_m: float,
-) -> ServeRecord:
-    """Return every stage's output and the verdict for one serve's frames."""
-    judge = SessionJudge(cameras, offsets_ns, court, config, detector, pose_models, waist_offset_m)
-    return judge.judge_clip(serve_id, clip)
 
 
 def run_session(
@@ -114,7 +94,6 @@ def run_session(
     config: JudgeConfig,
     detector: BallDetector,
     pose_models: Mapping[CameraId, PoseModel] | None,
-    waist_offset_m: float,
 ) -> list[pathlib.Path]:
     """Judge every serve in the session; return the serve folders written under out."""
     headers = (message.header for message in replay(session))
@@ -122,7 +101,7 @@ def run_session(
     windows = find_serves(
         frames_from(session), cameras, court, config.ball_detection, config.segmentation, offsets_ns
     )
-    judge = SessionJudge(cameras, offsets_ns, court, config, detector, pose_models, waist_offset_m)
+    judge = SessionJudge(cameras, offsets_ns, config, detector, pose_models)
     folders = []
     clips = serve_clips(frames_from(session), windows)
     for serve_number, (window, clip) in enumerate(zip(windows, clips, strict=True), 1):
@@ -164,12 +143,6 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("session", type=pathlib.Path, help="a recorded session folder")
     parser.add_argument("--out", type=pathlib.Path, default=pathlib.Path("data/serves"))
-    parser.add_argument(
-        "--waist-offset-m",
-        type=float,
-        required=True,
-        help="the server's waist above their hip midpoint, measured at the start",
-    )
     parser.add_argument("--no-pose", action="store_true", help="skip pose: verdicts lack a waist")
     arguments = parser.parse_args()
     config, cameras = load_judge_config(), load_camera_configs()
@@ -181,7 +154,6 @@ def main() -> None:
         config,
         load_ball_detector(),
         load_pose_models(list(cameras), config, arguments.no_pose),
-        arguments.waist_offset_m,
     )
     for folder in folders:
         print(f"{folder.name}: {load_verdict_line(folder)}")

@@ -13,7 +13,7 @@ from server.contact.strike import find_strike as find_strike
 from server.contact.strike import first_two_sightings_by_camera as first_two_sightings_by_camera
 from server.contact.strike import outgoing_flight as outgoing_flight
 from server.contact.strike import separation_speed_m_per_s as separation_speed_m_per_s
-from server.contact.strike import speed_gain_toward_net_m_per_s as speed_gain_toward_net_m_per_s
+from server.contact.strike import speed_gain_m_per_s as speed_gain_m_per_s
 from server.contact.strike import strike_speed_m_per_s as strike_speed_m_per_s
 from server.fuse.track_split import Z_AXIS, TrackBreak
 

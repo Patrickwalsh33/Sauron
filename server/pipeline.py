@@ -8,7 +8,7 @@ from collections.abc import Sequence
 
 import numpy as np
 
-from lib.config import CourtConfig, JudgeConfig
+from lib.config import JudgeConfig
 from lib.contracts import BallDetection2D, CameraId, Skeleton3D
 from server.contact.contact import find_contact
 from server.contact.hit_rules import assess_strike, find_strike
@@ -24,9 +24,7 @@ def run_serve(
     detections: list[BallDetection2D],
     skeletons: Sequence[Skeleton3D],
     projections: dict[CameraId, np.ndarray],
-    court: CourtConfig,
     config: JudgeConfig,
-    waist_offset_m: float,
     frame_times_ns: Sequence[int] | None = None,
 ) -> ServeRecord:
     """Return every stage's output for one serve, ending in its verdict.
@@ -40,9 +38,7 @@ def run_serve(
     body_at_hit = None
     if strike is not None:
         body_at_hit = skeleton_at(skeletons, strike.hit_break.t_ns, max_frame_gap_ns)
-    hit = assess_strike(
-        track, strike, projections, court, config.hit_rules, body_at_hit, frame_times_ns
-    )
+    hit = assess_strike(track, strike, projections, config.hit_rules, body_at_hit, frame_times_ns)
     contact = None
     if hit.is_hit:
         min_frames = config.hit_rules.min_outgoing_frames_for_intersection
@@ -54,7 +50,7 @@ def run_serve(
         body_at_contact = skeleton_at(skeletons, contact.t_ns, max_frame_gap_ns)
     waist_m, is_foot_on_ground = None, None
     if body_at_contact is not None:
-        waist_m = waist_height_m(body_at_contact, waist_offset_m)
+        waist_m = waist_height_m(body_at_contact, config.skeleton.waist_share_of_hip_to_shoulder)
         is_foot_on_ground = foot_on_ground(
             body_at_contact, config.verdict.max_ankle_height_on_ground_m
         )

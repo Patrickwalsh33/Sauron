@@ -8,7 +8,6 @@ import numpy as np
 from lib.camera import planned_cameras
 from lib.config import (
     BallFitSettings,
-    CourtConfig,
     HitRuleSettings,
     TrackSplitSettings,
 )
@@ -28,7 +27,7 @@ SPLIT_SETTINGS = TrackSplitSettings(
     min_detections_to_start_segment=6,
     consecutive_misses_for_break=2,
     max_bounce_height_m=0.15,
-    min_hit_speed_toward_net_m_per_s=8.0,
+    min_hit_speed_gain_m_per_s=8.0,
 )
 HIT_SETTINGS = HitRuleSettings(
     min_break_height_m=0.3,
@@ -40,7 +39,6 @@ HIT_SETTINGS = HitRuleSettings(
     max_wrist_distance_m=0.7,
     min_outgoing_frames_for_intersection=3,
 )
-COURT = CourtConfig(width_m=10.0, net_y_m=10.0, service_line_distance_from_net_m=6.95)
 WIDE_LENS = CaptureSettings(focal_length_px=525.0)
 # The stock OV5647 lens as calibrated on side_right (#11): f = 1117 px.
 STOCK_LENS = CaptureSettings(focal_length_px=1117.0)
@@ -62,7 +60,7 @@ def judge_hit(scenario, settings=WIDE_LENS, skeleton=None):
         for detection in camera_detections
     ]
     track = split_track(detections, projections, FIT_SETTINGS, SPLIT_SETTINGS)
-    decision = check_hit(track, projections, COURT, HIT_SETTINGS, MAX_BOUNCE_HEIGHT_M, skeleton)
+    decision = check_hit(track, projections, HIT_SETTINGS, MAX_BOUNCE_HEIGHT_M, skeleton)
     return serve, decision
 
 
@@ -121,11 +119,10 @@ class NotAServeTest(unittest.TestCase):
                     self.assertFalse(decision.is_hit)
                     self.assertNotEqual(failed_reasons(decision), [])
 
-    def test_bounce_in_front_of_the_service_line(self):
+    def test_a_bounce_anywhere_on_the_floor_counts(self):
         in_front = replace(ServeScenario(), release_position_m=(1.5, 3.4, 1.0))
         _, decision = judge_hit(in_front)
-        self.assertFalse(decision.is_hit)
-        self.assertIn("service line", " ".join(failed_reasons(decision)))
+        self.assertTrue(decision.is_hit, decision.reasons)
 
     def test_hit_too_low(self):
         _, decision = judge_hit(replace(ServeScenario(), contact_height_m=0.2))
@@ -250,7 +247,6 @@ def judge_with_lost_frames(scenario, settings, frame_times_known):
     return check_hit(
         track,
         projections,
-        COURT,
         HIT_SETTINGS,
         MAX_BOUNCE_HEIGHT_M,
         frame_times_ns=decoded_ns if frame_times_known else None,
@@ -284,7 +280,6 @@ class LostFramesTest(unittest.TestCase):
             decision = check_hit(
                 track,
                 projections,
-                COURT,
                 HIT_SETTINGS,
                 MAX_BOUNCE_HEIGHT_M,
                 frame_times_ns=decoded_frame_times_ns(serve, settings),

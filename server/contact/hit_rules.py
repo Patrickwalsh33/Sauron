@@ -5,7 +5,7 @@ from collections.abc import Sequence
 import numpy as np
 
 from lib.ballistics import NANOSECONDS_PER_SECOND
-from lib.config import CourtConfig, HitRuleSettings
+from lib.config import HitRuleSettings
 from lib.contracts import CameraId, Joint, Skeleton3D
 from server.contact.flight_rules import free_flight_rule, height_rule
 from server.contact.flight_rules import has_lost_frames as has_lost_frames
@@ -16,12 +16,12 @@ from server.contact.strike import (
     find_strike,
     outgoing_flight,
     separation_speed_m_per_s,
-    speed_gain_toward_net_m_per_s,
+    speed_gain_m_per_s,
 )
 from server.contact.strike import ends_on_the_floor as ends_on_the_floor
 from server.contact.strike import first_two_sightings_by_camera as first_two_sightings_by_camera
 from server.contact.strike import strike_speed_m_per_s as strike_speed_m_per_s
-from server.fuse.track_split import Y_AXIS, BreakKind, TrackBreak, TrackSplit
+from server.fuse.track_split import BreakKind, TrackBreak, TrackSplit
 
 MILLISECONDS_PER_SECOND = 1000
 WRIST_JOINTS = (Joint.LEFT_WRIST, Joint.RIGHT_WRIST)
@@ -36,18 +36,11 @@ def no_hit_result() -> RuleResult:
     )
 
 
-def bounce_rule(bounce: TrackBreak | None, court: CourtConfig) -> RuleResult:
-    """Return whether the hit follows a bounce behind the service line."""
+def bounce_rule(bounce: TrackBreak | None) -> RuleResult:
+    """Return whether the hit follows a bounce; anywhere on the floor counts (no court lines)."""
     if bounce is None or bounce.kind is not BreakKind.BOUNCE:
         return RuleResult(RuleStatus.FAIL, "the flight before the hit did not start with a bounce")
-    bounce_y_m = bounce.position[Y_AXIS]
-    if bounce_y_m >= court.service_line_y_m:
-        return RuleResult(
-            RuleStatus.FAIL,
-            f"bounce at y = {bounce_y_m:.2f} m is not behind the service line "
-            f"(y = {court.service_line_y_m:.2f} m)",
-        )
-    return RuleResult(RuleStatus.PASS, f"bounce behind the service line at y = {bounce_y_m:.2f} m")
+    return RuleResult(RuleStatus.PASS, "the ball bounced before the hit")
 
 
 def strike_result(strike: Strike) -> RuleResult:
@@ -59,11 +52,11 @@ def strike_result(strike: Strike) -> RuleResult:
 
 
 def carried_after_outgoing(track: TrackSplit, post_bounce_index: int) -> float | None:
-    """Return the speed gained toward the net by a fitted flight after the outgoing one, if any."""
+    """Return the speed gained by a fitted flight after the outgoing one, if any."""
     following_index = post_bounce_index + 2
     if following_index >= len(track.segments):
         return None
-    return speed_gain_toward_net_m_per_s(
+    return speed_gain_m_per_s(
         track.segments[post_bounce_index + 1], track.segments[following_index]
     )
 
@@ -96,7 +89,7 @@ def single_strike_rule(
     """Return whether the ball flies free after the hit instead of being sped up again.
 
     A carried ball keeps speeding up. After a fast outgoing flight fitted from both cameras,
-    that shows as a later flight gaining speed toward the net; after anything slower (the
+    that shows as a later flight gaining speed; after anything slower (the
     middle of a hand carry, say), as the ball soon leaving that flight's path.
     """
     if outgoing_flight(track, post_bounce_index) is not None:
@@ -134,7 +127,6 @@ def hit_rule_results(
     track: TrackSplit,
     strike: Strike,
     projections: dict[CameraId, np.ndarray],
-    court: CourtConfig,
     settings: HitRuleSettings,
     skeleton: Skeleton3D | None,
     frame_times_ns: Sequence[int] | None,
@@ -143,7 +135,7 @@ def hit_rule_results(
     index = strike.post_bounce_index
     post_bounce_end_ns = track.segments[index].segment.t_end_ns
     return [
-        bounce_rule(track.breaks[index - 1], court),
+        bounce_rule(track.breaks[index - 1]),
         free_flight_rule(
             post_bounce_end_ns, strike.first_detection_after_ns, settings, frame_times_ns
         ),
@@ -157,7 +149,6 @@ def hit_rule_results(
 def check_hit(
     track: TrackSplit,
     projections: dict[CameraId, np.ndarray],
-    court: CourtConfig,
     settings: HitRuleSettings,
     max_bounce_height_m: float,
     skeleton: Skeleton3D | None = None,
@@ -169,17 +160,13 @@ def check_hit(
     frames lost at the hit can't be told from a carried ball.
     """
     strike = find_strike(track, projections, settings, max_bounce_height_m)
-    return assess_strike(track, strike, projections, court, settings, skeleton, frame_times_ns)
+    return assess_strike(track, strike, projections, settings, skeleton, frame_times_ns)
 
 
-def assess_strike(
-    track, strike, projections, court, settings, skeleton, frame_times_ns
-) -> HitDecision:
+def assess_strike(track, strike, projections, settings, skeleton, frame_times_ns) -> HitDecision:
     if strike is None:
         return HitDecision(False, None, None, None, None, [no_hit_result().as_reason()])
-    results = hit_rule_results(
-        track, strike, projections, court, settings, skeleton, frame_times_ns
-    )
+    results = hit_rule_results(track, strike, projections, settings, skeleton, frame_times_ns)
     index = strike.post_bounce_index
     return HitDecision(
         is_hit=all(result.status is not RuleStatus.FAIL for result in results),

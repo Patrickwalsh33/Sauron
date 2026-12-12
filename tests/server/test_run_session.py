@@ -41,7 +41,6 @@ COURT = load_court_config()
 # The planned lenses make the ball 7-25 px across, so widen the default 7-17 px size filter.
 SMALL_BALL = replace(CONFIG.ball_detection, min_diameter_px=4, max_diameter_px=30)
 TEST_CONFIG = replace(CONFIG, ball_detection=SMALL_BALL)
-WAIST_OFFSET_M = 0.1
 # The stock OV5647 lens as calibrated on side_right (#11).
 CALIBRATED_STOCK_FOCAL_LENGTH_PX = 1117.0
 
@@ -186,7 +185,6 @@ class EndToEndTest(unittest.TestCase):
             TEST_CONFIG,
             OpenCvBallDetector(SMALL_BALL),
             pose_models,
-            WAIST_OFFSET_M,
         )
 
     def test_one_command_turns_a_session_into_a_serve_folder_with_a_contact(self):
@@ -209,7 +207,9 @@ class EndToEndTest(unittest.TestCase):
         (folder,) = self.run_pipeline("with_pose", pose_models)
         verdict = load_serve(folder).verdict
         self.assertIs(verdict.result, VerdictResult.LEGAL, verdict.reasons)
-        self.assertAlmostEqual(verdict.waist_height_m, 0.95 + WAIST_OFFSET_M, delta=0.03)
+        waist_share = CONFIG.skeleton.waist_share_of_hip_to_shoulder
+        expected_waist_m = 0.95 + waist_share * (1.45 - 0.95)  # hips to shoulders
+        self.assertAlmostEqual(verdict.waist_height_m, expected_waist_m, delta=0.03)
         self.assertTrue(verdict.foot_on_ground)
 
     def test_stock_lens_session_is_judged_up_to_contact_from_both_cameras(self):

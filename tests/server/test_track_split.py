@@ -19,7 +19,7 @@ SPLIT_SETTINGS = TrackSplitSettings(
     min_detections_to_start_segment=6,
     consecutive_misses_for_break=2,
     max_bounce_height_m=0.15,
-    min_hit_speed_toward_net_m_per_s=8.0,
+    min_hit_speed_gain_m_per_s=8.0,
 )
 WIDE_LENS_FOCAL_LENGTH_PX = 525.0
 WIDE_LENS = CaptureSettings(focal_length_px=WIDE_LENS_FOCAL_LENGTH_PX)
