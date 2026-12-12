@@ -24,7 +24,7 @@ test("a legal serve says play on with the height below the waist", () => {
 test("an uncertain serve hands the call to the umpire with the server's reason", () => {
   const words = describeCall({ serve: uncertain, isLinked: true, serveNumber: 1 });
   assert.equal(words.kind, "decide");
-  assert.equal(words.reason, "contact within 1.4 cm of the waist either way");
+  assert.equal(words.reason, "Contact within 1.4 cm of the waist either way");
 });
 
 test("the umpire's call replaces the server's and says so", () => {

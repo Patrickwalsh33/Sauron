@@ -85,7 +85,7 @@ export function describeCall({ serve, isLinked, serveNumber, lastServe = null, i
 export function shortReason(reasons = []) {
   const failed = reasons.find((reason) => !/^(PASS|SKIP) /.test(reason));
   if (!failed) return "Too close to call";
-  const words = failed.replace(/^\S+ /, "").split(/[:(]/)[0].trim();
+  const words = failed.replace(/^(FAIL|UNCERTAIN) /, "").split(/[:(]/)[0].trim();
   return words[0].toUpperCase() + words.slice(1);
 }
 
