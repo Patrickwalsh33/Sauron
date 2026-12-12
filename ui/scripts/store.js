@@ -16,7 +16,7 @@ export const saveOverlays = (overlays) => write(OVERLAYS_KEY, overlays);
 
 /** The serve number after a call: a fault on a 1st serve gives a 2nd; anything else that counts starts the next point. */
 export function nextServeNumber(serveNumber, call) {
-  if (call === "LET" || call === "UNCERTAIN") return serveNumber; // serve again, or the umpire still has to decide
+  if (["LET", "UNCERTAIN", "NOT_A_SERVE"].includes(call)) return serveNumber; // serve again, or the umpire still has to decide
   return call === "FAULT" && serveNumber === 1 ? 2 : 1;
 }
 

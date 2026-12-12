@@ -78,3 +78,11 @@ test("Your call gives the first rule that did not pass, in a few words", () => {
   assert.equal(shortReason(["PASS the ball bounced before the hit", "SKIP wrist distance not checked: no wrist", "UNCERTAIN waist height not measured"]), "Waist height not measured");
   assert.equal(shortReason([]), "Too close to call");
 });
+
+test("a serve Sauron saw no hit in says No serve and keeps the serve number", () => {
+  const noServe = { serve_id: "x", serveNumber: 2, verdict: { result: "NOT_A_SERVE", reasons: ["FAIL no strike after a bounce: none"] } };
+  const words = describeCall({ serve: noServe, isLinked: true, serveNumber: 2 });
+  assert.equal(words.kind, "noserve");
+  assert.equal(words.word, "No serve");
+  assert.equal(words.reason, "No strike after a bounce");
+});

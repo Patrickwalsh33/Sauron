@@ -78,6 +78,9 @@ export function describeCall({ serve, isLinked, serveNumber, lastServe = null, i
   if (call === "LET") {
     return { kind: "legal", word: "Let", detail: `Replay the ${serveLabel(serve.serveNumber)}`, reason: "Called by the umpire" };
   }
+  if (call === "NOT_A_SERVE") {
+    return { kind: "noserve", word: "No serve", detail: `Serve the ${serveLabel(serve.serveNumber)} again`, reason: shortReason(serve.verdict.reasons) };
+  }
   return { kind: "decide", word: "Your call", detail: "Sauron can't tell", reason: shortReason(serve.verdict.reasons) };
 }
 

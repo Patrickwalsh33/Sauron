@@ -15,6 +15,7 @@ function taps(kind, serve) {
   return {
     waiting: [["▶", "Replay last", replay], ["≡", "Serves", 'href="#serves"']],
     paused: [["●", "Ready", 'data-action="resume"'], ["≡", "Serves", 'href="#serves"']],
+    noserve: [["●", "Ready", 'data-action="resume"'], ["▶", "Replay", replay]],
     fault: [["▶", "Replay", replay], overrule],
     legal: [["▶", "Replay", replay], overrule],
     decide: [["✓", "Legal", 'data-call="LEGAL"'], ["✕", "Fault", 'data-call="FAULT"']],
@@ -56,7 +57,7 @@ export function render(state, { viewer = false } = {}) {
   return `<main class="call-page" data-scene="${kind}">
     <img class="player" src="assets/cutouts/${PLAYER[kind]}.png" alt="">
     <header class="status">${statusLine(state, serve, kind, viewer)}</header>
-    <div class="call-centre">${["waiting", "paused"].includes(kind) ? `<div class="watched-ball" data-ball data-follow></div>` : `<div class="call-ring">${gauge({ kind, needle })}<span class="symbol">${SYMBOL[kind]}</span></div>`}
+    <div class="call-centre">${["waiting", "paused", "noserve"].includes(kind) ? `<div class="watched-ball" data-ball data-follow></div>` : `<div class="call-ring">${gauge({ kind, needle })}<span class="symbol">${SYMBOL[kind]}</span></div>`}
       <h1 class="word">${words.word}</h1><p class="detail">${words.detail}</p><p class="reason">${escapeHtml(words.reason)}</p></div>
     ${controls}${cameras}${kind === "waiting" && !viewer ? WATCH_LINES : ""}<p class="saved-note" hidden></p></main>`;
 }
