@@ -9,7 +9,7 @@ sensor:
   fps: 46
 
 controls:
-  exposure_us: 1993        # short, to limit ball blur after the hit
+  exposure_us: 10000       # 10 ms: 2 ms was too dark in the demo room; one 50 Hz flicker cycle
   analogue_gain: 7.81      # near the ~8 noise limit: more light gives margin
   colour_gains: [1.285, 1.548] # [red, blue]; fixed so the ball colour stays constant
 
