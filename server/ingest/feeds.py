@@ -23,9 +23,13 @@ PING_EVERY_S = 2.0  # as often as the screens ask for /status
 
 
 def small(image):
-    """The picture scaled to STREAM_WIDTH wide, for the screens."""
+    """The picture scaled to STREAM_WIDTH wide, for the screens.
+
+    INTER_LINEAR: at 1296 -> 960 it looks the same as INTER_AREA, which was the server's biggest
+    CPU cost at 46 fps per camera per screen (2026-12-12).
+    """
     scale = STREAM_WIDTH / image.shape[1]
-    return cv2.resize(image, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
+    return cv2.resize(image, None, fx=scale, fy=scale, interpolation=cv2.INTER_LINEAR)
 
 
 def to_jpeg(image):

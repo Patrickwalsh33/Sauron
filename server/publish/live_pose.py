@@ -2,8 +2,11 @@
 
 import functools
 import threading
+import time
 
 from lib.config import JudgeConfig, load_judge_config
+
+SKELETONS_PER_S = 5  # live screens only (judging finds the body itself): about half the CPU
 
 
 class CameraPose:
@@ -15,6 +18,27 @@ class CameraPose:
         self.settings = settings
         self.model = RtmPoseModel(settings.pose)  # the GPU where there is one: half the CPU time
         self.lock = threading.Lock()  # the model reuses its last person boxes: one at a time
+        self.found = None  # the latest skeleton, shared by every screen on this camera
+        self.started_at = 0.0  # when the latest model run began
+        self.state_lock = threading.Lock()
+
+    def latest(self, picture):
+        """The latest skeleton; starts a model run on `picture` beside the caller if one is due.
+
+        At most SKELETONS_PER_S runs a second and one at a time, however many screens watch.
+        """
+        with self.state_lock:
+            due = time.monotonic() - self.started_at >= 1 / SKELETONS_PER_S
+            idle = not self.lock.locked()
+            if due and idle:
+                self.started_at = time.monotonic()
+                threading.Thread(target=self._find, args=(picture.copy(),), daemon=True).start()
+            return self.found
+
+    def _find(self, picture):
+        found = self.estimate(picture)
+        with self.state_lock:
+            self.found = found
 
     def estimate(self, picture):
         """The player's points and scores, moving to the CPU if this GPU cannot predict."""
@@ -41,25 +65,13 @@ def pose_overlay(side: str):
     pose = camera_pose(side)
     min_joint_confidence = pose.settings.skeleton.min_joint_confidence
 
-    latest = {"found": None, "busy": False}  # the last skeleton found, and a model run going
-    lock = threading.Lock()
-
-    def estimate(picture):
-        found = pose.estimate(picture)
-        with lock:
-            latest["found"], latest["busy"] = found, False
-
     def draw(image, picture):
         """`picture`, with the skeleton the model found most recently.
 
         The model (~0.2-0.3 s) runs beside the picture, never in front of it: the live picture
         keeps the camera's frame rate and the skeleton follows one model run behind.
         """
-        with lock:
-            start, found = not latest["busy"], latest["found"]
-            latest["busy"] = True
-        if start:
-            threading.Thread(target=estimate, args=(picture.copy(),), daemon=True).start()
+        found = pose.latest(picture)
         if found is None:
             return picture
         points, scores = found
