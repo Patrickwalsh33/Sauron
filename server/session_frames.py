@@ -1,4 +1,4 @@
-from collections.abc import Iterable, Iterator, Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import replace
 
 import numpy as np
@@ -8,39 +8,16 @@ from lib.config import (
     CameraConfig,
     JudgeConfig,
 )
-from lib.contracts import BallDetection2D, CameraId, Frame, FrameHeader, Keypoints2D, Skeleton3D
+from lib.contracts import BallDetection2D, CameraId, Frame, Keypoints2D, Skeleton3D
 from server.detect.pose import PoseModel, estimate_keypoints
 from server.fuse.skeleton import smooth_skeletons, triangulate_skeletons
 from server.publish.store import (
     NANOSECONDS_PER_SECOND,
 )
+from server.sync.arrival import arrival_offsets_ns as arrival_offsets_ns
 from server.sync.sync import frame_time_ns
 
 Window = dict[CameraId, tuple[int, int]]
-
-
-def arrival_offsets_ns(
-    headers: Iterable[FrameHeader], camera_ids: Sequence[CameraId]
-) -> dict[CameraId, int]:
-    """Return each camera's clock offset onto the first camera's clock, from arrival order.
-
-    Frames that arrive together were captured within a few ms, so the median timestamp
-    difference to the first camera's latest frame is the offset. ponytail: a server-recorded
-    session has no Pi clock sample yet; once it does, use sync.clock_offset_ns instead.
-    """
-    reference_id = sorted(camera_ids)[0]
-    latest_ns: dict[CameraId, int] = {}
-    differences_ns: dict[CameraId, list[int]] = {camera_id: [] for camera_id in camera_ids}
-    for header in headers:
-        latest_ns[header.camera_id] = header.sensor_timestamp_ns
-        if reference_id in latest_ns and header.camera_id in differences_ns:
-            differences_ns[header.camera_id].append(
-                latest_ns[reference_id] - header.sensor_timestamp_ns
-            )
-    return {
-        camera_id: int(np.median(differences)) if differences else 0
-        for camera_id, differences in differences_ns.items()
-    }
 
 
 def serve_clips(frames: Iterator[Frame], windows: Sequence[Window]) -> Iterator[list[Frame]]:

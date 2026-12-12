@@ -1,9 +1,4 @@
-"""Stage 4 ball: find the ball in each camera frame, behind one interface (architecture §7).
-
-OpenCvBallDetector: pixels that differ from the clip's median background AND are ball yellow,
-grouped into blobs; a blob counts if its width is a ball's diameter and it is round enough (a
-short blur streak passes, a long one doesn't). The biggest such blob is the ball.
-"""
+"""Detect a moving yellow ball against each camera's median background."""
 
 import collections
 import math
@@ -91,7 +86,7 @@ def find_ball(
     background: np.ndarray,
     settings: BallDetectionSettings,
     clock: FrameClock | None = None,
-):
+) -> BallDetection2D | None:
     """Return the ball in one frame, or None if no blob is ball-shaped.
 
     With a clock, t_ns is the server-clock time of the ball's own row (rolling shutter, #72).
