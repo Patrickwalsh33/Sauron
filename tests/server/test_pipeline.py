@@ -15,7 +15,7 @@ from tests.generators.synthetic_serve import (
     frame_times_ns,
     make_synthetic_serve,
 )
-from tests.server.test_hit_rules import COURT, FIT_SETTINGS, HIT_SETTINGS, SPLIT_SETTINGS, WIDE_LENS
+from tests.server.test_hit_rules import FIT_SETTINGS, HIT_SETTINGS, SPLIT_SETTINGS, WIDE_LENS
 
 CONFIG = replace(
     load_judge_config(),
@@ -23,7 +23,7 @@ CONFIG = replace(
     track_split=SPLIT_SETTINGS,
     hit_rules=HIT_SETTINGS,
 )
-WAIST_OFFSET_M = 0.06
+HIP_TO_SHOULDER_M = 0.5
 # The hitting wrist sits about a forearm-and-racket below and behind the contact.
 WRIST_FROM_CONTACT_M = np.array([0.0, -0.3, -0.45])
 ANKLE_ON_FLOOR_M = 0.1
@@ -42,8 +42,12 @@ def projections():
 def body_around(serve, waist_height_m: float, ankle_height_m: float) -> list[Skeleton3D]:
     """Return a still body, one skeleton per frame, with its wrist by the contact point."""
     contact_m = serve.contact_position
-    hip_height_m = waist_height_m - WAIST_OFFSET_M
+    waist_share = CONFIG.skeleton.waist_share_of_hip_to_shoulder
+    hip_height_m = waist_height_m - waist_share * HIP_TO_SHOULDER_M
+    shoulder_height_m = hip_height_m + HIP_TO_SHOULDER_M
     joints = {
+        Joint.LEFT_SHOULDER: np.array([contact_m[0] - 0.2, contact_m[1] - 0.4, shoulder_height_m]),
+        Joint.RIGHT_SHOULDER: np.array([contact_m[0] + 0.2, contact_m[1] - 0.4, shoulder_height_m]),
         Joint.LEFT_HIP: np.array([contact_m[0] - 0.15, contact_m[1] - 0.4, hip_height_m]),
         Joint.RIGHT_HIP: np.array([contact_m[0] + 0.15, contact_m[1] - 0.4, hip_height_m]),
         Joint.LEFT_ANKLE: np.array([contact_m[0] - 0.15, contact_m[1] - 0.4, ankle_height_m]),
@@ -66,9 +70,7 @@ def run(scenario=None, waist_above_contact_m=WAIST_CLEARANCE_M, ankle_m=ANKLE_ON
     if serve.contact_position is not None:
         waist_height_m = serve.contact_position[2] + waist_above_contact_m
         skeletons = body_around(serve, waist_height_m, ankle_m)
-    record = run_serve(
-        "serve-001", detections, skeletons, projections(), COURT, CONFIG, WAIST_OFFSET_M
-    )
+    record = run_serve("serve-001", detections, skeletons, projections(), CONFIG)
     return serve, record
 
 
@@ -94,9 +96,7 @@ class RunServeTest(unittest.TestCase):
     def test_without_a_skeleton_the_waist_is_unknown(self):
         serve = make_synthetic_serve(ServeScenario(), WIDE_LENS)
         detections = [detection for found in serve.detections.values() for detection in found]
-        record = run_serve(
-            "serve-001", detections, [], projections(), COURT, CONFIG, WAIST_OFFSET_M
-        )
+        record = run_serve("serve-001", detections, [], projections(), CONFIG)
         self.assertEqual(record.verdict.result, VerdictResult.UNCERTAIN)
 
     def test_a_throw_is_not_a_serve(self):

@@ -35,7 +35,7 @@ track_split:
   # A break this close to the floor while the ball is falling is a bounce, not a hit.
   max_bounce_height_m: 0.15
   # A break is a hit only if the ball gains at least this much speed toward the net (+Y).
-  min_hit_speed_toward_net_m_per_s: 8.0
+  min_hit_speed_gain_m_per_s: 8.0
 
 pose:
   # Below this mean keypoint score a detection is not a person (RTMPose's empty-frame guess is ~0.1).
@@ -52,6 +52,9 @@ skeleton:
   # Consecutive frames further apart than this mean frames were lost (ingest skips to the next
   # keyframe); the skeleton is neither interpolated nor smoothed across them (~1.5 frames at 46 fps).
   max_frame_gap_s: 0.035
+  # The waist sits this share of the way from the hip joints up to the shoulders: hips at about
+  # 53% of standing height, waist 60%, shoulders 82% (server/fuse/waist-definition.md).
+  waist_share_of_hip_to_shoulder: 0.25
 
 hit_rules:
   min_break_height_m: 0.3

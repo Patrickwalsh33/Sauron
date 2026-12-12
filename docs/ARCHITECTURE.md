@@ -189,7 +189,7 @@ Ball:
 Body:
 
 - Triangulate each joint from the two views at each time step, then smooth over time.
-- Waist height = hip midpoint Z + per-player offset (measured once per player at the start of a session).
+- Waist height = a quarter of the way from the hip midpoint up to the shoulder midpoint, so it scales with each body and nobody is measured ([waist-definition.md](../server/fuse/waist-definition.md)).
 
 ### Stage 6: Hit and contact
 
@@ -197,9 +197,9 @@ A segment break counts as the hit only if every rule passes. Otherwise the serve
 
 | Rule | Rejects |
 |---|---|
-| Order is drop → bounce behind the service line → break | Anything that is not a serve |
+| Order is drop → bounce → break (the bounce may be anywhere: no court lines in the kitchen) | Anything that is not a serve |
 | Ball is in free flight on the `post_bounce` curve up to the frame before the break | Catch and throw (the ball moves with the hand and speeds up over several frames) |
-| Break happens above about 0.3 m and the ball leaves at over about 8 m/s toward the net (+Y) | Floor bounces, glass rebounds |
+| Break happens above about 0.3 m and the ball gains over about 8 m/s across the floor, in any direction | Floor bounces, wall and glass rebounds (they lose speed) |
 | Break point is 0.4–0.7 m from the hitting wrist, along the forearm direction | Throws (change happens at the hand), detection swaps |
 | Speed changes within one frame gap | Throws and carried balls |
 | Missed swing | Handled automatically: the ball stays on one curve, so there is no break |

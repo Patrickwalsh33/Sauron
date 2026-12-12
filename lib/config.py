@@ -92,7 +92,7 @@ class TrackSplitSettings(JsonRecord):
     min_detections_to_start_segment: int
     consecutive_misses_for_break: int
     max_bounce_height_m: float
-    min_hit_speed_toward_net_m_per_s: float
+    min_hit_speed_gain_m_per_s: float
 
 
 @dataclass(frozen=True)
@@ -111,6 +111,7 @@ class SkeletonSettings(JsonRecord):
     smoothing_window_frames: int
     max_reprojection_error_px: float
     max_frame_gap_s: float
+    waist_share_of_hip_to_shoulder: float
 
 
 @dataclass(frozen=True)
