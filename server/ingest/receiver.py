@@ -20,12 +20,19 @@ def subscribe(endpoints: list[str], context: zmq.Context | None = None) -> zmq.S
     """One SUB socket connected to every Pi; ZeroMQ reconnects on its own if a Pi restarts.
 
     A SUB never sends, so a Pi that loses power leaves a dead TCP connection the Mac never
-    notices. ZMTP heartbeats drop it within ~3 s and ZeroMQ reconnects.
+    notices. TCP keepalive drops it within ~5 s and ZeroMQ reconnects. Not ZMTP heartbeats: with
+    the receive queue full they trip a libzmq assertion that kills the server (2026-12-12).
+
+    RCVHWM: at most about 1 s of frames wait here. A server that falls behind drops frames (the
+    picture skips to the next keyframe, 0.26 s) instead of showing ever older ones.
     """
     socket = (context or zmq.Context.instance()).socket(zmq.SUB)
     socket.setsockopt(zmq.SUBSCRIBE, b"")
-    socket.setsockopt(zmq.HEARTBEAT_IVL, 1000)
-    socket.setsockopt(zmq.HEARTBEAT_TIMEOUT, 3000)
+    socket.setsockopt(zmq.RCVHWM, 50)
+    socket.setsockopt(zmq.TCP_KEEPALIVE, 1)
+    socket.setsockopt(zmq.TCP_KEEPALIVE_IDLE, 2)
+    socket.setsockopt(zmq.TCP_KEEPALIVE_INTVL, 1)
+    socket.setsockopt(zmq.TCP_KEEPALIVE_CNT, 3)
     for endpoint in endpoints:
         socket.connect(endpoint)
     return socket

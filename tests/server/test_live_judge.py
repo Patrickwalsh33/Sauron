@@ -1,6 +1,5 @@
 """Live judging: Ready records one serve, keeps it on disk as training data and disarms itself."""
 
-import json
 import pathlib
 import tempfile
 import threading
@@ -10,7 +9,7 @@ import unittest
 from lib.config import load_judge_config
 from lib.contracts import BallDetection2D, CameraId
 from server.ingest.feeds import CameraFeeds
-from server.publish.live_judge import SIGHTINGS_FILE, LiveJudge
+from server.publish.live_judge import LiveJudge
 
 FRAME_NS = 21_739_130
 
@@ -34,7 +33,7 @@ def live_judge(folder: pathlib.Path, ball, judged: list) -> LiveJudge:
     """A live judge on cameras that send nothing; judge(...) only notes that it was called."""
     config = load_judge_config()
     judge = LiveJudge(CameraFeeds(), lambda: ball, None, config, folder, folder / "serves")
-    judge.judge = lambda serve, session: judged.append(session)
+    judge.judge = lambda serve, session: judged.append((serve, session, session.exists()))
     return judge
 
 
@@ -54,11 +53,12 @@ class LiveJudgeTest(unittest.TestCase):
             wait_until_disarmed(judge)
             self.assertFalse(judge.is_armed)
             self.assertEqual(len(judged), 1)
-            sightings = json.loads((judged[0] / SIGHTINGS_FILE).read_text())
-            self.assertEqual(len(sightings), 9)  # the first sighting has nothing to move from
-            self.assertEqual(sightings[0]["camera_id"], "side_left")
+            serve, session, existed = judged[0]
+            self.assertTrue(existed)  # the video is there while the serve is judged
+            self.assertEqual(len(serve.moving), 9)  # the first sighting has nothing to move from
+            self.assertFalse(session.exists())  # then binned: only the verdict stays
 
-    def test_cancel_keeps_the_recording_but_judges_nothing(self):
+    def test_cancel_judges_nothing_and_keeps_no_video(self):
         with tempfile.TemporaryDirectory() as folder:
             judged = []
             judge = live_judge(pathlib.Path(folder), MovingBall(moving_calls=0), judged)
@@ -67,4 +67,4 @@ class LiveJudgeTest(unittest.TestCase):
             wait_until_disarmed(judge)
             time.sleep(0.05)  # let the watch thread write its files
             self.assertEqual(judged, [])
-            self.assertEqual(len(list(pathlib.Path(folder).glob(f"live_*/{SIGHTINGS_FILE}"))), 1)
+            self.assertEqual(list(pathlib.Path(folder).glob("live_*")), [])
