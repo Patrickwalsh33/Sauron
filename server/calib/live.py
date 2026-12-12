@@ -1,9 +1,10 @@
 """Live lens calibration on the umpire screen (architecture §8, issue #11).
 
 The Pis stream as usual. The server decodes their frames and draws a target box on each live
-picture. The person holding the ChArUco board works through STEPS. A view is captured by itself
-once the board sits inside the box and has stayed still for hold_s. The umpire can also capture
-or skip a pose by hand. Calibrate runs lens.py on the captured views and, on a PASS,
+picture. The person holding the ChArUco board moves it around until every square of a GRID x GRID
+grid over the picture has had the board in it. A view is captured by itself whenever the still
+board covers a square not yet covered (or any square, once all are). Once every square is
+covered and there are MIN_VIEWS views, the session is ready to calibrate. Calibrate runs lens.py on the captured views and, on a PASS,
 writes config/cameras/<camera>.yaml. Nothing goes back to the Pis: only the server reads that file.
 
     python main.py umpire --cameras tcp://<left-pi>:5555 tcp://<right-pi>:5555
@@ -12,6 +13,7 @@ writes config/cameras/<camera>.yaml. Nothing goes back to the Pis: only the serv
 then open http://<server>:8000/#lens/left
 """
 
+import collections
 import pathlib
 import threading
 import time
@@ -27,63 +29,35 @@ from server.ingest.receiver import subscribe
 SIDES = ("left", "right")
 MIN_VIEWS = 10  # lens.main fails below this too
 FRESH_S = 0.5  # a detection older than this is not "the board on screen now"
+FPS_WINDOW = 46  # frames behind the measured frame rate: about the last second
 STREAM_FPS = 10  # the screen only needs to follow the board, not every frame
 STREAM_WIDTH = 960
 
-# Where the board's centre must be, as fractions of the picture: x0, y0, x1, y1.
-MIDDLE = (0.33, 0.33, 0.67, 0.67)
-TOP_LEFT, TOP, TOP_RIGHT = (0, 0, 0.33, 0.33), (0.33, 0, 0.67, 0.33), (0.67, 0, 1, 0.33)
-LEFT, RIGHT = (0, 0.33, 0.33, 0.67), (0.67, 0.33, 1, 0.67)
-BOTTOM_LEFT, BOTTOM, BOTTOM_RIGHT = (0, 0.67, 0.33, 1), (0.33, 0.67, 0.67, 1), (0.67, 0.67, 1, 1)
-# Share of the picture the board's outline covers: near fills it, far is about 1 m away.
-NEAR, FAR = (0.25, 1.0), (0.0, 0.06)
-
-# kind, where, size, what the person is told. Corners and edges are where the distortion is;
-# tilts pin down the focal length. ponytail: a tilt is asked for, not measured; the RMS and the
-# coverage at the end say whether the views were good enough.
-STEPS = [
-    ("flat", MIDDLE, None, "Middle, flat, facing the camera"),
-    ("corner", TOP_LEFT, None, "Top-left corner, pushed right into it"),
-    ("corner", TOP_RIGHT, None, "Top-right corner, pushed right into it"),
-    ("corner", BOTTOM_RIGHT, None, "Bottom-right corner, pushed right into it"),
-    ("corner", BOTTOM_LEFT, None, "Bottom-left corner, pushed right into it"),
-    ("edge", TOP, None, "Top edge, touching it"),
-    ("edge", RIGHT, None, "Right edge, touching it"),
-    ("edge", BOTTOM, None, "Bottom edge, touching it"),
-    ("edge", LEFT, None, "Left edge, touching it"),
-    ("tilt", MIDDLE, None, "Middle, turned 45° to the left"),
-    ("tilt", MIDDLE, None, "Middle, turned 45° to the right"),
-    ("tilt", MIDDLE, None, "Middle, top tipped 45° away from you"),
-    ("tilt", MIDDLE, None, "Middle, bottom tipped 45° away from you"),
-    ("tilt", TOP_LEFT, None, "Top-left, turned 45° to the right"),
-    ("tilt", TOP_RIGHT, None, "Top-right, turned 45° to the left"),
-    ("tilt", BOTTOM_RIGHT, None, "Bottom-right, top tipped away"),
-    ("tilt", BOTTOM_LEFT, None, "Bottom-left, bottom tipped away"),
-    ("near", MIDDLE, NEAR, "Close up, filling most of the picture"),
-    ("far", MIDDLE, FAR, "About 1 m away, in the middle"),
-    ("far", TOP_RIGHT, FAR, "About 1 m away, top-right"),
-]
+GRID = 4  # the picture is split GRID x GRID squares; the board has to visit every one
 
 # BGR
 RED, GREEN, WHITE, DARK = (0, 26, 255), (40, 240, 200), (234, 242, 245), (92, 31, 11)
 
 
-def outline(image_points, image_size):
-    """The board's bounding box as fractions of the picture: x0, y0, x1, y1."""
-    scale = np.array(image_size * 2, dtype=float)
-    return np.concatenate([image_points.min(0), image_points.max(0)]) / scale
+def squares_touched(image_points, image_size):
+    """The GRID x GRID squares of the picture that the board's corners fall in."""
+    touched = np.zeros((GRID, GRID), bool)
+    cell = (image_points / image_size * GRID).astype(int).clip(0, GRID - 1)
+    touched[cell[:, 1], cell[:, 0]] = True
+    return touched
 
 
-def fits(image_points, image_size, where, size):
-    """Is the board's centre inside `where`, and (for near and far) its outline the right size?"""
-    x0, y0, x1, y1 = outline(image_points, image_size)
-    cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
-    inside = where[0] <= cx <= where[2] and where[1] <= cy <= where[3]
-    return inside and (size is None or size[0] <= (x1 - x0) * (y1 - y0) <= size[1])
+def drift_px(before, after):
+    """Mean distance in pixels the corners seen in both (ids, image points) moved; None if too few
+    in common. Measured against where the hold began, so per-frame corner noise does not add up."""
+    _, in_before, in_after = np.intersect1d(before[0].ravel(), after[0].ravel(), return_indices=True)
+    if len(in_before) < 4:
+        return None
+    return float(np.linalg.norm(before[1][in_before] - after[1][in_after], axis=1).mean())
 
 
 class LensSession:
-    """One camera's guided calibration: which pose is next, the views so far and the result."""
+    """One camera's lens calibration: the views so far, the squares they cover and the result."""
 
     def __init__(self, side, settings, cameras_dir):
         self.side, self.settings, self.cameras_dir = side, settings, pathlib.Path(cameras_dir)
@@ -93,64 +67,54 @@ class LensSession:
         self.reset()
 
     def reset(self):
-        self.state = "idle"  # idle -> capturing -> ready (every pose done) -> done (calibrated)
-        self.step = 0
-        self.views, self.kinds = [], []
+        self.state = "idle"  # idle -> capturing -> ready (every square, MIN_VIEWS views) -> done
+        self.views = []
         self.image_size = None
         self.found = None  # (sensor s, ids, image points, object points, monotonic s)
-        self.board_state = "none"  # none | outside | moving | holding
-        self.hold_since, self.hold = None, 0.0
+        self.board_state = "none"  # none | covered (nothing new) | moving | holding
+        self.anchor = None  # (sensor s, ids, image points) where the board was when this hold began
+        self.hold = 0.0
         self.captured_at = -1.0
         self.result, self.message = None, ""
 
     # ---- frames ----
 
     def process(self, frame):
-        """Detect the board in one frame; capture the pose once it has been held in the box."""
+        """Detect the board in one frame; capture it once it has been held still over a clear square."""
         image_size = (frame.image.shape[1], frame.image.shape[0])
         found = lens.detect(self.detector, self.board, frame.image)  # the slow part: unlocked
         t = frame.header.sensor_timestamp_ns / 1e9
         live = self.settings["live"]
         with self.lock:
             self.image_size = image_size
-            previous, self.found = self.found, None
+            self.found = None
             if found is None or len(found[0]) < self.settings["selection"]["min_corners"]:
-                self.board_state, self.hold_since, self.hold = "none", None, 0.0
+                self.board_state, self.anchor, self.hold = "none", None, 0.0
                 return
             ids, object_points, image_points = found
             self.found = (t, ids, image_points, object_points, time.monotonic())
             if self.state != "capturing":
                 return
-            dt = t - previous[0] if previous else 0
-            still = (
-                dt > 0
-                and np.array_equal(previous[1], ids)
-                and np.linalg.norm(previous[2] - image_points, axis=1).mean() / dt
-                < live["still_px_per_s"]
-            )
-            _, where, size, _ = STEPS[self.step]
-            if not fits(image_points, image_size, where, size):
-                self.board_state, self.hold_since, self.hold = "outside", None, 0.0
-            elif not still:
-                self.board_state, self.hold_since, self.hold = "moving", None, 0.0
-            else:
-                self.board_state = "holding"
-                self.hold_since = self.hold_since or t
-                self.hold = min(1.0, (t - self.hold_since) / live["hold_s"])
-                if self.hold >= 1.0:
-                    self._capture()
+            seen = self.cells_seen()
+            if not seen.all() and not (squares_touched(image_points, image_size) & ~seen).any():
+                self.board_state, self.anchor, self.hold = "covered", None, 0.0
+                return
+            drift = self.anchor and drift_px(self.anchor[1:], (ids, image_points))
+            if drift is None or drift > live["still_px"]:  # a new hold starts here
+                self.board_state = "moving" if self.anchor else "holding"
+                self.anchor, self.hold = (t, ids, image_points), 0.0
+                return
+            self.board_state = "holding"
+            self.hold = min(1.0, (t - self.anchor[0]) / live["hold_s"])
+            if self.hold >= 1.0:
+                self._capture()
 
     def _capture(self):
         _, _, image_points, object_points, _ = self.found
         self.views.append((object_points.astype(np.float32), image_points.astype(np.float32)))
-        self.kinds.append(STEPS[self.step][0])
         self.captured_at = time.monotonic()
-        self.hold_since, self.hold, self.message = None, 0.0, ""
-        self._next()
-
-    def _next(self):
-        self.step += 1
-        if self.step >= len(STEPS):
+        self.anchor, self.hold, self.message = None, 0.0, ""
+        if len(self.views) >= MIN_VIEWS and self.cells_seen().all():
             self.state = "ready"
 
     # ---- the umpire's buttons ----
@@ -163,20 +127,6 @@ class LensSession:
             with self.lock:
                 self.reset()
                 self.state = "capturing"
-        elif action == "capture":
-            with self.lock:
-                fresh = self.found and time.monotonic() - self.found[4] < FRESH_S
-                if self.state != "capturing":
-                    self.message = "Press Start first"
-                elif not fresh:
-                    self.message = "No board in view to capture"
-                else:
-                    self._capture()
-        elif action == "skip":
-            with self.lock:
-                if self.state == "capturing":
-                    self.hold_since, self.hold, self.message = None, 0.0, ""
-                    self._next()
         elif action == "calibrate":
             self.calibrate()
         return self.snapshot()
@@ -217,48 +167,35 @@ class LensSession:
 
     # ---- what the screen shows ----
 
-    def cells_seen(self, cells=4):
-        seen = np.zeros((cells, cells), bool)
-        if self.image_size:
-            for _, image_points in self.views:
-                cell = (image_points / self.image_size * cells).astype(int).clip(0, cells - 1)
-                seen[cell[:, 1], cell[:, 0]] = True
+    def cells_seen(self):
+        seen = np.zeros((GRID, GRID), bool)
+        for _, image_points in self.views:
+            seen |= squares_touched(image_points, self.image_size)
         return seen
 
     def snapshot(self, connected=None):
         """The readings the lens page shows (GET /calibration → lens.<side>)."""
         with self.lock:
-            step = STEPS[self.step] if self.state == "capturing" else None
+            capturing = self.state == "capturing"
             seen = self.cells_seen()
-            need = {k: sum(s[0] == k for s in STEPS) for k in ("tilt", "near", "far")}
-            done = {k: self.kinds.count(k) for k in need}
-            todo_tilts = [s[3] for s in STEPS[self.step :] if s[0] == "tilt"] if step else []
             return {
                 "connected": connected,
                 "state": self.state,
-                "step": self.step,
-                "steps": len(STEPS),
-                "instruction": step[3] if step else None,
-                "where": step[1] if step else None,
-                "board": self.board_state if step else None,
+                "board": self.board_state if capturing else None,
                 "hold": round(self.hold, 2),
                 "views": len(self.views),
-                "views_needed": len(STEPS),
                 "views_to_calibrate": MIN_VIEWS,
                 "coverage": float(seen.mean()),
                 "cells_seen": seen.ravel().tolist(),
-                "tilts_done": done["tilt"],
-                "tilts_needed": need["tilt"],
-                "still_need": f"{len(todo_tilts)} tilted" if todo_tilts else "",
-                "distances_done": done["near"] + done["far"],
-                "distances_needed": need["near"] + need["far"],
+                "squares_seen": int(seen.sum()),
+                "squares": GRID * GRID,
                 "rms_px": self.result["rms_px"] if self.result else None,
                 "result": self.result,
                 "message": self.message,
             }
 
     def overlay(self, image):
-        """The live picture, smaller, with the target box, the board's corners and progress."""
+        """The live picture, smaller, with the squares covered so far, the board's corners and progress."""
         scale = STREAM_WIDTH / image.shape[1]
         out = cv2.resize(image, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
         h, w = out.shape[:2]
@@ -268,25 +205,24 @@ class LensSession:
             seen = self.cells_seen()
             tint = out.copy()
             for row, col in zip(*np.nonzero(seen), strict=True):
-                x0, y0 = col * w // 4, row * h // 4
-                cv2.rectangle(tint, (x0, y0), (x0 + w // 4, y0 + h // 4), GREEN, -1)
-            out = cv2.addWeighted(tint, 0.18, out, 0.82, 0)
+                x0, y0 = col * w // GRID, row * h // GRID
+                cv2.rectangle(tint, (x0, y0), (x0 + w // GRID, y0 + h // GRID), GREEN, -1)
+            out = cv2.addWeighted(tint, 0.35, out, 0.65, 0)
+            for i in range(1, GRID):  # the squares to fill, so the person can see what is left
+                cv2.line(out, (i * w // GRID, 0), (i * w // GRID, h), WHITE, 1, cv2.LINE_AA)
+                cv2.line(out, (0, i * h // GRID), (w, i * h // GRID), WHITE, 1, cv2.LINE_AA)
             fresh = self.found and time.monotonic() - self.found[4] < FRESH_S
             if fresh:
                 colour = GREEN if self.board_state == "holding" else RED
                 for x, y in self.found[2] * scale:
                     cv2.circle(out, (int(x), int(y)), 4, colour, -1, cv2.LINE_AA)
             if self.state == "capturing":
-                x0, y0, x1, y1 = STEPS[self.step][1]
-                p0, p1 = (int(x0 * w) + 3, int(y0 * h) + 3), (int(x1 * w) - 3, int(y1 * h) - 3)
-                holding = self.board_state == "holding"
-                cv2.rectangle(out, p0, p1, GREEN if holding else RED, 4, cv2.LINE_AA)
                 if self.hold > 0:
-                    bar = int(p0[0] + (p1[0] - p0[0]) * self.hold)
-                    cv2.rectangle(out, (p0[0], p1[1] - 12), (bar, p1[1]), GREEN, -1)
-                caption = f"{self.step + 1}/{len(STEPS)}  {STEPS[self.step][3]}"
+                    cv2.rectangle(out, (0, h - 56), (int(w * self.hold), h - 44), GREEN, -1)
+                left = GRID * GRID - int(seen.sum())
+                caption = f"Move the board over the {left} clear squares" if left else "All covered: tilt it a few ways"
             else:
-                caption = "Every pose captured: press Calibrate"
+                caption = "Enough views: press Calibrate"
             if time.monotonic() - self.captured_at < 0.6:
                 cv2.rectangle(out, (0, 0), (w - 1, h - 1), GREEN, 14)
                 caption = "Captured"
@@ -303,6 +239,7 @@ class Calibration:
         self.settings = settings or lens.load_settings()
         self.sessions = {side: LensSession(side, self.settings, cameras_dir) for side in SIDES}
         self.latest = {}  # side -> (Frame, monotonic s it arrived)
+        self.recent_ns = {side: collections.deque(maxlen=FPS_WINDOW) for side in SIDES}  # sensor times
         self.new_frame = threading.Condition()
         for source in sources:
             threading.Thread(target=self.receive, args=(source,), daemon=True).start()
@@ -317,6 +254,7 @@ class Calibration:
             side = str(frame.header.camera_id).removeprefix("side_")
             with self.new_frame:
                 self.latest[side] = (frame, time.monotonic())
+                self.recent_ns[side].append(frame.header.sensor_timestamp_ns)
                 self.new_frame.notify_all()
 
     def next_frame(self, side, last, timeout):
@@ -349,6 +287,21 @@ class Calibration:
         with self.new_frame:
             return side in self.latest and time.monotonic() - self.latest[side][1] < 2.0
 
+    def status(self):
+        """GET /status: each camera's link, measured frame rate and exposure, from its frame headers.
+        cameras_apart_ms and serve_area_in_view stay None until clock sync and court poses run live."""
+        cameras = {}
+        for side in SIDES:
+            with self.new_frame:
+                times_ns, latest = list(self.recent_ns[side]), self.latest.get(side)
+            fps = (len(times_ns) - 1) * 1e9 / (times_ns[-1] - times_ns[0]) if len(times_ns) > 1 else None
+            cameras[side] = {
+                "connected": self.connected(side),
+                "fps": round(fps, 1) if fps else None,
+                "exposure_ms": round(latest[0].header.exposure_us / 1000, 2) if latest else None,
+            }
+        return {"cameras": cameras, "cameras_apart_ms": None, "serve_area_in_view": None}
+
     def snapshot(self):
         sessions = self.sessions.items()
         return {"lens": {side: s.snapshot(self.connected(side)) for side, s in sessions}}
@@ -357,8 +310,8 @@ class Calibration:
         self.sessions[side].act(action)
         return self.sessions[side].snapshot(self.connected(side))
 
-    def jpegs(self, side, timeout=15.0):
-        """JPEGs of the live picture with the calibration overlay, at up to STREAM_FPS."""
+    def jpegs(self, side, with_lens_guide=False, timeout=15.0):
+        """JPEGs of the live picture at up to STREAM_FPS; the lens page asks for the calibration overlay too."""
         last = None
         while True:
             frame = self.next_frame(side, last, timeout)
@@ -366,7 +319,7 @@ class Calibration:
                 yield None  # no picture lately: the caller checks the screen is still there
                 continue
             last = frame
-            image = self.sessions[side].overlay(frame.image)
+            image = self.sessions[side].overlay(frame.image) if with_lens_guide else frame.image
             yield cv2.imencode(".jpg", image, [cv2.IMWRITE_JPEG_QUALITY, 80])[1].tobytes()
             time.sleep(1 / STREAM_FPS)
 
