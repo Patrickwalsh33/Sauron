@@ -17,9 +17,15 @@ from lib.transport import GapDetector, unpack
 
 
 def subscribe(endpoints: list[str], context: zmq.Context | None = None) -> zmq.Socket:
-    """One SUB socket connected to every Pi; ZeroMQ reconnects on its own if a Pi restarts."""
+    """One SUB socket connected to every Pi; ZeroMQ reconnects on its own if a Pi restarts.
+
+    A SUB never sends, so a Pi that loses power leaves a dead TCP connection the Mac never
+    notices. ZMTP heartbeats drop it within ~3 s and ZeroMQ reconnects.
+    """
     socket = (context or zmq.Context.instance()).socket(zmq.SUB)
     socket.setsockopt(zmq.SUBSCRIBE, b"")
+    socket.setsockopt(zmq.HEARTBEAT_IVL, 1000)
+    socket.setsockopt(zmq.HEARTBEAT_TIMEOUT, 3000)
     for endpoint in endpoints:
         socket.connect(endpoint)
     return socket
