@@ -1,0 +1,134 @@
+"""Stage 4 ball, WASB: a network that looks at 3 frames in a row and marks the ball in each.
+
+Each frame is scaled (aspect kept, padded) to 512x288, the network gives one heatmap per frame,
+and the ball is the weighted centre of the strongest blob above the score threshold.
+"""
+
+import collections
+
+import cv2
+import numpy as np
+import torch
+
+from common.contracts import BallDetection2D, CameraId, Frame
+from server.detect.wasb_network import FRAMES_IN, WasbNetwork
+
+INPUT_WIDTH_PX = 512
+INPUT_HEIGHT_PX = 288
+IMAGENET_MEAN_RGB = np.array([0.485, 0.456, 0.406])
+IMAGENET_STD_RGB = np.array([0.229, 0.224, 0.225])
+
+
+def input_transform(image_width_px: int, image_height_px: int) -> np.ndarray:
+    """Return the 2x3 affine taking a camera image into the network input, centred, aspect kept."""
+    scale = INPUT_WIDTH_PX / max(image_width_px, image_height_px)
+    return np.array(
+        [
+            [scale, 0, INPUT_WIDTH_PX / 2 - scale * image_width_px / 2],
+            [0, scale, INPUT_HEIGHT_PX / 2 - scale * image_height_px / 2],
+        ],
+        dtype=np.float32,
+    )
+
+
+def network_input(images: list[np.ndarray], transform: np.ndarray) -> torch.Tensor:
+    """Return 3 BGR images as one normalised RGB tensor, 1 x 9 x 288 x 512."""
+    channels = []
+    for image in images:
+        warped = cv2.warpAffine(image, transform, (INPUT_WIDTH_PX, INPUT_HEIGHT_PX))
+        rgb = cv2.cvtColor(warped, cv2.COLOR_BGR2RGB) / 255.0
+        channels.append(((rgb - IMAGENET_MEAN_RGB) / IMAGENET_STD_RGB).transpose(2, 0, 1))
+    return torch.from_numpy(np.concatenate(channels)).float().unsqueeze(0)
+
+
+def ball_in_heatmap(heatmap: np.ndarray, min_score: float):
+    """Return (u, v, score) of the strongest blob above min_score in heatmap pixels, or None."""
+    is_ball = (heatmap > min_score).astype(np.uint8)
+    count, labels = cv2.connectedComponents(is_ball)
+    if count < 2:
+        return None
+    blob_scores = [heatmap[labels == label].sum() for label in range(1, count)]
+    best = int(np.argmax(blob_scores)) + 1
+    rows, columns = np.nonzero(labels == best)
+    weights = heatmap[rows, columns]
+    u = float(np.sum(columns * weights) / weights.sum())
+    v = float(np.sum(rows * weights) / weights.sum())
+    return u, v, float(weights.max())
+
+
+def to_image_uv(uv: tuple[float, float], transform: np.ndarray) -> tuple[float, float]:
+    """Return a network-input pixel as a camera-image pixel."""
+    inverse = cv2.invertAffineTransform(transform)
+    u, v = inverse @ np.array([uv[0], uv[1], 1.0])
+    return float(u), float(v)
+
+
+def load_wasb_network(weights_path: str, device: str) -> WasbNetwork:
+    """Return the network with WASB's published weights, ready to run on device."""
+    checkpoint = torch.load(weights_path, map_location="cpu", weights_only=True)
+    weights = {
+        name.removeprefix("module."): value
+        for name, value in checkpoint["model_state_dict"].items()
+    }
+    network = WasbNetwork()
+    network.load_state_dict(weights)
+    return network.to(device).eval()
+
+
+def fastest_torch_device() -> str:
+    """Return the best device this machine offers: CUDA, then Apple's GPU, then the CPU."""
+    if torch.cuda.is_available():
+        return "cuda"
+    return "mps" if torch.backends.mps.is_available() else "cpu"
+
+
+class WasbBallDetector:
+    """BallDetector using the WASB network; each camera's frames are taken 3 at a time."""
+
+    def __init__(self, network: WasbNetwork, min_score: float, device: str):
+        self.network = network
+        self.min_score = min_score
+        self.device = device
+
+    def heatmaps(self, images: list[np.ndarray], transform: np.ndarray) -> np.ndarray:
+        """Return the 3 ball heatmaps (0-1) for 3 consecutive images."""
+        with torch.no_grad():
+            logits = self.network(network_input(images, transform).to(self.device))
+        return logits.sigmoid()[0].cpu().numpy()
+
+    def detect_camera(self, frames: list[Frame]) -> list[BallDetection2D | None]:
+        """Return the ball in each of one camera's frames, in order."""
+        height_px, width_px = frames[0].image.shape[:2]
+        transform = input_transform(width_px, height_px)
+        detections: list[BallDetection2D | None] = [None] * len(frames)
+        # The last group starts early so it is full; frames it repeats are just found again.
+        starts = list(range(0, len(frames) - FRAMES_IN + 1, FRAMES_IN))
+        if len(frames) % FRAMES_IN and len(frames) >= FRAMES_IN:
+            starts.append(len(frames) - FRAMES_IN)
+        for start in starts:
+            group = frames[start : start + FRAMES_IN]
+            for offset, heatmap in enumerate(self.heatmaps([f.image for f in group], transform)):
+                found = ball_in_heatmap(heatmap, self.min_score)
+                if found is not None:
+                    frame = group[offset]
+                    detections[start + offset] = BallDetection2D(
+                        camera_id=frame.header.camera_id,
+                        # shortcut: Pi sensor time, not the server clock; convert once #13 exists.
+                        t_ns=frame.header.sensor_timestamp_ns,
+                        uv=to_image_uv(found[:2], transform),
+                        confidence=found[2],
+                        blur_vec=None,
+                    )
+        return detections
+
+    def detect(self, frames: list[Frame]) -> list[BallDetection2D | None]:
+        """Return the ball in each frame, in the order given; cameras are run separately."""
+        indices_by_camera: dict[CameraId, list[int]] = collections.defaultdict(list)
+        for index, frame in enumerate(frames):
+            indices_by_camera[frame.header.camera_id].append(index)
+        detections: list[BallDetection2D | None] = [None] * len(frames)
+        for indices in indices_by_camera.values():
+            found = self.detect_camera([frames[index] for index in indices])
+            for index, detection in zip(indices, found, strict=True):
+                detections[index] = detection
+        return detections
