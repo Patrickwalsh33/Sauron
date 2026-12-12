@@ -14,6 +14,7 @@ import zmq
 from client.capture import ModeControl, load_config, mode_controls
 from server.calib.live import Calibration
 from server.ingest.control import ask, ask_all, control_endpoint
+from server.ingest.feeds import CameraFeeds
 from server.publish.umpire import serve
 from tests.client.test_capture import FakeCamera
 
@@ -66,6 +67,21 @@ class ControlTest(unittest.TestCase):
         replies = ask_all([f"tcp://127.0.0.1:{free_port() - 1}"] * 2, "game", timeout_s=0.3)
         self.assertLess(time.monotonic() - start, 1.0)  # asked at once, not one after the other
         self.assertTrue(all("error" in reply for reply in replies))
+
+
+class PingTest(unittest.TestCase):
+    def test_status_shows_each_pis_round_trip(self):
+        pi = FakePi("side_right")
+        try:
+            feeds = CameraFeeds([pi.stream])
+            deadline = time.monotonic() + 2
+            while feeds.status()["cameras"]["right"]["ping_ms"] is None:
+                self.assertLess(time.monotonic(), deadline, "the Pi answered but no ping showed")
+                time.sleep(0.05)
+            self.assertLess(feeds.status()["cameras"]["right"]["ping_ms"], 500)
+            self.assertIsNone(feeds.status()["cameras"]["left"]["ping_ms"])  # no left Pi
+        finally:
+            pi.close()
 
 
 class EndpointTest(unittest.TestCase):

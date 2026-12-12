@@ -1,5 +1,5 @@
 """Live camera pictures on the server: the newest decoded frame from each Pi, each camera's link,
-frame rate and exposure, and one JPEG of the picture that every screen watching shares."""
+frame rate, exposure and ping, and one JPEG of the picture that every screen watching shares."""
 
 import collections
 import pathlib
@@ -8,6 +8,7 @@ import time
 
 import cv2
 
+from server.ingest import control
 from server.ingest.ingest import frames_from, ingest, live
 from server.ingest.receiver import subscribe
 
@@ -18,6 +19,7 @@ STREAM_FPS = 10  # the screens only need to follow the action, not every frame
 STREAM_WIDTH = 960
 JPEG_QUALITY = 80
 RECENT_FRAMES = 3  # the most frames in a row a live detector looks at once (WASB takes 3)
+PING_EVERY_S = 2.0  # as often as the screens ask for /status
 
 
 def small(image):
@@ -51,14 +53,31 @@ class CameraFeeds:
         self.new_frame = threading.Condition()
         self.shared_jpeg = {}  # side -> (Frame, its JPEG, monotonic s it was made)
         self.shared_lock = threading.Lock()
+        self.ping_ms = {}  # side -> round trip to its Pi; None while the Pi does not answer
         for source in sources:
             threading.Thread(target=self.receive, args=(source,), daemon=True).start()
+        for stream in self.streams:
+            threading.Thread(target=self.ping, args=(stream,), daemon=True).start()
 
     def receive(self, source: str):
         """Keep the newest decoded frame of the camera behind `source`, forever."""
         frames = ingest(live(subscribe([source]))) if "://" in source else looped(source)
         for frame in frames:
             self.put(frame)
+
+    def ping(self, stream: str):
+        """Time a mode question to the Pi behind `stream` every PING_EVERY_S, forever."""
+        side = None  # known from the Pi's first answer
+        while True:
+            started = time.monotonic()
+            reply = control.ask(stream, timeout_s=PING_EVERY_S)
+            round_trip_ms = round((time.monotonic() - started) * 1000)
+            answered = "camera_id" in reply
+            if answered:
+                side = str(reply["camera_id"]).removeprefix("side_")
+            if side:
+                self.ping_ms[side] = round_trip_ms if answered else None
+            time.sleep(max(0.0, PING_EVERY_S - (time.monotonic() - started)))
 
     def put(self, frame):
         """Make `frame` its camera's newest and wake everything waiting for one."""
@@ -102,7 +121,8 @@ class CameraFeeds:
         return (len(times_ns) - 1) * 1e9 / (times_ns[-1] - times_ns[0])
 
     def status(self):
-        """GET /status: each camera's link, measured frame rate and exposure, from frame headers.
+        """GET /status: each camera's link, measured frame rate and exposure, from frame headers,
+        and its ping (the round trip of a question to its Pi).
         cameras_apart_ms and serve_area_in_view stay None until sync and court poses run live."""
         cameras = {}
         for side in SIDES:
@@ -113,6 +133,7 @@ class CameraFeeds:
                 "connected": self.connected(side),
                 "fps": round(fps, 1) if fps else None,
                 "exposure_ms": round(latest[0].header.exposure_us / 1000, 2) if latest else None,
+                "ping_ms": self.ping_ms.get(side),
             }
         return {"cameras": cameras, "cameras_apart_ms": None, "serve_area_in_view": None}
 

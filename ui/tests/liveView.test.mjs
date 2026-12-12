@@ -15,3 +15,9 @@ test("Each switch shows its own overlay's state and offers Off and On", () => {
   assert.deepEqual(switches([]), ["pose false*", "pose true", "ball false*", "ball true"]);
   assert.deepEqual(switches(["ball"]), ["pose false*", "pose true", "ball false", "ball true*"]);
 });
+
+test("The strip shows the server's ping and each camera's, in place of the last call", () => {
+  const page = render({ overlays: [], serves: [], serverPingMs: 3, status: { cameras: { left: { ping_ms: 44 }, right: { ping_ms: null } } } });
+  assert.match(page, /<b>Server ping<\/b>3 ms<\/span><span><b>Left cam ping<\/b>44 ms<\/span><span><b>Right cam ping<\/b>—/);
+  assert.doesNotMatch(page, /Last call/);
+});
