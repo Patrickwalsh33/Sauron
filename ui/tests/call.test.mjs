@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { describeCall, isCloseCall, needleDegrees, serveOnScreen, waistText } from "../scripts/call.js";
+import { describeCall, isCloseCall, needleDegrees, serveOnScreen, shortReason, waistText } from "../scripts/call.js";
 
 const fault = { serveNumber: 1, umpireCall: null, verdict: { result: "FAULT", margin_m: -0.092, reasons: ["contact 9.2 cm above the waist"] } };
 const legal = { serveNumber: 2, umpireCall: null, verdict: { result: "LEGAL", margin_m: 0.108, reasons: [] } };
@@ -71,4 +71,10 @@ test("with no serve on screen and Ready not pressed, the call screen says Press 
   assert.equal(words.kind, "paused");
   assert.equal(words.word, "Press Ready");
   assert.equal(describeCall({ serve: null, isLinked: false, serveNumber: 1, isWatching: false }).kind, "off"); // no link outranks a pause
+});
+
+test("Your call gives the first rule that did not pass, in a few words", () => {
+  assert.equal(shortReason(["FAIL no strike after a bounce: no post-bounce flight ends sharply (missed swing)"]), "No strike after a bounce");
+  assert.equal(shortReason(["PASS the ball bounced before the hit", "SKIP wrist distance not checked: no wrist", "UNCERTAIN waist height not measured"]), "Waist height not measured");
+  assert.equal(shortReason([]), "Too close to call");
 });

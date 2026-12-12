@@ -78,7 +78,15 @@ export function describeCall({ serve, isLinked, serveNumber, lastServe = null, i
   if (call === "LET") {
     return { kind: "legal", word: "Let", detail: `Replay the ${serveLabel(serve.serveNumber)}`, reason: "Called by the umpire" };
   }
-  return { kind: "decide", word: "Your call", detail: "Sauron can't tell", reason: serve.verdict.reasons?.[0] ?? "Too close to call" };
+  return { kind: "decide", word: "Your call", detail: "Sauron can't tell", reason: shortReason(serve.verdict.reasons) };
+}
+
+/** The first rule that did not pass, in a few words: "FAIL no strike after a bounce: ..." -> "No strike after a bounce". */
+export function shortReason(reasons = []) {
+  const failed = reasons.find((reason) => !/^(PASS|SKIP) /.test(reason));
+  if (!failed) return "Too close to call";
+  const words = failed.replace(/^\S+ /, "").split(/[:(]/)[0].trim();
+  return words[0].toUpperCase() + words.slice(1);
 }
 
 /** True when the contact was within 2 cm of the waist: worth a second look. */
