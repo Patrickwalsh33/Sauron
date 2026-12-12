@@ -21,3 +21,8 @@ test("The strip shows the server's ping and each camera's, in place of the last 
   assert.match(page, /<b>Server ping<\/b>3 ms<\/span><span><b>Left cam ping<\/b>44 ms<\/span><span><b>Right cam ping<\/b>—/);
   assert.doesNotMatch(page, /Last call/);
 });
+
+test("A tile says what is loading while its stream starts", () => {
+  assert.match(render({ overlays: ["ball", "pose"], serves: [] }), /Loading skeleton and ball/);
+  assert.match(render({ overlays: [], serves: [] }), /Starting the camera/);
+});

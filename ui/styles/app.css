@@ -49,6 +49,9 @@ main > * { position: absolute; }
 .feed .waiting { position: absolute; inset: 0; display: grid; place-content: center; gap: 16px; padding: 0 40px; text-align: center; font-size: 15px; color: var(--chalk-soft);
   background: repeating-linear-gradient(135deg, rgb(245 242 234 / 0.04) 0 12px, transparent 12px 24px); }
 .feed.ready .waiting { display: none; }
+.loading-ring { justify-self: center; width: 28px; height: 28px; border-radius: 50%; border: 2px solid var(--chalk-line); border-top-color: var(--chalk); animation: spin 0.9s linear infinite; }
+.feed.missing .loading-ring { display: none; } /* the server answered "no picture": nothing is loading */
+@keyframes spin { to { transform: rotate(360deg); } }
 .feed.rebuild { display: grid; place-content: center; gap: 18px; justify-items: center; background: radial-gradient(120% 90% at 50% 0%, #5b8cf0, var(--cobalt) 55%, #0f2a80); }
 .feed.rebuild .waiting { position: static; background: none; font-size: 17px; color: var(--chalk); }
 .build-progress { width: 260px; height: 3px; border-radius: 99px; overflow: hidden; background: var(--chalk-line); }

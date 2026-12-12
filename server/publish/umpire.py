@@ -102,7 +102,7 @@ class UmpireHandler(BaseHTTPRequestHandler):
         if view == "lens":
             return self.calibration.sessions[side].overlay
         if view == "pose":
-            return pose_overlay()
+            return pose_overlay(side)
         return self.detectors.overlay(view, side)
 
     def live(self, side, views=()):
