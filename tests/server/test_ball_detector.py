@@ -9,6 +9,7 @@ import numpy as np
 from lib.config import BallDetectionSettings
 from lib.contracts import CameraId, Frame, FrameHeader
 from server.detect.ball import OpenCvBallDetector
+from server.sync.sync import FrameClock
 
 SETTINGS = BallDetectionSettings(
     hsv_lower=(25, 80, 80),
@@ -118,3 +119,24 @@ class IgnoresWhatIsNotTheBallTest(unittest.TestCase):
             draw_ball(image, frame_number, axes_px=(20, 4))
 
         self.assertEqual(self.detections(draw_line), [None] * FRAME_COUNT)
+
+
+class RowTimeTest(unittest.TestCase):
+    """#72: with a FrameClock, each ball is timed by its own row on the server clock."""
+
+    def test_without_a_clock_the_time_is_the_sensor_timestamp(self):
+        detection = OpenCvBallDetector(SETTINGS).detect(frames_with(draw_ball))[3]
+        self.assertEqual(detection.t_ns, 3 * FRAME_PERIOD_NS)
+
+    def test_with_a_clock_the_time_follows_the_balls_row(self):
+        line_ns, offset_ns = 21_000, 5_000
+        clock = FrameClock({CameraId.SIDE_LEFT: offset_ns}, line_ns)
+        detections = OpenCvBallDetector(SETTINGS, clock).detect(frames_with(draw_ball))
+        for frame_number in (2, 5, 8):
+            detection = detections[frame_number]
+            first_row_ns = frame_number * FRAME_PERIOD_NS + offset_ns + 1993 * 1000 // 2
+            expected_ns = first_row_ns + detection.uv[1] * line_ns
+            with self.subTest(frame=frame_number):
+                self.assertAlmostEqual(detection.t_ns, expected_ns, delta=1)
+                # and the row is where the ball was drawn
+                self.assertAlmostEqual(detection.uv[1], ball_centre(frame_number)[1], delta=1)
