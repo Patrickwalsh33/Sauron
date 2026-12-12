@@ -91,7 +91,7 @@ def find_ball(
     background: np.ndarray,
     settings: BallDetectionSettings,
     clock: FrameClock | None = None,
-):
+) -> BallDetection2D | None:
     """Return the ball in one frame, or None if no blob is ball-shaped.
 
     With a clock, t_ns is the server-clock time of the ball's own row (rolling shutter, #72).

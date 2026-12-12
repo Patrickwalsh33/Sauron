@@ -49,10 +49,7 @@ class RtmPoseModel:
 
     def estimate(self, image: np.ndarray) -> tuple[np.ndarray, np.ndarray] | None:
         """Return the server's points and scores in this image, or None if nobody is found."""
-        if self.frames_since_detection >= self.settings.detect_every_n_frames:
-            self.person_boxes = list(self.person_detector(image))
-            self.frames_since_detection = 0
-        self.frames_since_detection += 1
+        self._refresh_person_boxes(image)
         # RTMPose treats an empty box list as one box covering the whole image.
         if not self.person_boxes:
             return None
@@ -60,6 +57,12 @@ class RtmPoseModel:
         return most_confident_person(
             people_points, people_scores, self.settings.min_person_confidence
         )
+
+    def _refresh_person_boxes(self, image: np.ndarray) -> None:
+        if self.frames_since_detection >= self.settings.detect_every_n_frames:
+            self.person_boxes = list(self.person_detector(image))
+            self.frames_since_detection = 0
+        self.frames_since_detection += 1
 
 
 def rtmpose_models_for_cameras(
