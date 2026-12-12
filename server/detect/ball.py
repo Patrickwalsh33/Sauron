@@ -1,9 +1,4 @@
-"""Stage 4 ball: find the ball in each camera frame, behind one interface (architecture §7).
-
-OpenCvBallDetector: pixels that differ from the clip's median background AND are ball yellow,
-grouped into blobs; a blob counts if its width is a ball's diameter and it is round enough (a
-short blur streak passes, a long one doesn't). The biggest such blob is the ball.
-"""
+"""Detect a moving yellow ball against each camera's median background."""
 
 import collections
 import math
@@ -85,7 +80,9 @@ def is_ball_shaped(blob: Blob, settings: BallDetectionSettings) -> bool:
     return is_ball_wide and blob.roundness >= settings.min_roundness
 
 
-def find_ball(frame: Frame, background: np.ndarray, settings: BallDetectionSettings):
+def find_ball(
+    frame: Frame, background: np.ndarray, settings: BallDetectionSettings
+) -> BallDetection2D | None:
     """Return the ball in one frame, or None if no blob is ball-shaped."""
     mask = ball_mask(frame.image, background, settings)
     candidates = [blob for blob in blobs_in(mask) if is_ball_shaped(blob, settings)]
@@ -94,7 +91,7 @@ def find_ball(frame: Frame, background: np.ndarray, settings: BallDetectionSetti
     ball = max(candidates, key=lambda blob: blob.pixel_count)
     return BallDetection2D(
         camera_id=frame.header.camera_id,
-        # shortcut: Pi sensor time, not the server clock; convert once stage 2 (#13) exists.
+        # The session runner converts sensor time to the shared clock.
         t_ns=frame.header.sensor_timestamp_ns,
         uv=ball.centre_uv,
         confidence=min(ball.roundness, 1.0),

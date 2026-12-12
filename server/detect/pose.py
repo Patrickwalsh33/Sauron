@@ -36,10 +36,7 @@ class PoseModel(Protocol):
 def most_confident_person(
     people_points: np.ndarray, people_scores: np.ndarray, min_person_confidence: float
 ) -> tuple[np.ndarray, np.ndarray] | None:
-    """Return the points and scores of the person with the highest mean score, or None.
-
-    shortcut: assumes the most confident person is the server; revisit when the partner is in view.
-    """
+    """Use mean joint confidence to select the presumed server."""
     if len(people_points) == 0:
         return None
     person_confidences = np.mean(people_scores, axis=1)
@@ -58,10 +55,10 @@ def keypoints_from_model_output(
     joint_index: Mapping[Joint, int],
 ) -> Keypoints2D:
     """Return Keypoints2D holding each contract joint read from its index in the model output."""
-    points = {
-        joint: (float(pixel_points[index, 0]), float(pixel_points[index, 1]), float(scores[index]))
-        for joint, index in joint_index.items()
-    }
+    points = {}
+    for joint, index in joint_index.items():
+        x, y = pixel_points[index, :2]
+        points[joint] = float(x), float(y), float(scores[index])
     return Keypoints2D(camera_id=camera_id, t_ns=t_ns, points=points)
 
 

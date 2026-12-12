@@ -173,7 +173,7 @@ def triangulate_skeletons(
             )
             for camera_id in other_cameras
         ]
-        if None in other_views:
+        if any(view is None for view in other_views):
             continue
         joints = triangulate_joints(
             camera_projections,
