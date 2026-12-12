@@ -89,9 +89,7 @@ class LivePicturesTest(unittest.TestCase):
         header = FrameHeader(CameraId.SIDE_LEFT, 3, 0, exposure_us=0, frame_duration_us=0)
         with tempfile.TemporaryDirectory() as d:
             cameras = Calibration(cameras_dir=d)
-            with cameras.new_frame:  # stand in for a Pi
-                frame = Frame(header=header, image=np.zeros((972, 1296, 3), np.uint8))
-                cameras.latest["left"] = (frame, time.monotonic())
+            cameras.feeds.put(Frame(header=header, image=np.zeros((972, 1296, 3), np.uint8)))
             server = serve(pathlib.Path(d), port=0, calibration=cameras)
             try:
                 page = http.client.HTTPConnection("localhost", server.server_address[1], timeout=5)

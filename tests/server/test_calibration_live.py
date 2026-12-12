@@ -4,7 +4,6 @@ import http.client
 import json
 import pathlib
 import tempfile
-import time
 import unittest
 
 from lib.contracts import CameraId, Frame, FrameHeader
@@ -101,10 +100,7 @@ class EndpointsTest(unittest.TestCase):
                 response.read()
                 self.assertEqual(response.status, 400)
 
-                with calibration.new_frame:  # stand in for a Pi
-                    frame = Clock().frame(render(*MIDDLE_POSE))
-                    calibration.latest["left"] = (frame, time.monotonic())
-                    calibration.new_frame.notify_all()
+                calibration.feeds.put(Clock().frame(render(*MIDDLE_POSE)))  # stand in for a Pi
                 page.request("GET", "/cameras/left/live.mjpg")
                 stream = page.getresponse()
                 self.assertIn("multipart/x-mixed-replace", stream.getheader("Content-Type"))

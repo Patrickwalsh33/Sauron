@@ -101,11 +101,11 @@ def make_handler(verdicts: Verdicts, calibration: Calibration):
             if path == "/calibration":
                 return self.send_json(calibration.snapshot())
             if path == "/status":
-                return self.send_json(calibration.status())
+                return self.send_json(calibration.feeds.status())
             if match := LIVE.fullmatch(path):
                 return self.live(match[1], with_lens_guide="lens" in self.path.partition("?")[2])
             if path == "/cameras/mode":
-                return self.send_json({"cameras": control.ask_all(calibration.streams)})
+                return self.send_json({"cameras": control.ask_all(calibration.feeds.streams)})
             return self.ui_file()
 
         def do_POST(self):
@@ -121,7 +121,7 @@ def make_handler(verdicts: Verdicts, calibration: Calibration):
                 if body.get("mode") not in control.MODES:
                     return self.send_error(400, f"mode must be one of {list(control.MODES)}")
                 return self.send_json(
-                    {"cameras": control.ask_all(calibration.streams, body["mode"])}
+                    {"cameras": control.ask_all(calibration.feeds.streams, body["mode"])}
                 )
             match = LENS.fullmatch(path)
             if not match:
@@ -143,7 +143,7 @@ def make_handler(verdicts: Verdicts, calibration: Calibration):
         def live(self, side, with_lens_guide=False):
             """MJPEG: the browser shows each JPEG part in place of the last, in a plain <img>.
             404 until that camera has sent a picture, so the screen says what it waits for."""
-            if not calibration.has_picture(side):
+            if not calibration.feeds.has_picture(side):
                 return self.send_error(404)
             self.send_response(200)
             self.send_header("Content-Type", "multipart/x-mixed-replace; boundary=frame")
