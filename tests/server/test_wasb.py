@@ -8,7 +8,7 @@ import numpy as np
 from lib.contracts import CameraId, Frame, FrameHeader
 
 try:
-    from server.detect.wasb import WasbBallDetector
+    from server.detect.wasb import WasbBallDetector, input_transform
     from server.detect.wasb_network import WasbNetwork
 except ModuleNotFoundError:  # torch is an optional extra
     WasbBallDetector = None
@@ -28,3 +28,8 @@ class WasbDetectorTest(unittest.TestCase):
         ]
         detections = detector.detect(frames)
         self.assertEqual(len(detections), len(frames))
+
+    def test_whole_4_by_3_picture_fills_the_input_height_centred(self):
+        transform = input_transform(1296, 972)
+        corners = np.array([[0, 0, 1], [1296, 972, 1]], dtype=float)
+        np.testing.assert_allclose(corners @ transform.T, [[64, 0], [448, 288]], atol=1e-3)

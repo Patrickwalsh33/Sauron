@@ -1,4 +1,8 @@
-"""Serve the umpire screen, verdict events and live camera controls."""
+"""Serve the umpire screen, verdict events and live camera controls.
+
+/cameras/<side>/live.mjpg is the live picture; ?lens adds the lens guide, ?ball marks the ball
+found by server/detect/live_ball.py.
+"""
 
 import argparse
 import json
@@ -10,6 +14,8 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from server.calib.live import Calibration
+from server.detect import live_ball
+from server.detect.live import LiveDetectors
 from server.ingest import control
 from server.publish.store import SERVE_FILE
 from server.publish.verdicts import Verdicts as Verdicts
@@ -21,11 +27,13 @@ HEARTBEAT_S = 15  # a comment line now and then, so a closed screen is noticed a
 LIVE = re.compile(r"/cameras/(left|right)/live\.mjpg")
 LENS = re.compile(r"/calibration/lens/(left|right)")
 LENS_ACTIONS = {"start", "calibrate", "reset"}
+LIVE_DETECTORS = {"ball": live_ball.start}
 
 
 class UmpireHandler(BaseHTTPRequestHandler):
     calibration: Calibration
     verdicts: Verdicts
+    detectors: LiveDetectors
 
     def do_GET(self):
         path = self.path.split("?", 1)[0]
@@ -36,7 +44,7 @@ class UmpireHandler(BaseHTTPRequestHandler):
         if path == "/status":
             return self.send_json(self.calibration.feeds.status())
         if match := LIVE.fullmatch(path):
-            return self.live(match[1], with_lens_guide="lens" in self.path.partition("?")[2])
+            return self.live(match[1], view=self.path.partition("?")[2])
         if path == "/cameras/mode":
             return self.send_json({"cameras": control.ask_all(self.calibration.feeds.streams)})
         return self.ui_file()
@@ -73,17 +81,30 @@ class UmpireHandler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
-    def live(self, side, with_lens_guide=False):
+    def overlay(self, side, view):
+        """What to draw on the live picture: the lens guide, a detector's findings, or nothing."""
+        if view == "lens":
+            return self.calibration.sessions[side].overlay
+        if view in LIVE_DETECTORS:
+            return self.detectors.overlay(view, side)
+        return None
+
+    def live(self, side, view=""):
         """MJPEG: the browser shows each JPEG part in place of the last, in a plain <img>.
-        404 until that camera has sent a picture, so the screen says what it waits for."""
+        404 until that camera has sent a picture, so the screen says what it waits for;
+        503 when the detector asked for cannot start (its model or weights are missing)."""
         if not self.calibration.feeds.has_picture(side):
             return self.send_error(404)
+        try:
+            draw = self.overlay(side, view)
+        except (FileNotFoundError, ModuleNotFoundError) as error:
+            return self.send_error(503, str(error))
         self.send_response(200)
         self.send_header("Content-Type", "multipart/x-mixed-replace; boundary=frame")
         self.send_header("Cache-Control", "no-cache")
         self.end_headers()
         try:
-            for jpeg in self.calibration.jpegs(side, with_lens_guide):
+            for jpeg in self.calibration.feeds.jpegs(side, draw):
                 if jpeg is None:  # no picture for a while: an empty write finds a closed screen
                     self.wfile.write(b"\r\n")
                 else:
@@ -142,6 +163,7 @@ def make_handler(verdicts: Verdicts, calibration: Calibration):
 
     Handler.verdicts = verdicts
     Handler.calibration = calibration
+    Handler.detectors = LiveDetectors(calibration.feeds, LIVE_DETECTORS)
     return Handler
 
 
