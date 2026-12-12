@@ -1,7 +1,8 @@
 # Camera node settings (architecture §4). Same file on both Pis; camera_id is a CLI argument.
-# Exposure, gain and colour gains were tuned in the demo room on 2026-12-07 (side_left Pi) with
+# Exposure and gain were tuned in the demo room on 2026-12-07 (side_left Pi) with
 #   python -m client.capture --auto
-# Re-run it and paste the printed values here if the lighting or the room changes.
+# Re-run it and paste the printed values here if the lighting or the room changes;
+# colour gains go under that camera in `cameras`.
 
 sensor:
   size: [1296, 972]        # OV5647 2x2 binned mode
@@ -11,7 +12,12 @@ sensor:
 controls:
   exposure_us: 10000       # 10 ms: 2 ms was too dark in the demo room; one 50 Hz flicker cycle
   analogue_gain: 7.81      # near the ~8 noise limit: more light gives margin
-  colour_gains: [1.285, 1.548] # [red, blue]; fixed so the ball colour stays constant
+
+cameras:                   # each camera's own controls, tuned with --auto; they replace the shared ones
+  side_left:
+    colour_gains: [1.318, 1.753] # [red, blue]; fixed so the ball colour stays constant
+  side_right:
+    colour_gains: [1.247, 1.770]
 
 calibrate:                 # exposure mode "calibrate" (client/capture.py mode_controls): auto exposure
   flicker_period_us: 10000 # lights on 50 Hz mains flicker at 100 Hz: exposures in whole 10 ms steps

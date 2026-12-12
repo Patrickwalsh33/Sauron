@@ -17,8 +17,6 @@ from server.ingest.control import ask, ask_all, control_endpoint
 from server.publish.umpire import serve
 from tests.client.test_capture import FakeCamera
 
-CFG = load_config()
-
 
 def free_port():
     with socket.socket() as s:
@@ -33,10 +31,10 @@ class FakePi:
         stream_port = free_port() - 1  # the control port is the free one
         self.stream = f"tcp://127.0.0.1:{stream_port}"
         self.camera = FakeCamera()
-        available = {
-            name: 0 for name in [*mode_controls(CFG, "calibrate"), *mode_controls(CFG, "game")]
-        }
-        self.modes = ModeControl(self.camera, CFG, camera_id, "game", available)
+        config = load_config(camera_id=camera_id)
+        every_control = [*mode_controls(config, "calibrate"), *mode_controls(config, "game")]
+        available = {name: 0 for name in every_control}
+        self.modes = ModeControl(self.camera, config, camera_id, "game", available)
         socket = zmq.Context.instance().socket(zmq.REP)
         socket.bind(control_endpoint(self.stream))
         self.stop = threading.Event()
@@ -75,7 +73,10 @@ class EndpointTest(unittest.TestCase):
         left, right = FakePi("side_left"), FakePi("side_right")
         with tempfile.TemporaryDirectory() as d:
             calibration = Calibration(cameras_dir=d)
-            calibration.streams = [left.stream, right.stream]  # no frames needed to switch modes
+            calibration.feeds.streams = [
+                left.stream,
+                right.stream,
+            ]  # no frames needed to switch modes
             server = serve(pathlib.Path(d), port=0, calibration=calibration)
             page = http.client.HTTPConnection("localhost", server.server_address[1], timeout=5)
             try:

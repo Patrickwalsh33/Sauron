@@ -46,8 +46,12 @@ MODES = ("game", "calibrate")
 FLICKER_MANUAL = 1  # libcamera AeFlickerModeEnum: 0 off, 1 manual, 2 auto
 
 
-def load_config(path=ROOT / "config" / "node.yaml"):
-    return yaml.safe_load(pathlib.Path(path).read_text())
+def load_config(path=ROOT / "config" / "node.yaml", camera_id=None):
+    """The node settings; with camera_id, that camera's own controls replace the shared ones."""
+    config = yaml.safe_load(pathlib.Path(path).read_text())
+    if camera_id is not None:
+        config["controls"] |= config["cameras"][camera_id]
+    return config
 
 
 def frame_duration_us(fps):
@@ -56,14 +60,14 @@ def frame_duration_us(fps):
 
 def camera_controls(cfg):
     """libcamera controls that pin every automatic setting, so frames stay consistent."""
-    c = cfg["controls"]
+    pinned = cfg["controls"]
     duration = frame_duration_us(cfg["sensor"]["fps"])
     return {
         "AeEnable": False,
         "AwbEnable": False,
-        "ExposureTime": c["exposure_us"],
-        "AnalogueGain": c["analogue_gain"],
-        "ColourGains": tuple(c["colour_gains"]),
+        "ExposureTime": pinned["exposure_us"],
+        "AnalogueGain": pinned["analogue_gain"],
+        "ColourGains": tuple(pinned["colour_gains"]),
         "FrameDurationLimits": (duration, duration),
     }
 
@@ -378,7 +382,7 @@ def main():
     p.add_argument("--control", metavar="ENDPOINT", help="take mode requests, e.g. tcp://*:5556")
     p.add_argument("--mode", choices=MODES, default="game", help="exposure mode at start")
     args = p.parse_args()
-    cfg = load_config(args.config)
+    cfg = load_config(args.config, args.camera_id)
 
     from picamera2 import Picamera2
     from picamera2.encoders import H264Encoder
