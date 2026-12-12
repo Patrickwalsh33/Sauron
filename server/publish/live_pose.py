@@ -1,7 +1,5 @@
 """Draw the detected player's skeleton on the live camera picture used for inference."""
 
-import sys
-
 from lib.config import load_judge_config
 
 
@@ -12,12 +10,20 @@ def pose_overlay():
     from server.detect.rtmpose_model import RtmPoseModel
 
     settings = load_judge_config()
-    # CoreML can advertise support on Macs where prediction fails. CPU works there.
-    model = RtmPoseModel(settings.pose, device="cpu" if sys.platform == "darwin" else None)
+    model = RtmPoseModel(settings.pose)  # the GPU where there is one: half the CPU time
+
+    def estimate(picture):
+        """The player's points and scores, moving to the CPU if this GPU cannot predict."""
+        nonlocal model
+        try:
+            return model.estimate(picture)
+        except Exception:  # CoreML can advertise support on Macs where prediction fails
+            model = RtmPoseModel(settings.pose, device="cpu")
+            return model.estimate(picture)
 
     def draw(image, picture):
         """`picture`, with the skeleton where the model finds the player."""
-        found = model.estimate(picture)
+        found = estimate(picture)
         if found is None:
             return picture
         points, scores = found
