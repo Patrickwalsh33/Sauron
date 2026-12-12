@@ -41,9 +41,25 @@ def pose_overlay(side: str):
     pose = camera_pose(side)
     min_joint_confidence = pose.settings.skeleton.min_joint_confidence
 
-    def draw(image, picture):
-        """`picture`, with the skeleton where the model finds the player."""
+    latest = {"found": None, "busy": False}  # the last skeleton found, and a model run going
+    lock = threading.Lock()
+
+    def estimate(picture):
         found = pose.estimate(picture)
+        with lock:
+            latest["found"], latest["busy"] = found, False
+
+    def draw(image, picture):
+        """`picture`, with the skeleton the model found most recently.
+
+        The model (~0.2-0.3 s) runs beside the picture, never in front of it: the live picture
+        stays at STREAM_FPS and the skeleton follows one model run behind.
+        """
+        with lock:
+            start, found = not latest["busy"], latest["found"]
+            latest["busy"] = True
+        if start:
+            threading.Thread(target=estimate, args=(picture.copy(),), daemon=True).start()
         if found is None:
             return picture
         points, scores = found

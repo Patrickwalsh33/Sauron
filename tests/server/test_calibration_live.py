@@ -80,6 +80,15 @@ class SessionTest(unittest.TestCase):
         self.assertAlmostEqual(state["result"]["fx"], 1286.0, delta=15)
         self.assertEqual(state["state"], "done")
         self.assertTrue((pathlib.Path(self.dir.name) / "side_left.yaml").exists())
+        self.session.reset()  # a later visit: the file written above reads back as saved
+        self.assertEqual(self.session.snapshot()["saved"]["rms_px"], round(state["rms_px"], 3))
+
+    def test_saved_lens_reads_the_camera_files_first_line(self):
+        self.assertIsNone(self.session.snapshot()["saved"])  # no file yet
+        line = "# side_left: lens from ChArUco calibration 2026-12-10, RMS 0.301 px over 16 views."
+        (pathlib.Path(self.dir.name) / "side_left.yaml").write_text(line + "\n")
+        saved = self.session.snapshot()["saved"]
+        self.assertEqual(saved, {"date": "2026-12-10", "rms_px": 0.301, "views": 16})
 
 
 class EndpointsTest(unittest.TestCase):

@@ -178,6 +178,7 @@ class CameraFeeds:
         Yields None when the camera is silent for `timeout`, so the caller can check its screen."""
         last = None
         while True:
+            started = time.monotonic()
             frame = self.next_frame(side, last, timeout)
             if frame is None:
                 yield None
@@ -187,4 +188,4 @@ class CameraFeeds:
             else:
                 last, jpeg = frame, to_jpeg(draw(frame.image))
             yield jpeg
-            time.sleep(1 / STREAM_FPS)
+            time.sleep(max(0.0, 1 / STREAM_FPS - (time.monotonic() - started)))  # the rest of it

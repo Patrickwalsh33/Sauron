@@ -1,6 +1,7 @@
 """One camera's live lens calibration: board views, covered squares, the result and the overlay."""
 
 import pathlib
+import re
 import threading
 import time
 
@@ -14,6 +15,9 @@ MIN_VIEWS = 10  # lens.main fails below this too
 FRESH_S = 0.5  # a sighting older than this is not "the board on screen now"
 CAPTURED_FLASH_S = 0.6  # how long the green frame shows after a capture
 TINT = 0.35  # how strongly a covered square is painted green
+
+# The first line write_camera_yaml puts in config/cameras/<camera>.yaml
+SAVED_LINE = re.compile(r"lens from ChArUco calibration (\S+), RMS ([\d.]+) px over (\d+) views")
 
 # BGR
 RED, GREEN, WHITE, DARK = (0, 26, 255), (40, 240, 200), (234, 242, 245), (92, 31, 11)
@@ -36,6 +40,16 @@ def lens_result(result, coverage, failures, wrote):
         "failures": failures,
         "wrote": wrote,
     }
+
+
+def saved_lens(camera_file):
+    """The lens calibration already in the camera file: date, RMS and views; None without one."""
+    if not camera_file.exists():
+        return None
+    found = SAVED_LINE.search(camera_file.read_text().partition("\n")[0])
+    if not found:
+        return None
+    return {"date": found[1], "rms_px": float(found[2]), "views": int(found[3])}
 
 
 class LensSession:
@@ -164,6 +178,7 @@ class LensSession:
                 "rms_px": self.result["rms_px"] if self.result else None,
                 "result": self.result,
                 "message": self.message,
+                "saved": saved_lens(self.cameras_dir / f"side_{self.side}.yaml"),
             }
 
     def overlay(self, image, picture):
