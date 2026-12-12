@@ -45,6 +45,10 @@ from server.session_frames import undistorted_keypoints as undistorted_keypoints
 from server.sync.sync import projections
 
 Window = dict[CameraId, tuple[int, int]]
+# With the hit known (live judging) the skeleton is found only this close to it: only the body at
+# contact counts. The ball model still sees every frame: the path splits at 2 missed frames in a
+# row (track_split), so skipping frames would break every flight into scraps.
+POSE_S = 0.5
 
 
 def replay_window(window: Window, config: JudgeConfig) -> Window:
@@ -65,15 +69,28 @@ class SessionJudge:
     detector: BallDetector
     pose_models: Mapping[CameraId, PoseModel] | None
 
-    def judge_clip(self, serve_id: str, clip: Sequence[Frame]) -> ServeRecord:
+    def judge_clip(
+        self, serve_id: str, clip: Sequence[Frame], focus_ns: int | None = None
+    ) -> ServeRecord:
+        """Judge one serve's frames; focus_ns (shared clock), the hit seen live, limits the pose."""
         camera_projections = projections(dict(self.cameras))
+        pose_frames = list(clip)
+        if focus_ns is not None:
+            pose_ns = POSE_S * NANOSECONDS_PER_SECOND
+            pose_frames = [
+                frame
+                for frame in clip
+                if abs(shared_time_ns(frame, self.offsets_ns) - focus_ns) <= pose_ns
+            ]
         raw_detections = self.detector.detect(list(clip))
         detections = ball_detections_on_shared_clock(
             clip, raw_detections, self.cameras, self.offsets_ns
         )
         skeletons = []
         if self.pose_models:
-            keypoints = keypoints_by_camera(clip, self.pose_models, self.cameras, self.offsets_ns)
+            keypoints = keypoints_by_camera(
+                pose_frames, self.pose_models, self.cameras, self.offsets_ns
+            )
             skeletons = serve_skeletons(keypoints, camera_projections, self.config)
         frame_times = sorted(shared_time_ns(frame, self.offsets_ns) for frame in clip)
         return run_serve(

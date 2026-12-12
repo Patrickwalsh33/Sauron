@@ -32,6 +32,7 @@ class LiveDetector:
         self.feeds, self.draw_finding, self.frames_in = feeds, draw_finding, frames_in
         self.findings = {}  # side -> (finding, monotonic s it was made)
         self.watched_at = dict.fromkeys(SIDES, 0.0)
+        self.paused = False  # while a serve is judged: the judge gets the GPU
         self.lock = threading.Lock()
         for side in SIDES:
             threading.Thread(target=self.run, args=(side, make_finder), daemon=True).start()
@@ -40,7 +41,7 @@ class LiveDetector:
         """Find on the newest frames of `side`, forever; idle while no screen watches it."""
         find, last = make_finder(side), None
         while True:
-            if time.monotonic() - self.watched_at[side] > WATCHED_S:
+            if self.paused or time.monotonic() - self.watched_at[side] > WATCHED_S:
                 time.sleep(0.1)
                 continue
             frame = self.feeds.next_frame(side, last, timeout=1.0)
