@@ -1,4 +1,4 @@
-"""Lens calibration on the umpire server (#11): a still board over clear squares is captured, then used."""
+"""Lens calibration on the umpire server (#11): a still board over clear squares is captured."""
 
 import http.client
 import json

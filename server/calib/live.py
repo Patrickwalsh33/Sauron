@@ -1,11 +1,11 @@
 """Live lens calibration on the umpire screen (architecture §8, issue #11).
 
-The Pis stream as usual. The server decodes their frames and draws a target box on each live
-picture. The person holding the ChArUco board moves it around until every square of a GRID x GRID
-grid over the picture has had the board in it. A view is captured by itself whenever the still
-board covers a square not yet covered (or any square, once all are). Once every square is
-covered and there are MIN_VIEWS views, the session is ready to calibrate. Calibrate runs lens.py on the captured views and, on a PASS,
-writes config/cameras/<camera>.yaml. Nothing goes back to the Pis: only the server reads that file.
+The Pis stream as usual. The server decodes their frames and, on the lens page, draws a
+GRID x GRID grid over the live picture. The person holding the ChArUco board moves it until every
+square has had the board in it. A view is captured by itself whenever the still board covers a
+square not yet covered (or any square, once all are). Once every square is covered and there are
+MIN_VIEWS views, the session is ready. Calibrate runs lens.py on the views and, on a PASS, writes
+config/cameras/<camera>.yaml. Nothing goes back to the Pis: only the server reads that file.
 
     python main.py umpire --cameras tcp://<left-pi>:5555 tcp://<right-pi>:5555
     python main.py umpire --cameras data/sessions/<session>/side_left.jsonl   # a recording, looped
@@ -50,7 +50,8 @@ def squares_touched(image_points, image_size):
 def drift_px(before, after):
     """Mean distance in pixels the corners seen in both (ids, image points) moved; None if too few
     in common. Measured against where the hold began, so per-frame corner noise does not add up."""
-    _, in_before, in_after = np.intersect1d(before[0].ravel(), after[0].ravel(), return_indices=True)
+    before_ids, after_ids = before[0].ravel(), after[0].ravel()
+    _, in_before, in_after = np.intersect1d(before_ids, after_ids, return_indices=True)
     if len(in_before) < 4:
         return None
     return float(np.linalg.norm(before[1][in_before] - after[1][in_after], axis=1).mean())
@@ -80,7 +81,7 @@ class LensSession:
     # ---- frames ----
 
     def process(self, frame):
-        """Detect the board in one frame; capture it once it has been held still over a clear square."""
+        """Detect the board in one frame; capture it once held still over a clear square."""
         image_size = (frame.image.shape[1], frame.image.shape[0])
         found = lens.detect(self.detector, self.board, frame.image)  # the slow part: unlocked
         t = frame.header.sensor_timestamp_ns / 1e9
@@ -195,7 +196,7 @@ class LensSession:
             }
 
     def overlay(self, image):
-        """The live picture, smaller, with the squares covered so far, the board's corners and progress."""
+        """The live picture, smaller, with the squares covered, the board's corners and progress."""
         scale = STREAM_WIDTH / image.shape[1]
         out = cv2.resize(image, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
         h, w = out.shape[:2]
@@ -220,7 +221,11 @@ class LensSession:
                 if self.hold > 0:
                     cv2.rectangle(out, (0, h - 56), (int(w * self.hold), h - 44), GREEN, -1)
                 left = GRID * GRID - int(seen.sum())
-                caption = f"Move the board over the {left} clear squares" if left else "All covered: tilt it a few ways"
+                caption = (
+                    f"Move the board over the {left} clear squares"
+                    if left
+                    else "All covered: tilt it a few ways"
+                )
             else:
                 caption = "Enough views: press Calibrate"
             if time.monotonic() - self.captured_at < 0.6:
@@ -240,7 +245,7 @@ class Calibration:
         self.streams = [s for s in sources if "://" in s]  # live Pis, for their exposure mode
         self.sessions = {side: LensSession(side, self.settings, cameras_dir) for side in SIDES}
         self.latest = {}  # side -> (Frame, monotonic s it arrived)
-        self.recent_ns = {side: collections.deque(maxlen=FPS_WINDOW) for side in SIDES}  # sensor times
+        self.recent_ns = {side: collections.deque(maxlen=FPS_WINDOW) for side in SIDES}
         self.new_frame = threading.Condition()
         for source in sources:
             threading.Thread(target=self.receive, args=(source,), daemon=True).start()
@@ -289,13 +294,15 @@ class Calibration:
             return side in self.latest and time.monotonic() - self.latest[side][1] < 2.0
 
     def status(self):
-        """GET /status: each camera's link, measured frame rate and exposure, from its frame headers.
-        cameras_apart_ms and serve_area_in_view stay None until clock sync and court poses run live."""
+        """GET /status: each camera's link, measured frame rate and exposure, from frame headers.
+        cameras_apart_ms and serve_area_in_view stay None until sync and court poses run live."""
         cameras = {}
         for side in SIDES:
             with self.new_frame:
                 times_ns, latest = list(self.recent_ns[side]), self.latest.get(side)
-            fps = (len(times_ns) - 1) * 1e9 / (times_ns[-1] - times_ns[0]) if len(times_ns) > 1 else None
+            fps = None
+            if len(times_ns) > 1:
+                fps = (len(times_ns) - 1) * 1e9 / (times_ns[-1] - times_ns[0])
             cameras[side] = {
                 "connected": self.connected(side),
                 "fps": round(fps, 1) if fps else None,
@@ -312,7 +319,7 @@ class Calibration:
         return self.sessions[side].snapshot(self.connected(side))
 
     def jpegs(self, side, with_lens_guide=False, timeout=15.0):
-        """JPEGs of the live picture at up to STREAM_FPS; the lens page asks for the calibration overlay too."""
+        """JPEGs of the live picture at up to STREAM_FPS, with the lens overlay if asked."""
         last = None
         while True:
             frame = self.next_frame(side, last, timeout)
