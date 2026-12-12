@@ -28,6 +28,9 @@ class FrameRecorder(Output):
     Rolling recording (issue #6): the run is written as numbered segments <stem>_0001.h264/.jsonl,
     each starting on a keyframe so it decodes on its own. Past keep_segments the oldest is deleted,
     so the SD card holds the last few minutes whatever happens to the network.
+
+    stem None: nothing is written. A streaming Pi keeps nothing on its SD card; the server
+    records on the computer (runs that each kept their own last minutes filled a card, 2026-12-12).
     ponytail: no in-memory ring buffer; the segments on disk already hold the last minutes. Add one
     when the server learns to ask a Pi to resend the frames it missed.
     """
@@ -40,14 +43,15 @@ class FrameRecorder(Output):
         self.publisher = publisher
         self.published = 0
         self.pending = collections.deque()  # filled by on_request in the camera thread
-        self.stem = stem
+        self.stem = stem  # None: publish only, write nothing
         self.segment_frames = segment_frames  # None: one segment for the whole run
         self.keep_segments = keep_segments  # None: never delete
         self.segments = []  # stems of the segments still on disk, oldest first
         self.segment_count = 0
         self.segment_written = 0  # frames in the current segment
         self.h264 = self.meta = None
-        self._next_segment()
+        if stem is not None:
+            self._next_segment()
         self.frame_number = 0
         self.unmatched = 0
         self.sensor_ts = []
@@ -92,7 +96,8 @@ class FrameRecorder(Output):
             )
             self.publisher.send_multipart(pack(header, payload))
             self.published += 1
-        self.writes.put((payload, line))
+        if self.stem is not None:
+            self.writes.put((payload, line))
         self.max_backlog = max(self.max_backlog, self.writes.qsize())
         self.frame_number += 1
 
@@ -126,5 +131,6 @@ class FrameRecorder(Output):
         getattr(super(), "stop", lambda: None)()  # no base Output off the Pi (tests)
         self.writes.put(None)  # flush everything queued, then close
         self.writer.join()
-        self.h264.close()
-        self.meta.close()
+        if self.h264 is not None:
+            self.h264.close()
+            self.meta.close()
