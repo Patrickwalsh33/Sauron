@@ -61,7 +61,7 @@ export function describeCall({ serve, isLinked, serveNumber, lastServe = null, i
     return { kind: "off", word: "Not judging", detail: "Call serves yourself", reason: "No link to the Sauron server · serves are not being judged" };
   }
   if (!serve && !isWatching) {
-    return { kind: "paused", word: "Paused", detail: "Not recording serves", reason: "Tap Resume when play starts" };
+    return { kind: "paused", word: "Press Ready", detail: "Then serve", reason: "Sauron judges the next serve after Ready, then waits for Ready again" };
   }
   if (!serve) {
     const reason = lastServe ? lastCallText(lastServe) : "Nothing to do · Sauron calls the next serve";
@@ -78,7 +78,18 @@ export function describeCall({ serve, isLinked, serveNumber, lastServe = null, i
   if (call === "LET") {
     return { kind: "legal", word: "Let", detail: `Replay the ${serveLabel(serve.serveNumber)}`, reason: "Called by the umpire" };
   }
-  return { kind: "decide", word: "Your call", detail: "Sauron can't tell", reason: serve.verdict.reasons?.[0] ?? "Too close to call" };
+  if (call === "NOT_A_SERVE") {
+    return { kind: "noserve", word: "No serve", detail: `Serve the ${serveLabel(serve.serveNumber)} again`, reason: shortReason(serve.verdict.reasons) };
+  }
+  return { kind: "decide", word: "Your call", detail: "Sauron can't tell", reason: shortReason(serve.verdict.reasons) };
+}
+
+/** The first rule that did not pass, in a few words: "FAIL no strike after a bounce: ..." -> "No strike after a bounce". */
+export function shortReason(reasons = []) {
+  const failed = reasons.find((reason) => !/^(PASS|SKIP) /.test(reason));
+  if (!failed) return "Too close to call";
+  const words = failed.replace(/^(FAIL|UNCERTAIN) /, "").split(/[:(]/)[0].trim();
+  return words[0].toUpperCase() + words.slice(1);
 }
 
 /** True when the contact was within 2 cm of the waist: worth a second look. */

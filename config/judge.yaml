@@ -14,6 +14,15 @@ segmentation:
   max_serve_s: 2.0         # ... or this long after the drop
   merge_s: 1.0             # triggers from both cameras this close together are one serve
 
+live_serve:
+  # After Ready: the serve starts at the first ball that moves and ends when none has for quiet_s.
+  min_move_px: 6.0         # a ball moving less than this between sightings is lying still
+  min_start_sightings: 3   # a lone false sighting must not start a serve
+  quiet_s: 1.0
+  max_serve_s: 6.0
+  seconds_before_first_sighting: 0.7  # the drop starts before WASB first sees the ball move
+  seconds_after_last_sighting: 0.5
+
 ball_detection:
   # OpenCV HSV, hue 0-179. A first guess at ball yellow; tune on the dev clips (#17).
   hsv_lower: [25, 80, 80]

@@ -14,7 +14,8 @@ function taps(kind, serve) {
   const overrule = serve?.umpireCall ? ["↺", "Undo my call", 'data-call="undo"'] : ["⇄", "Overrule", 'data-action="overrule"'];
   return {
     waiting: [["▶", "Replay last", replay], ["≡", "Serves", 'href="#serves"']],
-    paused: [["●", "Resume", 'data-action="resume"'], ["≡", "Serves", 'href="#serves"']],
+    paused: [["●", "Ready", 'data-action="resume"'], ["≡", "Serves", 'href="#serves"']],
+    noserve: [["●", "Ready", 'data-action="resume"'], ["▶", "Replay", replay]],
     fault: [["▶", "Replay", replay], overrule],
     legal: [["▶", "Replay", replay], overrule],
     decide: [["✓", "Legal", 'data-call="LEGAL"'], ["✕", "Fault", 'data-call="FAULT"']],
@@ -35,8 +36,8 @@ function tapButtons(kind, serve) {
 function statusLine(state, serve, kind, viewer) {
   const label = serve ? `Serve ${serve.number} · ${serveLabel(serve.serveNumber)}` : `Serve ${state.serves.length + 1} · ${serveLabel(state.serveNumber)}`;
   const [health, look, toggle] = kind === "off" ? ["Not connected", "lost", ""]
-    : state.isWatching ? ["Watching for serves", "watching", '<b data-action="pause">Pause</b>']
-    : ["Paused · not recording", "paused", '<b data-action="resume">Resume</b>'];
+    : state.isWatching ? ["Watching for the serve", "watching", '<b data-action="pause">Cancel</b>']
+    : ["Not watching", "paused", ""]; // the big Ready tap arms it
   return `<span class="health ${look}"><i class="dot"></i>${health}${viewer ? "" : toggle}</span><span class="serve-label">${label}</span>`;
 }
 
@@ -56,7 +57,7 @@ export function render(state, { viewer = false } = {}) {
   return `<main class="call-page" data-scene="${kind}">
     <img class="player" src="assets/cutouts/${PLAYER[kind]}.png" alt="">
     <header class="status">${statusLine(state, serve, kind, viewer)}</header>
-    <div class="call-centre">${["waiting", "paused"].includes(kind) ? `<div class="watched-ball" data-ball data-follow></div>` : `<div class="call-ring">${gauge({ kind, needle })}<span class="symbol">${SYMBOL[kind]}</span></div>`}
+    <div class="call-centre">${["waiting", "paused", "noserve"].includes(kind) ? `<div class="watched-ball" data-ball data-follow></div>` : `<div class="call-ring">${gauge({ kind, needle })}<span class="symbol">${SYMBOL[kind]}</span></div>`}
       <h1 class="word">${words.word}</h1><p class="detail">${words.detail}</p><p class="reason">${escapeHtml(words.reason)}</p></div>
     ${controls}${cameras}${kind === "waiting" && !viewer ? WATCH_LINES : ""}<p class="saved-note" hidden></p></main>`;
 }

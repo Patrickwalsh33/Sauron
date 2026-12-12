@@ -67,6 +67,18 @@ class SegmentationSettings(JsonRecord):
 
 
 @dataclass(frozen=True)
+class LiveServeSettings(JsonRecord):
+    """Stage 3, live: how a serve after Ready is told apart from a ball lying still."""
+
+    min_move_px: float
+    min_start_sightings: int
+    quiet_s: float
+    max_serve_s: float
+    seconds_before_first_sighting: float
+    seconds_after_last_sighting: float
+
+
+@dataclass(frozen=True)
 class BallDetectionSettings(JsonRecord):
     """Stage 4: OpenCV colour, size and shape limits for the ball (HSV in OpenCV's 0-179 hue)."""
 
@@ -149,6 +161,7 @@ class JudgeConfig(JsonRecord):
     """Every tunable threshold in the pipeline, grouped by stage."""
 
     segmentation: SegmentationSettings
+    live_serve: LiveServeSettings
     ball_detection: BallDetectionSettings
     ball_fit: BallFitSettings
     track_split: TrackSplitSettings

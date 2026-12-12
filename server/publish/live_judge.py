@@ -1,0 +1,128 @@
+"""Live judging: after Ready, record both cameras, find the serve from the live ball, judge it.
+
+Every armed serve keeps its raw video and ball sightings in its own session folder, whatever the
+verdict, so the clips can become training data. `main.py run` can judge the folder again later.
+"""
+
+import functools
+import json
+import pathlib
+import threading
+import time
+import traceback
+from collections.abc import Callable
+from datetime import datetime
+
+from lib.config import JudgeConfig, load_camera_configs
+from server.detect.live import LiveDetector
+from server.ingest.feeds import SIDES, CameraFeeds
+from server.ingest.ingest import frames_from, replay
+from server.publish.store import save_replay_clip, save_serve
+from server.segment.live_serve import LiveServe
+from server.session_frames import arrival_offsets_ns, serve_clips
+
+POLL_S = 0.01  # WASB finds a ball every ~85 ms per camera; look more often than that
+SIGHTINGS_FILE = "moving_ball.json"  # not .jsonl: replay reads every .jsonl as a camera
+
+
+class LiveJudge:
+    """Ready arms it for one serve; it disarms itself once that serve is judged and saved.
+
+    start_ball() returns the running live WASB detector; make_judge(offsets_ns) returns a
+    SessionJudge with those clock offsets.
+    """
+
+    def __init__(
+        self,
+        feeds: CameraFeeds,
+        start_ball: Callable[[], LiveDetector],
+        make_judge: Callable,
+        config: JudgeConfig,
+        sessions: pathlib.Path,
+        serves: pathlib.Path,
+    ):
+        self.feeds, self.start_ball, self.make_judge = feeds, start_ball, make_judge
+        self.config, self.sessions, self.serves = config, sessions, serves
+        self.is_armed = False
+        self.lock = threading.Lock()
+
+    def arm(self) -> None:
+        """Start watching for the next serve, unless already watching."""
+        with self.lock:
+            if self.is_armed:
+                return
+            self.is_armed = True
+        threading.Thread(target=self.watch_one_serve, daemon=True).start()
+
+    def disarm(self) -> None:
+        """Stop watching; a serve not yet over is kept on disk but not judged."""
+        self.is_armed = False
+
+    def watch_one_serve(self) -> None:
+        """Record until the serve is over or Ready is cancelled; then judge what was recorded."""
+        folder = self.sessions / f"live_{datetime.now():%Y%m%d_%H%M%S}"
+        serve = LiveServe(self.config.live_serve)
+        self.feeds.start_recording(folder)
+        try:
+            is_finished = self.follow_ball(serve)
+        finally:
+            self.feeds.stop_recording()
+        save_sightings(serve, folder)
+        try:
+            if is_finished:
+                self.judge(serve, folder)
+        except Exception:  # a failed judgement must not leave Ready stuck on
+            traceback.print_exc()
+        finally:
+            self.is_armed = False
+
+    def follow_ball(self, serve: LiveServe) -> bool:
+        """Feed live sightings to `serve`; True once it is over, False if Ready was cancelled."""
+        ball = self.start_ball()
+        while self.is_armed:
+            now_s = time.monotonic()
+            for side in SIDES:
+                ball.watched_at[side] = now_s  # keep WASB running with no screen open
+                sighting = ball.latest(side)
+                if sighting is not None:
+                    serve.add(sighting, now_s)
+            if serve.is_over(now_s):
+                return True
+            time.sleep(POLL_S)
+        return False
+
+    def judge(self, serve: LiveServe, folder: pathlib.Path) -> None:
+        """Judge the serve's window of the recording; save its verdict and replay clip."""
+        headers = [message.header for message in replay(folder)]
+        camera_ids = sorted({header.camera_id for header in headers})
+        offsets_ns = arrival_offsets_ns(headers, camera_ids)
+        window = serve.window(offsets_ns)
+        clip = next(serve_clips(frames_from(folder), [window]))
+        serve_id = folder.name
+        record = self.make_judge(offsets_ns).judge_clip(serve_id, clip)
+        save_serve(record, self.serves / serve_id)
+        save_replay_clip(folder, self.serves / serve_id / "replay", window)
+        print(f"{serve_id}: {record.verdict.result}", flush=True)
+
+
+def save_sightings(serve: LiveServe, folder: pathlib.Path) -> None:
+    """Write the moving-ball sightings next to the video, as a JSON list."""
+    sightings = [sighting.as_dict() for sighting in serve.moving]
+    (folder / SIGHTINGS_FILE).write_text(json.dumps(sightings, indent=1))
+
+
+def session_judge_maker(config: JudgeConfig) -> Callable:
+    """offsets_ns -> SessionJudge; WASB and RTMPose load at the first serve (slow, large)."""
+    from server.run_session import SessionJudge, load_ball_detector, load_pose_models
+
+    cameras = load_camera_configs()
+
+    @functools.cache
+    def models():
+        return load_ball_detector(), load_pose_models(list(cameras), config, False)
+
+    def make(offsets_ns):
+        detector, pose_models = models()
+        return SessionJudge(cameras, offsets_ns, config, detector, pose_models)
+
+    return make

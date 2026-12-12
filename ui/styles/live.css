@@ -21,9 +21,9 @@
 .call-centre { left: 0; right: 0; top: 64px; bottom: 56px; z-index: 9; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; pointer-events: none; }
 .call-centre > * { position: relative; }
 .call-ring { height: min(380px, 46%); aspect-ratio: 1; margin-bottom: 26px; z-index: 6; }
-[data-scene="waiting"] .word, [data-scene="paused"] .word { font-size: 170px; text-shadow: 0 10px 40px rgb(11 31 92 / 0.45); }
-[data-scene="waiting"] .detail, [data-scene="paused"] .detail { font-size: 40px; }
-[data-scene="paused"] .watched-ball { opacity: 0.55; filter: saturate(0.4); animation: none; }
+[data-scene="waiting"] .word, [data-scene="paused"] .word, [data-scene="noserve"] .word { font-size: 170px; text-shadow: 0 10px 40px rgb(11 31 92 / 0.45); }
+[data-scene="waiting"] .detail, [data-scene="paused"] .detail, [data-scene="noserve"] .detail { font-size: 40px; }
+[data-scene="paused"] .watched-ball, [data-scene="noserve"] .watched-ball { opacity: 0.55; filter: saturate(0.4); animation: none; }
 .call-ring .symbol { position: absolute; inset: 0; display: grid; place-items: center; font: 500 140px/1 var(--font-text); }
 [data-scene="fault"] .call-ring .symbol { color: var(--fault); text-shadow: 0 0 18px rgb(255 26 0 / 0.6); }
 [data-scene="off"] .call-ring { filter: grayscale(1); opacity: 0.8; }

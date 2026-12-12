@@ -111,14 +111,14 @@ async function buildRender(serveId) {
   draw();
 }
 
-/** Pause or resume recording at once on screen; put it back and say so if the server does not take it. */
+/** Arm (Ready) or cancel watching for the serve at once on screen; put it back and say so if the server does not take it. */
 async function changeWatching(isWatching) {
   app.watching = isWatching;
   draw();
   if (await setWatching(isWatching)) return;
   app.watching = !isWatching;
   draw();
-  showSavedNote(`The server did not answer · Sauron is still ${isWatching ? "paused" : "recording serves"}`);
+  showSavedNote(`The server did not answer · Sauron is still ${isWatching ? "not watching" : "watching for the serve"}`);
 }
 
 /** Pin every camera's exposure for judging; say so on the call screen if one did not switch. */

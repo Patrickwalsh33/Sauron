@@ -13,11 +13,13 @@ import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+from lib.config import load_judge_config
 from server.calib.live import Calibration
 from server.detect import live_ball
 from server.detect.live import LiveDetectors
 from server.ingest import control
 from server.ingest.feeds import small
+from server.publish.live_judge import LiveJudge, session_judge_maker
 from server.publish.live_pose import pose_overlay
 from server.publish.store import SERVE_FILE
 from server.publish.verdicts import Verdicts as Verdicts
@@ -38,6 +40,7 @@ class UmpireHandler(BaseHTTPRequestHandler):
     calibration: Calibration
     verdicts: Verdicts
     detectors: LiveDetectors
+    live_judge: LiveJudge
 
     def do_GET(self):
         path = self.path.split("?", 1)[0]
@@ -51,6 +54,8 @@ class UmpireHandler(BaseHTTPRequestHandler):
             return self.live(match[1], self.path.partition("?")[2].split("&"))
         if path == "/cameras/mode":
             return self.send_json({"cameras": control.ask_all(self.calibration.feeds.streams)})
+        if path == "/watching":  # armed by Ready: judging the next serve
+            return self.send_json({"watching": self.live_judge.is_armed})
         return self.ui_file()
 
     def do_POST(self):
@@ -68,6 +73,14 @@ class UmpireHandler(BaseHTTPRequestHandler):
             return self.send_json(
                 {"cameras": control.ask_all(self.calibration.feeds.streams, body["mode"])}
             )
+        if path == "/watching":
+            if not isinstance(body.get("watching"), bool):
+                return self.send_error(400, "watching must be true or false")
+            if body["watching"]:
+                self.live_judge.arm()
+            else:
+                self.live_judge.disarm()
+            return self.send_json({"watching": self.live_judge.is_armed})
         match = LENS.fullmatch(path)
         if not match:
             return self.send_error(404)
@@ -173,24 +186,37 @@ class UmpireHandler(BaseHTTPRequestHandler):
         pass  # one line per request would bury the verdicts
 
 
-def make_handler(verdicts: Verdicts, calibration: Calibration):
+def make_handler(verdicts: Verdicts, calibration: Calibration, sessions: pathlib.Path):
     class Handler(UmpireHandler):
         pass
 
     Handler.verdicts = verdicts
     Handler.calibration = calibration
     Handler.detectors = LiveDetectors(calibration.feeds, LIVE_DETECTORS)
+    config = load_judge_config()
+    Handler.live_judge = LiveJudge(
+        calibration.feeds,
+        lambda: Handler.detectors.start("ball"),
+        session_judge_maker(config),
+        config,
+        sessions,
+        verdicts.serves,
+    )
     return Handler
 
 
 def serve(
-    serves: pathlib.Path, port: int, poll_s: float = 0.25, calibration: Calibration | None = None
+    serves: pathlib.Path,
+    port: int,
+    poll_s: float = 0.25,
+    calibration: Calibration | None = None,
+    sessions: pathlib.Path = pathlib.Path("data/sessions"),
 ) -> ThreadingHTTPServer:
     """Start the umpire server in background threads; returns it (server_address has the port)."""
     verdicts = Verdicts(serves)
     threading.Thread(target=verdicts.watch, args=(poll_s,), daemon=True).start()
     calibration = calibration or Calibration()
-    server = ThreadingHTTPServer(("", port), make_handler(verdicts, calibration))
+    server = ThreadingHTTPServer(("", port), make_handler(verdicts, calibration, sessions))
     server.daemon_threads = True
     threading.Thread(target=server.serve_forever, daemon=True).start()
     return server
