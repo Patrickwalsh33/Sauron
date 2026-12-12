@@ -24,9 +24,12 @@ function camerasCheck(status) {
   return status.cameras_apart_ms <= LIMITS.camerasApartMs ? GOOD : FIX;
 }
 
-/** One camera's lens: sharp enough (RMS) over enough of the picture (coverage). */
+/** One camera's lens: sharp enough (RMS) over enough of the picture (coverage), or already saved. */
 export function lensCheck(lens) {
-  if (lens?.rms_px == null) return TODO;
+  if (lens?.rms_px == null) {
+    if (lens?.saved) return lens.saved.rms_px <= LIMITS.lensRmsPx ? GOOD : FIX; // calibrated before
+    return TODO;
+  }
   return lens.rms_px <= LIMITS.lensRmsPx && lens.coverage >= LIMITS.lensCoverage ? GOOD : FIX;
 }
 

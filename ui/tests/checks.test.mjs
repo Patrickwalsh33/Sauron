@@ -16,6 +16,12 @@ test("a step passes only when both cameras pass", () => {
   assert.equal(setupProgress(status, { lens: { left: goodLens } }).lens, "todo");
 });
 
+test("a lens calibrated before passes without calibrating again", () => {
+  const saved = (rms_px) => ({ state: "idle", rms_px: null, saved: { date: "2026-12-10", rms_px, views: 16 } });
+  assert.equal(setupProgress(status, { lens: { left: saved(0.301), right: saved(0.445) } }).lens, "good");
+  assert.equal(setupProgress(status, { lens: { left: saved(0.301), right: saved(0.62) } }).lens, "fix");
+});
+
 test("camera position passes once a walked position is saved for both cameras", () => {
   assert.equal(setupProgress(status, { position: { state: "idle", calibrated: null } }).position, "todo");
   const saved = { position: { state: "saved", calibrated: "2026-12-12, fit 1.4 px" } };
