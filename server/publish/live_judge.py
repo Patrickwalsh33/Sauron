@@ -1,12 +1,13 @@
 """Live judging: after Ready, record both cameras, find the serve from the live ball, judge it.
 
-Every armed serve keeps its raw video and ball sightings in its own session folder, whatever the
-verdict, so the clips can become training data. `main.py run` can judge the folder again later.
+The raw video is only a buffer for judging the serve: its folder is deleted once the serve is
+judged (or Ready is cancelled). The verdict and its replay clip stay in data/serves.
 """
 
 import functools
 import json
 import pathlib
+import shutil
 import threading
 import time
 import traceback
@@ -55,7 +56,7 @@ class LiveJudge:
         threading.Thread(target=self.watch_one_serve, daemon=True).start()
 
     def disarm(self) -> None:
-        """Stop watching; a serve not yet over is kept on disk but not judged."""
+        """Stop watching; a serve not yet over is not judged."""
         self.is_armed = False
 
     def watch_one_serve(self) -> None:
@@ -74,6 +75,7 @@ class LiveJudge:
         except Exception:  # a failed judgement must not leave Ready stuck on
             traceback.print_exc()
         finally:
+            shutil.rmtree(folder, ignore_errors=True)  # only the verdict and replay clip stay
             self.is_armed = False
 
     def follow_ball(self, serve: LiveServe) -> bool:
