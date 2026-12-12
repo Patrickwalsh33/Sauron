@@ -78,7 +78,7 @@ export function gauge({ kind, needle = null }) {
     <circle class="disc ${kind}" cx="${centre}" cy="${centre}" r="${radius - 46}"/></svg>`;
 }
 
-const STEPS = [["cameras", "Cameras"], ["lens", "Lens"], ["court", "Court"], ["height", "Height check"], ["start", "Start"]];
+const STEPS = [["cameras", "Cameras"], ["lens", "Lens"], ["position", "Camera position"], ["start", "Start"]];
 
 /** The setup rail: every step with its state, the current one marked. progress comes from checks.setupProgress. */
 export function stepRail(current, progress) {

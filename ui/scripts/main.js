@@ -1,5 +1,5 @@
 // The umpire app's shell: reads the route, gathers what the pages show, draws the page and carries out taps.
-// Routes are hash links: #welcome, #setup, #cameras, #lens/left, #court/right, #height, #start, #call,
+// Routes are hash links: #welcome, #setup, #cameras, #lens/left, #position, #start, #call,
 // #replay/<left|right|3d|compare>/<serve id>, #live and #serves.
 import * as welcome from "./pages/welcome.js";
 import * as setup from "./pages/setup.js";
@@ -16,11 +16,11 @@ import { loadOverlays, loadServeNumber, loadServes, recordServe, saveOverlays, s
 import { drawModels } from "./models.js";
 import { fitStage } from "./stage.js";
 
-const PAGES = { welcome, setup, cameras: setup, lens: setup, court: setup, height: setup, start: setup, call, replay, live: liveView, serves: servesPage };
+const PAGES = { welcome, setup, cameras: setup, lens: setup, position: setup, start: setup, call, replay, live: liveView, serves: servesPage };
 const STATUS_REFRESH_MS = 2000;
 const page = document.querySelector("#page");
 const menu = document.querySelector("#menu");
-const MENU_ROUTE = { cameras: "setup", lens: "setup", court: "setup", height: "setup", start: "setup" }; // setup steps light up Setup
+const MENU_ROUTE = { cameras: "setup", lens: "setup", position: "setup", start: "setup" }; // setup steps light up Setup
 
 const app = { link: "connecting", status: null, calibration: null, watching: null, renders: {} }; // renders: serve id → "building" | "ready" | "unavailable"
 
@@ -167,7 +167,7 @@ async function refreshReadings() {
   const watchingChanged = watching !== app.watching;
   Object.assign(app, { status, calibration, watching, serverPingMs: status ? serverPingMs : null }); // this screen to the server
   const route = currentState().route;
-  if ((changed && ["welcome", "setup", "cameras", "court", "height", "start", "live"].includes(route)) || (watchingChanged && route === "call")) draw();
+  if ((changed && ["welcome", "setup", "cameras", "start", "live"].includes(route)) || (watchingChanged && route === "call")) draw();
 }
 
 /** The opening serve on the sky; fades out as the ball reaches the lens, or at once without motion or 3D. */

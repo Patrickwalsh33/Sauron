@@ -7,6 +7,7 @@ export const SOURCES = Object.freeze({
   watching: "/watching", // GET {watching}: is Sauron armed for the next serve; POST {watching} arms (Ready) or cancels
   calibration: "/calibration", // lens, court and height-check readings per camera
   lensAction: (side) => `/calibration/lens/${side}`, // POST {action: start | calibrate | reset}
+  positionAction: "/calibration/position", // POST {action: start | accept | reset, height_cm}
   liveCamera: (side, overlays = []) => `/cameras/${side}/live.mjpg${overlays.length ? `?${overlays.join("&")}` : ""}`, // overlays: "pose", "ball"
   cameraMode: "/cameras/mode", // POST {mode: calibrate | game}: auto exposure for calibrating, pinned for judging
   cameraClip: (serveId, side) => `/serves/${encodeURIComponent(serveId)}/clip/${side}.mp4`,
@@ -61,6 +62,16 @@ export async function setCameraMode(mode) {
 }
 
 /** Press a lens calibration button on the server; the camera's new readings, or null if it did not answer. */
+/** Press a camera position button; the new readings, or null if the server did not answer. */
+export async function positionAction(action, heightCm) {
+  try {
+    const response = await fetch(SOURCES.positionAction, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action, height_cm: heightCm }) });
+    return response.ok ? await response.json() : null;
+  } catch {
+    return null;
+  }
+}
+
 export async function lensAction(side, action) {
   try {
     const response = await fetch(SOURCES.lensAction(side), { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action }) });
