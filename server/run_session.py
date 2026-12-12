@@ -20,7 +20,7 @@ from lib.config import (
     load_judge_config,
 )
 from lib.contracts import CameraId, Frame
-from server.detect.ball import BallDetector, OpenCvBallDetector
+from server.detect.ball import BallDetector
 from server.detect.pose import PoseModel
 from server.ingest.ingest import frames_from, replay
 from server.pipeline import run_serve
@@ -135,6 +135,13 @@ def run_session(
     return folders
 
 
+def load_ball_detector() -> BallDetector:
+    """Return WASB with our fine-tuned weights, on the fastest device here."""
+    from server.detect.wasb import fastest_torch_device, finetuned_detector  # needs torch
+
+    return finetuned_detector(fastest_torch_device())
+
+
 def load_pose_models(
     camera_ids: list[CameraId], config: JudgeConfig, is_pose_skipped: bool
 ) -> dict[CameraId, PoseModel] | None:
@@ -172,7 +179,7 @@ def main() -> None:
         cameras,
         load_court_config(),
         config,
-        OpenCvBallDetector(config.ball_detection),
+        load_ball_detector(),
         load_pose_models(list(cameras), config, arguments.no_pose),
         arguments.waist_offset_m,
     )
