@@ -13,6 +13,11 @@ SETTINGS = LiveServeSettings(
     max_serve_s=6.0,
     seconds_before_first_sighting=0.5,
     seconds_after_last_sighting=0.5,
+    hit_min_px_s=1500.0,
+    hit_speedup=2.0,
+    hit_max_turn_deg=30.0,
+    seconds_before_hit=1.2,
+    seconds_after_hit=0.3,
 )
 LEFT, RIGHT = CameraId("side_left"), CameraId("side_right")
 FRAME_NS = 21_739_130  # 46 fps
@@ -73,3 +78,41 @@ class LiveServeTest(unittest.TestCase):
         first_ns, last_ns = 11 * FRAME_NS, 19 * FRAME_NS  # frame 10 has nothing to move from
         self.assertEqual(window[LEFT], (first_ns - 500_000_000, last_ns + 500_000_000))
         self.assertEqual(window[RIGHT], (first_ns - 501_000_000, last_ns + 499_000_000))
+
+
+def path(camera_id, points):
+    """Sightings at (frame number, u, v)."""
+    return [sighting(camera_id, number, u, v) for number, u, v in points]
+
+
+class HitTest(unittest.TestCase):
+    def feed(self, sightings):
+        serve = LiveServe(SETTINGS)
+        for each in sightings:
+            serve.add(each, each.t_ns / 1e9)
+        return serve
+
+    def test_a_hit_ends_the_serve_soon_after_and_the_window_is_around_it(self):
+        # Rising slowly after the bounce (10 px a frame), then hit: 120 px a frame, one way.
+        slow = [(n, 400.0 + 10 * n, 500.0 - 5 * n) for n in range(6)]
+        hit = [(6, 570.0, 475.0), (7, 690.0, 470.0)]
+        serve = self.feed(path(LEFT, slow + hit))
+        self.assertEqual(serve.hit.t_ns, 5 * FRAME_NS)  # the last sighting before the hit
+        hit_at_s = 7 * FRAME_NS / 1e9
+        self.assertFalse(serve.is_over(hit_at_s + 0.1))
+        self.assertTrue(serve.is_over(hit_at_s + 0.31))  # no waiting for the ball to stop
+        start_ns, end_ns = serve.window({LEFT: 0, RIGHT: 0})[LEFT]
+        self.assertEqual(
+            (start_ns, end_ns), (5 * FRAME_NS - 1_200_000_000, 5 * FRAME_NS + 300_000_000)
+        )
+
+    def test_a_bounce_is_not_a_hit(self):
+        # Falling fast (60 px a frame), bouncing, rising slower (40 px a frame).
+        fall = [(n, 300.0, 100.0 + 60 * n) for n in range(6)]
+        rise = [(6, 300.0, 360.0), (7, 300.0, 320.0), (8, 300.0, 280.0)]
+        self.assertIsNone(self.feed(path(LEFT, fall + rise)).hit)
+
+    def test_false_sightings_jumping_about_are_not_a_hit(self):
+        slow = [(n, 400.0 + 10 * n, 500.0) for n in range(6)]
+        jumps = [(6, 900.0, 200.0), (7, 300.0, 800.0)]
+        self.assertIsNone(self.feed(path(LEFT, slow + jumps)).hit)

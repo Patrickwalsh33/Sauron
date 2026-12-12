@@ -22,6 +22,13 @@ live_serve:
   max_serve_s: 6.0
   seconds_before_first_sighting: 0.7  # the drop starts before WASB first sees the ball move
   seconds_after_last_sighting: 0.5
+  # The hit ends the serve at once (the ball leaves the picture; no waiting for it to stop), and
+  # only the stretch around it is judged. No hit seen: quiet_s / max_serve_s and the whole window.
+  hit_min_px_s: 1500.0
+  hit_speedup: 2.0
+  hit_max_turn_deg: 30.0
+  seconds_before_hit: 1.2
+  seconds_after_hit: 0.3
 
 ball_detection:
   # OpenCV HSV, hue 0-179. A first guess at ball yellow; tune on the dev clips (#17).

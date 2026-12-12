@@ -71,6 +71,7 @@ class LiveJudge:
         """Record until the serve is over or Ready is cancelled; then judge what was recorded."""
         folder = self.sessions / f"live_{datetime.now():%Y%m%d_%H%M%S}"
         serve = self.serve = LiveServe(self.config.live_serve)
+        threading.Thread(target=self.make_judge, args=({},), daemon=True).start()  # load models now
         self.feeds.start_recording(folder)
         try:
             is_finished = self.follow_ball(serve)
@@ -80,7 +81,12 @@ class LiveJudge:
         try:
             if is_finished:
                 self.stage = "judging"
-                self.judge(serve, folder)
+                ball = self.start_ball()
+                ball.paused = True  # the live ball overlay waits: the judge gets the GPU
+                try:
+                    self.judge(serve, folder)
+                finally:
+                    ball.paused = False
         except Exception:  # a failed judgement must not leave Ready stuck on
             traceback.print_exc()
         finally:
@@ -112,14 +118,21 @@ class LiveJudge:
         camera_ids = sorted({header.camera_id for header in headers})
         offsets_ns = arrival_offsets_ns(headers, camera_ids)
         window = serve.window(offsets_ns)
-        clip = next(serve_clips(frames_from(folder), [window]))
         serve_id = folder.name
-        record = self.make_judge(offsets_ns).judge_clip(serve_id, clip)
-        save_serve(record, self.serves / serve_id)
+        started_s = time.monotonic()
+        # The replay clip first: it holds just the window (from the keyframe before), so only
+        # that is decoded, not everything recorded since Ready.
         save_replay_clip(folder, self.serves / serve_id / "replay", window)
+        clip = next(serve_clips(frames_from(self.serves / serve_id / "replay"), [window]))
+        focus_ns = serve.hit_ns(offsets_ns)
+        record = self.make_judge(offsets_ns).judge_clip(serve_id, clip, focus_ns)
         offsets = {str(camera_id): offset for camera_id, offset in offsets_ns.items()}
         (self.serves / serve_id / OFFSETS_FILE).write_text(json.dumps(offsets))  # for the clips
-        print(f"{serve_id}: {record.verdict.result}", flush=True)
+        save_serve(record, self.serves / serve_id)  # last: the screens show it once it exists
+        took_s = time.monotonic() - started_s
+        seen = "hit seen" if focus_ns is not None else "no hit seen"
+        found = f"{len(clip)} frames, {seen}, {took_s:.1f} s"
+        print(f"{serve_id}: {record.verdict.result} ({found})", flush=True)
 
 
 def save_sightings(serve: LiveServe, folder: pathlib.Path) -> None:
