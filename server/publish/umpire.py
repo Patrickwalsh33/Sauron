@@ -9,6 +9,8 @@ import json
 import mimetypes
 import pathlib
 import re
+import subprocess
+import sys
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -25,11 +27,14 @@ from server.publish.live_pose import pose_overlay
 from server.publish.store import SERVE_FILE
 from server.publish.verdicts import Verdicts as Verdicts
 
-UI = pathlib.Path(__file__).resolve().parents[2] / "ui"  # the umpire screens, served as they are
+ROOT = pathlib.Path(__file__).resolve().parents[2]
+UI = ROOT / "ui"  # the umpire screens, served as they are
 HEARTBEAT_S = 15  # a comment line now and then, so a closed screen is noticed and dropped
 
 
 LIVE = re.compile(r"/cameras/(left|right)/live\.mjpg")
+RENDER = re.compile(r"/serves/([\w-]+)/replay(\.mp4)?")  # Dylan's 3D replay (tools/replay)
+render_lock = threading.Lock()  # one 3D replay rendered at a time (~1 min of CPU each)
 CLIP = re.compile(r"/serves/([\w-]+)/clip/(left|right)\.mp4")
 LENS = re.compile(r"/calibration/lens/(left|right)")
 LENS_ACTIONS = {"start", "calibrate", "reset"}
@@ -60,6 +65,9 @@ class UmpireHandler(BaseHTTPRequestHandler):
             return self.send_json(self.live_judge.progress())
         if match := CLIP.fullmatch(path):
             return self.clip(*match.groups())
+        if (match := RENDER.fullmatch(path)) and match[2]:
+            video = self.verdicts.serves / match[1] / "replay.mp4"
+            return self.send_video(video.read_bytes()) if video.is_file() else self.send_error(404)
         return self.ui_file()
 
     def do_POST(self):
@@ -85,6 +93,8 @@ class UmpireHandler(BaseHTTPRequestHandler):
             else:
                 self.live_judge.disarm()
             return self.send_json(self.live_judge.progress())
+        if (match := RENDER.fullmatch(path)) and not match[2]:
+            return self.render_3d(match[1])
         if path == "/calibration/position":  # walk, check the proposed layout, save it
             self.calibration.position.act(body.get("action"), body.get("height_cm"))
             return self.send_json(self.calibration.position.snapshot())
@@ -160,6 +170,29 @@ class UmpireHandler(BaseHTTPRequestHandler):
             body = clip_mp4(folder, side).read_bytes()
         except (OSError, KeyError, ValueError) as error:  # no frames, or a camera not set up
             return self.send_error(404, str(error))
+        return self.send_video(body)
+
+    def render_3d(self, serve_id):
+        """Render the serve's 3D replay unless it exists (~1 min); answers when it is done.
+
+        tools/replay renders it, run as its own process: the server does not import tools/, and
+        the minute of CPU stays out of the server. 503 says what is missing (Pillow, the ball).
+        """
+        folder = self.verdicts.serves / serve_id
+        if not (folder / SERVE_FILE).is_file():
+            return self.send_error(404)
+        command = [sys.executable, str(ROOT / "main.py"), "replay-video", str(folder)]
+        with render_lock:
+            if not (folder / "replay.mp4").is_file():
+                done = subprocess.run(command, cwd=ROOT, capture_output=True, text=True)
+                if done.returncode:
+                    missing = "No module named 'PIL'" in done.stderr or "render-ball" in done.stderr
+                    why = done.stderr.strip().splitlines()[-1] if done.stderr.strip() else "failed"
+                    return self.send_error(503 if missing else 500, f"3D replay: {why}")
+        return self.send_json({"ready": True})
+
+    def send_video(self, body: bytes):
+        """An MP4, with byte ranges so the browser can seek and loop it."""
         start, end = 0, len(body) - 1  # a byte range, so browsers can seek and loop the video
         ranged = re.fullmatch(r"bytes=(\d*)-(\d*)", self.headers.get("Range") or "")
         if ranged and ranged[1]:

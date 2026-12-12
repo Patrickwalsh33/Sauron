@@ -70,7 +70,9 @@ def make_clip(serve_folder: pathlib.Path, camera_id: CameraId, path: pathlib.Pat
     contact_ns = record["contact"]["t_ns"] if record["contact"] else None
     verdict = record["verdict"]
     words = verdict["result"].replace("_", " ")
-    reason = (verdict.get("reasons") or [""])[0].removeprefix("FAIL ").split(":")[0]
+    reasons = verdict.get("reasons") or []
+    failed = [each for each in reasons if not each.startswith(("PASS", "SKIP"))]  # why it failed
+    reason = failed[0].split(" ", 1)[1].split(":")[0] if failed else ""
 
     partial = path.with_suffix(".part.mp4")  # renamed when whole: a failed clip is not kept
     container, stream, held = None, None, False

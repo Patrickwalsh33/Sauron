@@ -48,19 +48,27 @@ class LiveJudge:
         self.is_armed = False
         self.stage = "off"  # off -> watching -> ball moving -> judging -> off, for the screens
         self.serve: LiveServe | None = None
+        self.judged = (0, 0)  # frames judged, frames to judge
         self.lock = threading.Lock()
 
     def progress(self) -> dict:
         """What the umpire screen shows while Ready is on: the stage, and moving-ball sightings."""
         sightings = len(self.serve.moving) if self.serve and self.is_armed else 0
-        return {"watching": self.is_armed, "stage": self.stage, "sightings": sightings}
+        judged, to_judge = self.judged
+        return {
+            "watching": self.is_armed,
+            "stage": self.stage,
+            "sightings": sightings,
+            "judged": judged,  # frames, while judging
+            "to_judge": to_judge,
+        }
 
     def arm(self) -> None:
         """Start watching for the next serve, unless already watching."""
         with self.lock:
             if self.is_armed:
                 return
-            self.is_armed, self.stage = True, "watching"
+            self.is_armed, self.stage, self.judged = True, "watching", (0, 0)
         threading.Thread(target=self.watch_one_serve, daemon=True).start()
 
     def disarm(self) -> None:
@@ -125,7 +133,12 @@ class LiveJudge:
         save_replay_clip(folder, self.serves / serve_id / "replay", window)
         clip = next(serve_clips(frames_from(self.serves / serve_id / "replay"), [window]))
         focus_ns = serve.hit_ns(offsets_ns)
-        record = self.make_judge(offsets_ns).judge_clip(serve_id, clip, focus_ns)
+        self.judged = (0, len(clip))
+
+        def on_progress(done, total):
+            self.judged = (done, total)
+
+        record = self.make_judge(offsets_ns).judge_clip(serve_id, clip, focus_ns, on_progress)
         offsets = {str(camera_id): offset for camera_id, offset in offsets_ns.items()}
         (self.serves / serve_id / OFFSETS_FILE).write_text(json.dumps(offsets))  # for the clips
         save_serve(record, self.serves / serve_id)  # last: the screens show it once it exists

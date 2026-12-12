@@ -1,27 +1,26 @@
 // The umpire app's shell: reads the route, gathers what the pages show, draws the page and carries out taps.
-// Routes are hash links: #welcome, #setup, #cameras, #lens/left, #position, #start, #call,
-// #replay/<left|right|3d|compare>/<serve id>, #live and #serves.
+// Routes are hash links: #welcome, #setup, #cameras, #lens/left, #position, #start, #call (the umpire screen;
+// #live is the same), #replay/<both|3d>/<serve id> (a replay on the umpire screen) and #serves.
 import * as welcome from "./pages/welcome.js";
 import * as setup from "./pages/setup.js";
-import * as call from "./pages/call.js";
-import * as replay from "./pages/replay.js";
-import * as liveView from "./pages/liveView.js";
+import * as umpire from "./pages/umpire.js";
 import * as servesPage from "./pages/serves.js";
 import { appMenu, watchFeeds } from "./pages/parts.js";
 import { setupProgress } from "./checks.js";
-import { finalCall, secondsLeftOnScreen } from "./call.js";
+import { finalCall } from "./call.js";
 import { sendUmpireCall, watchServer } from "./feed.js";
 import { SOURCES, fetchJson, requestRender, setCameraMode, setWatching } from "./sources.js";
-import { loadOverlays, loadServeNumber, loadServes, recordServe, saveOverlays, setUmpireCall } from "./store.js";
+import { dismissServe, loadDismissed, loadOverlays, loadServeNumber, loadServes, recordServe, saveOverlays, setUmpireCall } from "./store.js";
 import { drawModels } from "./models.js";
 import { fitStage } from "./stage.js";
 
-const PAGES = { welcome, setup, cameras: setup, lens: setup, position: setup, start: setup, call, replay, live: liveView, serves: servesPage };
+const PAGES = { welcome, setup, cameras: setup, lens: setup, position: setup, start: setup, call: umpire, live: umpire, replay: umpire, serves: servesPage };
+const UMPIRE_ROUTES = ["call", "live"]; // the live umpire screen; a replay is left alone so its clips keep playing
 const STATUS_REFRESH_MS = 2000;
 const WATCH_REFRESH_MS = 500;
 const page = document.querySelector("#page");
 const menu = document.querySelector("#menu");
-const MENU_ROUTE = { cameras: "setup", lens: "setup", position: "setup", start: "setup" }; // setup steps light up Setup
+const MENU_ROUTE = { cameras: "setup", lens: "setup", position: "setup", start: "setup", live: "call", replay: "call" }; // setup steps light up Setup
 
 const app = { link: "connecting", status: null, calibration: null, watching: null, renders: {} }; // renders: serve id → "building" | "ready" | "unavailable"
 
@@ -30,7 +29,7 @@ function currentState() {
   const [route, side, serveId] = location.hash.slice(1).split("/").map(decodeURIComponent);
   return {
     route: Object.hasOwn(PAGES, route) ? route : "welcome", side: side || "left", serveId,
-    isLinked: app.link === "connected", isWatching: app.watching !== false, watchStage: app.watchStage, sightings: app.sightings, serves: loadServes(), serveNumber: loadServeNumber(), overlays: loadOverlays(),
+    isLinked: app.link === "connected", isWatching: app.watching !== false, watchStage: app.watchStage, sightings: app.sightings, judged: app.judged, toJudge: app.toJudge, dismissed: loadDismissed(), serves: loadServes(), serveNumber: loadServeNumber(), overlays: loadOverlays(),
     status: app.status, serverPingMs: app.serverPingMs, calibration: app.calibration, progress: setupProgress(app.status, app.calibration), renders: app.renders,
     nowS: Date.now() / 1000,
   };
@@ -47,7 +46,6 @@ function draw() {
   watchFeeds(page);
   keepPlaying(playing);
   drawModels(page).finally(() => startStreams(page));
-  returnToReadyOnTime(state);
 }
 
 /** Start the live camera streams. They wait for the 3D models: each stream holds one of the six connections
@@ -72,15 +70,6 @@ function keepPlaying(playing) {
     playing.delete(stream.dataset.stream);
   }
   for (const feed of playing.values()) feed.querySelector("img[data-stream]").src = "";
-}
-
-let readyTimer;
-/** On the call screen, redraw when the call's time is up so it goes back to Ready by itself. */
-function returnToReadyOnTime(state) {
-  clearTimeout(readyTimer);
-  const latest = state.serves.at(-1);
-  const secondsLeft = state.route === "call" && latest ? secondsLeftOnScreen(latest, state.nowS) : null;
-  if (secondsLeft) readyTimer = setTimeout(draw, secondsLeft * 1000 + 50);
 }
 
 /** Turn one overlay on or off on every live camera picture, leaving the other as it is. */
@@ -149,12 +138,30 @@ page.addEventListener("click", (event) => {
   if (action === "pause" || action === "resume") changeWatching(action === "resume");
   if (action === "overlay") switchOverlay(state.overlays, target.dataset.overlay, target.dataset.on === "true");
   if (action === "start-game") startGame(); // the link itself goes on to the call screen
+  if ((action === "dismiss" || action === "next-serve") && serve) putAwayVerdict(serve, action === "next-serve");
+});
+
+/** Put the verdict card away; Next serve also arms Sauron for the next one. */
+function putAwayVerdict(serve, isNextServe) {
+  dismissServe(serve.serve_id);
+  if (isNextServe) changeWatching(true);
+  else draw();
+}
+
+// Keys for a laptop by the court: Space is the big button (Ready, or Next serve on a verdict), R replays the
+// serve on the card, Escape puts the card away or leaves a replay.
+addEventListener("keydown", (event) => {
+  if (event.target.closest?.("input, textarea") || event.metaKey || event.ctrlKey) return;
+  const press = (selector) => page.querySelector(selector)?.click();
+  if (event.key === " ") { event.preventDefault(); press("[data-action='next-serve'], [data-action='resume']"); }
+  if (event.key === "r" || event.key === "R") press(".ump-choice.replay");
+  if (event.key === "Escape") press("[data-action='dismiss'], .ump-strip.replay .ump-go");
 });
 
 /** A new verdict from the server: store it and, on screens that show calls, redraw. */
 function receiveVerdict(message) {
   recordServe(message);
-  if (["call", "serves", "live"].includes(currentState().route)) draw();
+  if ([...UMPIRE_ROUTES, "serves"].includes(currentState().route)) draw();
 }
 
 /** Poll the endpoints that are not built yet; each page fills in as soon as one answers.
@@ -165,11 +172,13 @@ async function refreshReadings() {
   const [[status, serverPingMs], calibration, recording] = await Promise.all([timedStatus, fetchJson(SOURCES.calibration), fetchJson(SOURCES.watching)]);
   const watching = recording?.watching ?? null; // null until the server says: today it always records
   const changed = JSON.stringify([status, calibration]) !== JSON.stringify([app.status, app.calibration]);
-  const [watchStage, sightings] = [recording?.stage ?? null, recording?.sightings ?? 0]; // watching, ball moving, judging
-  const watchingChanged = watching !== app.watching || watchStage !== app.watchStage || sightings !== app.sightings;
-  Object.assign(app, { status, calibration, watching, watchStage, sightings, serverPingMs: status ? serverPingMs : null }); // this screen to the server
+  const progress = { watchStage: recording?.stage ?? null, sightings: recording?.sightings ?? 0, judged: recording?.judged ?? 0, toJudge: recording?.to_judge ?? 0 };
+  const watchingChanged = watching !== app.watching || Object.entries(progress).some(([key, value]) => app[key] !== value);
+  const camerasChanged = JSON.stringify(status?.cameras && Object.keys(status.cameras).map((side) => status.cameras[side]?.fps > 0))
+    !== JSON.stringify(app.status?.cameras && Object.keys(app.status.cameras).map((side) => app.status.cameras[side]?.fps > 0));
+  Object.assign(app, { status, calibration, watching, ...progress, serverPingMs: status ? serverPingMs : null }); // this screen to the server
   const route = currentState().route;
-  if ((changed && ["welcome", "setup", "cameras", "start", "live"].includes(route)) || (watchingChanged && route === "call")) draw();
+  if ((changed && ["welcome", "setup", "cameras", "start"].includes(route)) || ((watchingChanged || camerasChanged) && UMPIRE_ROUTES.includes(route))) draw();
 }
 
 /** The opening serve on the sky; fades out as the ball reaches the lens, or at once without motion or 3D. */
@@ -204,4 +213,4 @@ playIntro(document.querySelector(".intro"));
 connect();
 setInterval(refreshReadings, STATUS_REFRESH_MS);
 // While Ready is on, ask more often, so "Ball moving" and "Judging" show as they happen.
-setInterval(() => app.watching && currentState().route === "call" && refreshReadings(), WATCH_REFRESH_MS);
+setInterval(() => app.watching && UMPIRE_ROUTES.includes(currentState().route) && refreshReadings(), WATCH_REFRESH_MS);
