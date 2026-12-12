@@ -1,14 +1,14 @@
-"""Lens calibration on the umpire server (#11): a still board over clear squares is captured, then used."""
+"""Lens calibration on the umpire server (#11): a still board over clear squares is captured."""
 
 import http.client
 import json
 import pathlib
 import tempfile
-import time
 import unittest
 
 from lib.contracts import CameraId, Frame, FrameHeader
-from server.calib.live import MIN_VIEWS, Calibration
+from server.calib.lens_session import MIN_VIEWS
+from server.calib.live import Calibration
 from server.publish.umpire import serve
 from tests.tools.test_lens_calibration import POSES, render
 
@@ -101,10 +101,7 @@ class EndpointsTest(unittest.TestCase):
                 response.read()
                 self.assertEqual(response.status, 400)
 
-                with calibration.new_frame:  # stand in for a Pi
-                    frame = Clock().frame(render(*MIDDLE_POSE))
-                    calibration.latest["left"] = (frame, time.monotonic())
-                    calibration.new_frame.notify_all()
+                calibration.feeds.put(Clock().frame(render(*MIDDLE_POSE)))  # stand in for a Pi
                 page.request("GET", "/cameras/left/live.mjpg")
                 stream = page.getresponse()
                 self.assertIn("multipart/x-mixed-replace", stream.getheader("Content-Type"))

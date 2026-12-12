@@ -11,7 +11,7 @@ import numpy as np
 from lib.config import CourtConfig, JudgeConfig
 from lib.contracts import BallDetection2D, CameraId, Skeleton3D
 from server.contact.contact import find_contact
-from server.contact.hit_rules import check_hit, find_strike
+from server.contact.hit_rules import assess_strike, find_strike
 from server.fuse.skeleton import skeleton_at
 from server.fuse.track_split import split_track
 from server.fuse.waist import waist_height_m
@@ -40,8 +40,8 @@ def run_serve(
     body_at_hit = None
     if strike is not None:
         body_at_hit = skeleton_at(skeletons, strike.hit_break.t_ns, max_frame_gap_ns)
-    hit = check_hit(
-        track, projections, court, config.hit_rules, bounce_height_m, body_at_hit, frame_times_ns
+    hit = assess_strike(
+        track, strike, projections, court, config.hit_rules, body_at_hit, frame_times_ns
     )
     contact = None
     if hit.is_hit:

@@ -1,0 +1,136 @@
+"""Live camera pictures on the server: the newest decoded frame from each Pi, each camera's link,
+frame rate and exposure, and one JPEG of the picture that every screen watching shares."""
+
+import collections
+import pathlib
+import threading
+import time
+
+import cv2
+
+from server.ingest.ingest import frames_from, ingest, live
+from server.ingest.receiver import subscribe
+
+SIDES = ("left", "right")
+FPS_WINDOW = 46  # frames behind the measured frame rate: about the last second
+CONNECTED_S = 2.0  # a camera silent for longer than this counts as disconnected
+STREAM_FPS = 10  # the screens only need to follow the action, not every frame
+STREAM_WIDTH = 960
+JPEG_QUALITY = 80
+
+
+def small(image):
+    """The picture scaled to STREAM_WIDTH wide, for the screens."""
+    scale = STREAM_WIDTH / image.shape[1]
+    return cv2.resize(image, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
+
+
+def to_jpeg(image):
+    """The picture as JPEG bytes."""
+    return cv2.imencode(".jpg", image, [cv2.IMWRITE_JPEG_QUALITY, JPEG_QUALITY])[1].tobytes()
+
+
+def looped(jsonl):
+    """A recording played back at its own frame rate, forever: try the screens without a Pi."""
+    while True:
+        for frame in frames_from(pathlib.Path(jsonl)):
+            time.sleep(frame.header.frame_duration_us / 1e6)
+            yield frame
+
+
+class CameraFeeds:
+    """The newest frame from every camera source, each read on its own thread, so decoding one
+    stream never holds up the other."""
+
+    def __init__(self, sources=()):
+        self.streams = [source for source in sources if "://" in source]  # live Pis, not files
+        self.latest = {}  # side -> (Frame, monotonic s it arrived)
+        self.recent_ns = {side: collections.deque(maxlen=FPS_WINDOW) for side in SIDES}
+        self.new_frame = threading.Condition()
+        self.shared_jpeg = {}  # side -> (Frame, its JPEG, monotonic s it was made)
+        self.shared_lock = threading.Lock()
+        for source in sources:
+            threading.Thread(target=self.receive, args=(source,), daemon=True).start()
+
+    def receive(self, source: str):
+        """Keep the newest decoded frame of the camera behind `source`, forever."""
+        frames = ingest(live(subscribe([source]))) if "://" in source else looped(source)
+        for frame in frames:
+            self.put(frame)
+
+    def put(self, frame):
+        """Make `frame` its camera's newest and wake everything waiting for one."""
+        side = str(frame.header.camera_id).removeprefix("side_")
+        with self.new_frame:
+            self.latest[side] = (frame, time.monotonic())
+            self.recent_ns[side].append(frame.header.sensor_timestamp_ns)
+            self.new_frame.notify_all()
+
+    def next_frame(self, side, last, timeout):
+        """The newest frame of `side` that is not `last`, or None after `timeout`."""
+        with self.new_frame:
+            self.new_frame.wait_for(
+                lambda: side in self.latest and self.latest[side][0] is not last, timeout
+            )
+            frame = self.latest.get(side, (None,))[0]
+        return None if frame is last else frame
+
+    def has_picture(self, side):
+        """True once the camera has sent at least one frame."""
+        with self.new_frame:
+            return side in self.latest
+
+    def connected(self, side):
+        """True while the camera keeps sending frames."""
+        with self.new_frame:
+            return side in self.latest and time.monotonic() - self.latest[side][1] < CONNECTED_S
+
+    def frame_rate(self, side):
+        """Frames per second over the last FPS_WINDOW frames, from sensor times; None before two."""
+        with self.new_frame:
+            times_ns = list(self.recent_ns[side])
+        if len(times_ns) < 2:
+            return None
+        return (len(times_ns) - 1) * 1e9 / (times_ns[-1] - times_ns[0])
+
+    def status(self):
+        """GET /status: each camera's link, measured frame rate and exposure, from frame headers.
+        cameras_apart_ms and serve_area_in_view stay None until sync and court poses run live."""
+        cameras = {}
+        for side in SIDES:
+            with self.new_frame:
+                latest = self.latest.get(side)
+            fps = self.frame_rate(side)
+            cameras[side] = {
+                "connected": self.connected(side),
+                "fps": round(fps, 1) if fps else None,
+                "exposure_ms": round(latest[0].header.exposure_us / 1000, 2) if latest else None,
+            }
+        return {"cameras": cameras, "cameras_apart_ms": None, "serve_area_in_view": None}
+
+    def shared(self, side, frame):
+        """(frame, JPEG) every screen shows now: made at most STREAM_FPS times a second however
+        many screens watch; the first to ask after that makes the next from `frame`."""
+        with self.shared_lock:
+            made = self.shared_jpeg.get(side)
+            if made is None or time.monotonic() - made[2] >= 1 / STREAM_FPS:
+                made = (frame, to_jpeg(small(frame.image)), time.monotonic())
+                self.shared_jpeg[side] = made
+            return made[0], made[1]
+
+    def jpegs(self, side, draw=None, timeout=15.0):
+        """JPEGs of the live picture at up to STREAM_FPS. With `draw` (image -> image) this screen
+        gets a picture of its own, such as the lens overlay; without it, the shared one.
+        Yields None when the camera is silent for `timeout`, so the caller can check its screen."""
+        last = None
+        while True:
+            frame = self.next_frame(side, last, timeout)
+            if frame is None:
+                yield None
+                continue
+            if draw is None:
+                last, jpeg = self.shared(side, frame)
+            else:
+                last, jpeg = frame, to_jpeg(draw(frame.image))
+            yield jpeg
+            time.sleep(1 / STREAM_FPS)

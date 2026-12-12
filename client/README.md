@@ -32,20 +32,39 @@ Code: `client/capture.py`. Settings: `config/node.yaml`.
 |---|---|---|
 | Resolution | 1296 × 972 | The OV5647's 2×2 binned mode, the fastest mode with the full field of view |
 | Frame rate | 46 fps requested | The fastest that mode runs. The sensor sets timing in steps, so it really runs at about **46.01 fps** (21 733 µs per frame). Nothing assumes exactly 46: every stage uses each frame's own timestamp |
-| Exposure | ~2 ms (1993 µs) | Short, so the ball after the hit (about 20 m/s) is a small smear, not a long streak |
+| Exposure | 10 ms (10 000 µs) | 2 ms was too dark in the demo room even at full gain. The trade: a 15–25 m/s serve smears 15–25 cm per frame (3–5 cm at 2 ms). 10 ms is one 50 Hz flicker cycle, so mains lights cause no banding. Go shorter if the room gets more light |
 | Analogue gain | 7.81 | Set by `--auto` in the demo room. Close to the noise limit of ~8: more light in the room would help |
-| White balance | fixed colour gains [1.285, 1.548] | Auto white balance would change the ball's colour between frames and confuse the colour-based detector |
+| White balance | fixed colour gains, per camera (`cameras:` in `node.yaml`) | Auto white balance would change the ball's colour between frames and confuse the colour-based detector |
 | Auto-exposure, auto white balance | off | Same reason: every frame must look the same |
 
 Find exposure, gain and colour gains for a new room with `--auto`, which holds the exposure
-and lets the camera choose the rest, then paste them into `config/node.yaml`. Redo it only
-if the lighting changes.
+and lets the camera choose the rest, then paste them into `config/node.yaml`: colour gains under
+that camera in `cameras:`, since each camera sees the room differently. Redo it only if the
+lighting changes.
+
+### Exposure modes: calibrate and game
+
+The table above is the **game** mode, for judging serves. Calibration wants the opposite: the
+board is held still, so blur doesn't matter, but at 2 ms the picture is too dark to find it.
+
+| Mode | Exposure | Used for |
+|---|---|---|
+| `game` (default) | Pinned: the values above | Judging serves |
+| `calibrate` | Auto exposure and white balance, in whole 10 ms steps so the lights' 100 Hz flicker leaves no bands, still 46 fps (so at most ~21 ms) | Lens and court calibration |
+
+Start the Pi with `--control tcp://*:5556` and the server switches it live, without
+restarting the capture (`client.capture.ModeControl`, `server/ingest/control.py`):
+**Start** on the lens page sets `calibrate` on every camera, and every **Start game** sets
+`game`. `--mode calibrate` starts in calibrate mode instead. Each frame's header carries its
+real exposure, so frames from either mode are always told apart.
 
 ### Encoding
 
-The Pi 4's **hardware** H.264 encoder compresses each frame at about **8 Mbit/s**, with one
-keyframe per second and the stream headers (SPS/PPS) repeated before every keyframe. That
-lets a receiver that joins partway through start decoding within a second. There are no
+The Pi 4's **hardware** H.264 encoder compresses each frame at a target of **8 Mbit/s**, with
+a keyframe every 12 frames (about 0.26 s) and the stream headers (SPS/PPS) repeated before every
+keyframe. That lets a receiver that joins partway through, or loses a packet, start decoding again
+within a quarter of a second. In a dark room at maximum gain the picture is noisy and the stream
+measured about 12 Mbit/s. There are no
 B-frames, so frames come out in capture order.
 
 ### Per-frame metadata and timestamps
@@ -80,7 +99,8 @@ Each run writes to `data/raw/` on the Pi:
   (#13) needs this sample to convert them
 
 **The recording rolls (#6).** Each segment starts on a keyframe, so it decodes on its own, and
-only the last 10 minutes are kept (`recording` in `config/node.yaml`): older segments are deleted,
+only the last 10 minutes are kept (`recording` in `config/node.yaml`; the count of segments
+includes the one being written, so in practice 9-10 minutes): older segments are deleted,
 so a long session never fills the SD card. The Pi writes every frame whether or not the network is
 up, so a network drop loses frames from the stream but never from this copy. There is no separate
 in-memory ring buffer: the segments on disk already hold the last minutes.
@@ -142,8 +162,9 @@ frames, and a count that goes back to 0 means the Pi restarted. The first frame 
 never counts as a gap.
 
 **Nothing is lost overall**: the network copy can drop frames, but the Pi's SD-card copy has
-all of them, and the server knows which ones it is missing. The ring buffer issue (#6) will
-make the Pi's copy easy to pull back.
+all of them, and the server knows which ones it is missing. The rolling recording (#6) keeps
+that copy on the Pi for the last 10 minutes. Fetching it is manual for now (`scp` the segments);
+the server cannot yet ask a Pi to resend what it missed.
 
 ### Test results
 
@@ -204,7 +225,7 @@ its header by frame number, which is carried through the decoder.
 
 **After any gap, decoding waits for the next keyframe.** The frames after a lost frame depend on
 it, and decoding them anyway produces corrupted, smeared images that would mislead the ball
-detector. Waiting costs at most one second of frames, counted as `skipped`. Decoding also starts
+detector. Waiting costs at most 12 frames (about 0.26 s), counted as `skipped`. Decoding also starts
 at the first keyframe when joining partway through.
 
 ### The `Frame` type
@@ -356,6 +377,20 @@ On the Pi (from `~/Sauron`):
 .venv/bin/python -m client.capture --camera-id side_left --check 60          # 60 s timing check
 .venv/bin/python -m client.capture --camera-id side_left                     # record until Ctrl-C
 .venv/bin/python -m client.capture --camera-id side_left --publish tcp://*:5555   # record + stream
+.venv/bin/python -m client.capture --camera-id side_left --publish tcp://*:5555 --control tcp://*:5556   # + modes
+```
+
+### Start on boot
+
+`client/sauron-capture@.service` starts the stream in calibrate mode when the Pi boots and restarts
+it if it stops, so nobody has to ssh in after a reboot. Once per Pi (use that Pi's camera id):
+
+```bash
+mkdir -p ~/.config/systemd/user && cp client/sauron-capture@.service ~/.config/systemd/user/
+systemctl --user daemon-reload
+systemctl --user enable --now sauron-capture@side_left
+sudo loginctl enable-linger $USER          # start at boot, not at login
+journalctl --user -u sauron-capture@side_left -f    # its output
 ```
 
 On the server or Mac:
@@ -379,8 +414,8 @@ python main.py umpire --serves data/serves --port 8000               # umpire sc
 |---|---|
 | #4 Pi capture | Done |
 | #5 Frame transport | Done |
-| #9 Server ingest | Code merged. Open until the M0 test: **two cameras, 5 minutes, zero dropped frames**, which needs the second Pi and the wired network |
-| #11 Lens calibration | Done. side_right calibrated; recalibration with more views is #66 ([tools/calib/README.md](../tools/calib/README.md)) |
+| #9 Server ingest | Code merged. Open until the M0 test: **two cameras, 5 minutes, zero dropped frames**, which needs the wired network |
+| #11 Lens calibration | Done. Both cameras calibrated live on the umpire screen; recalibration with more views is #66 ([tools/calib/README.md](../tools/calib/README.md)) |
 | #6 Rolling recording | Done. Passed the network-drop test on the Pi |
 | #7 Wired network + chrony | Needs the switch and PoE HATs |
 | #8 Stagger spike | Needs two cameras and #7 |
@@ -390,5 +425,5 @@ python main.py umpire --serves data/serves --port 8000               # umpire sc
 | #18 Serve segmentation | Done. Tuning on the dev clips is #76 (needs #10) |
 | #35 Umpire screen | Code in review |
 
-**Hardware still needed for M0:** a second Pi 4 with an OV5647 camera, a gigabit PoE switch and
-two PoE HATs.
+**Hardware still needed for M0:** a gigabit PoE switch and two PoE HATs. Both Pis and cameras
+are running; until the wired network, they stream over wifi.

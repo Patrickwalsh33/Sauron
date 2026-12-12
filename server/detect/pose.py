@@ -5,7 +5,11 @@ from typing import Protocol
 
 import numpy as np
 
-from lib.contracts import CameraId, Joint, Keypoints2D
+from lib.contracts import CameraId, Frame, Joint, Keypoints2D
+from server.sync.sync import FrameClock
+
+# A joint counts towards the body's row (its time, #72) from this score up.
+MIN_ROW_SCORE = 0.3
 
 # COCO-17 keypoint order, used by RTMPose body models; eyes and ears are not in the contract.
 COCO_17_JOINT_INDEX: Mapping[Joint, int] = {
@@ -36,10 +40,7 @@ class PoseModel(Protocol):
 def most_confident_person(
     people_points: np.ndarray, people_scores: np.ndarray, min_person_confidence: float
 ) -> tuple[np.ndarray, np.ndarray] | None:
-    """Return the points and scores of the person with the highest mean score, or None.
-
-    shortcut: assumes the most confident person is the server; revisit when the partner is in view.
-    """
+    """Use mean joint confidence to select the presumed server."""
     if len(people_points) == 0:
         return None
     person_confidences = np.mean(people_scores, axis=1)
@@ -58,10 +59,10 @@ def keypoints_from_model_output(
     joint_index: Mapping[Joint, int],
 ) -> Keypoints2D:
     """Return Keypoints2D holding each contract joint read from its index in the model output."""
-    points = {
-        joint: (float(pixel_points[index, 0]), float(pixel_points[index, 1]), float(scores[index]))
-        for joint, index in joint_index.items()
-    }
+    points = {}
+    for joint, index in joint_index.items():
+        x, y = pixel_points[index, :2]
+        points[joint] = float(x), float(y), float(scores[index])
     return Keypoints2D(camera_id=camera_id, t_ns=t_ns, points=points)
 
 
@@ -78,3 +79,37 @@ def estimate_keypoints(
         return None
     pixel_points, scores = model_output
     return keypoints_from_model_output(camera_id, t_ns, pixel_points, scores, joint_index)
+
+
+def body_row(
+    pixel_points: np.ndarray,
+    scores: np.ndarray,
+    joint_index: Mapping[Joint, int] = COCO_17_JOINT_INDEX,
+) -> float:
+    """Return the raw image row to time the whole body by: the median row of its sure joints.
+
+    shortcut: one time per skeleton, since Keypoints2D has a single t_ns. Head and feet of a
+    full-height person are ~10 ms apart on the rolling shutter; per-joint times would need the
+    contract to change.
+    """
+    indices = list(joint_index.values())
+    rows, joint_scores = pixel_points[indices, 1], scores[indices]
+    sure = rows[joint_scores >= MIN_ROW_SCORE]
+    return float(np.median(sure if len(sure) else rows))
+
+
+def estimate_keypoints_in_frame(
+    model: PoseModel,
+    frame: Frame,
+    clock: FrameClock,
+    joint_index: Mapping[Joint, int] = COCO_17_JOINT_INDEX,
+) -> Keypoints2D | None:
+    """Return the server's keypoints in one frame, timed on the server clock by the body's row."""
+    model_output = model.estimate(frame.image)
+    if model_output is None:
+        return None
+    pixel_points, scores = model_output
+    t_ns = clock.time_ns(frame.header, body_row(pixel_points, scores, joint_index))
+    return keypoints_from_model_output(
+        frame.header.camera_id, t_ns, pixel_points, scores, joint_index
+    )

@@ -5,13 +5,16 @@ import unittest
 
 import numpy as np
 
-from lib.contracts import CameraId, Joint, Keypoints2D
+from lib.contracts import CameraId, Frame, FrameHeader, Joint, Keypoints2D
 from server.detect.pose import (
     COCO_17_JOINT_INDEX,
+    body_row,
     estimate_keypoints,
+    estimate_keypoints_in_frame,
     keypoints_from_model_output,
     most_confident_person,
 )
+from server.sync.sync import FrameClock
 
 FRAME_TIME_NS = 1_796_649_000_000_000_000
 IMAGE = np.zeros((972, 1296, 3), dtype=np.uint8)
@@ -91,3 +94,29 @@ class MostConfidentPersonTest(unittest.TestCase):
     def test_returns_none_when_nobody_is_found(self):
         no_points, no_scores = np.zeros((0, 17, 2)), np.zeros((0, 17))
         self.assertIsNone(most_confident_person(no_points, no_scores, 0.3))
+
+
+class RowTimeTest(unittest.TestCase):
+    """#72: a skeleton is timed by the median row of its confident joints."""
+
+    def test_body_row_is_the_median_row_of_confident_joints(self):
+        pixel_points, scores = coco_output_with_distinct_values()
+        # The contract's joints sit at rows 100 and 105-116; none scores 0.3, so all 13 count.
+        self.assertEqual(body_row(pixel_points, scores), 110.0)
+        knees_and_ankles_sure = np.where(np.arange(17) >= 13, 0.9, 0.1)
+        self.assertEqual(body_row(pixel_points, knees_and_ankles_sure), 114.5)
+
+    def test_keypoints_in_frame_are_timed_by_the_body_row(self):
+        pixel_points, scores = coco_output_with_distinct_values()
+        model = FixedOutputModel((pixel_points, scores))
+        header = FrameHeader(CameraId.SIDE_RIGHT, 0, 1_000_000, 1993, 21733)
+        clock = FrameClock({CameraId.SIDE_RIGHT: 0}, 21_000)
+        keypoints = estimate_keypoints_in_frame(model, Frame(header, IMAGE), clock)
+        self.assertEqual(keypoints.t_ns, clock.time_ns(header, 110.0))
+        self.assertEqual(keypoints.camera_id, CameraId.SIDE_RIGHT)
+
+    def test_no_person_gives_none(self):
+        header = FrameHeader(CameraId.SIDE_RIGHT, 0, 0, 1993, 21733)
+        clock = FrameClock({CameraId.SIDE_RIGHT: 0}, 21_000)
+        frame = Frame(header, IMAGE)
+        self.assertIsNone(estimate_keypoints_in_frame(FixedOutputModel(None), frame, clock))

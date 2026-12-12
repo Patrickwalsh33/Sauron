@@ -58,7 +58,10 @@ The Pi streams; the server shows the live picture with a box where the board sho
 captures each pose by itself once the board is in the box and held still (`live` in
 `config/calibration.yaml`). No copying recordings around.
 
-On the Pi: `.venv/bin/python -m client.capture --camera-id side_left --publish tcp://*:5555`
+On the Pi: `.venv/bin/python -m client.capture --camera-id side_left --publish tcp://*:5555 --control tcp://*:5556`
+
+`--control` lets the server switch the camera to auto exposure when you press **Start** (the
+game exposure is too dark to find the board in most rooms) and back when a game starts.
 
 On the Mac:
 
@@ -160,9 +163,8 @@ git commit -m "Lens calibration for side_left"   # paste the PASS output into th
 
 A tablet or laptop screen also works, and is perfectly flat. Open `tools/calib/charuco_board.png`
 full screen and measure one square **on the screen** for `square_m`. If the recording shows dark
-bands (screen flicker caught by the 2 ms exposure), set `exposure_us: 10000` in
-`config/node.yaml` for the calibration recording only, then set it back. Exposure does not
-affect the lens measurement.
+bands (screen flicker caught by a short exposure), check `exposure_us` in `config/node.yaml` is
+a whole multiple of 10000. Exposure does not affect the lens measurement.
 
 ## Notes
 

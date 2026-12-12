@@ -89,14 +89,15 @@ class LivePicturesTest(unittest.TestCase):
         header = FrameHeader(CameraId.SIDE_LEFT, 3, 0, exposure_us=0, frame_duration_us=0)
         with tempfile.TemporaryDirectory() as d:
             cameras = Calibration(cameras_dir=d)
-            with cameras.new_frame:  # stand in for a Pi
-                frame = Frame(header=header, image=np.zeros((972, 1296, 3), np.uint8))
-                cameras.latest["left"] = (frame, time.monotonic())
+            cameras.feeds.put(Frame(header=header, image=np.zeros((972, 1296, 3), np.uint8)))
             server = serve(pathlib.Path(d), port=0, calibration=cameras)
             try:
                 page = http.client.HTTPConnection("localhost", server.server_address[1], timeout=5)
                 page.request("GET", "/cameras/right/live.mjpg")
                 self.assertEqual(page.getresponse().status, 404)  # right camera sent nothing
+                page = http.client.HTTPConnection("localhost", server.server_address[1], timeout=5)
+                page.request("GET", "/cameras/right/pose.mjpg")
+                self.assertEqual(page.getresponse().status, 404)  # no picture, no skeleton
                 page = http.client.HTTPConnection("localhost", server.server_address[1], timeout=5)
                 page.request("GET", "/cameras/left/live.mjpg")
                 response = page.getresponse()
