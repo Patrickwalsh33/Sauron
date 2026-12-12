@@ -1,7 +1,8 @@
 """Stage 3, live: once the umpire presses Ready, when the serve happens, from live ball sightings.
 
-The serve starts at the first ball that moves (a ball lying on a counter never does) and ends once
-no moving ball has been seen for quiet_s, or max_serve_s after it started. Its video window, on
+The serve starts once min_start_sightings moving balls come with no gap of quiet_s between them
+(a ball lying still never moves; a lone false sighting is forgotten). It ends once no moving ball
+has been seen for quiet_s, or max_serve_s after it started. Its video window, on
 each camera's own sensor clock, then goes to the judge.
 """
 
@@ -34,17 +35,24 @@ class LiveServe:
             return
         if math.dist(previous.uv, sighting.uv) < self.settings.min_move_px:
             return
+        if self.started_at_s is None and self.is_quiet(now_s):
+            self.moving.clear()  # stray sightings long before: not the start of this serve
         self.moving.append(sighting)
-        if self.started_at_s is None:
-            self.started_at_s = now_s
         self.last_moving_at_s = now_s
+        if self.started_at_s is None and len(self.moving) >= self.settings.min_start_sightings:
+            self.started_at_s = now_s
+
+    def is_quiet(self, now_s: float) -> bool:
+        """True when no moving ball has been seen for quiet_s."""
+        if self.last_moving_at_s is None:
+            return True
+        return now_s - self.last_moving_at_s >= self.settings.quiet_s
 
     def is_over(self, now_s: float) -> bool:
         """True once the serve has started and the ball has been still or gone for quiet_s."""
         if self.started_at_s is None:
             return False
-        is_quiet = now_s - self.last_moving_at_s >= self.settings.quiet_s
-        return is_quiet or now_s - self.started_at_s >= self.settings.max_serve_s
+        return self.is_quiet(now_s) or now_s - self.started_at_s >= self.settings.max_serve_s
 
     def window(self, offsets_ns: Mapping[CameraId, int]) -> Window:
         """Each camera's video window around the moving sightings, on its own sensor clock.

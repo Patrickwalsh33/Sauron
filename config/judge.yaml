@@ -17,6 +17,7 @@ segmentation:
 live_serve:
   # After Ready: the serve starts at the first ball that moves and ends when none has for quiet_s.
   min_move_px: 6.0         # a ball moving less than this between sightings is lying still
+  min_start_sightings: 3   # a lone false sighting must not start a serve
   quiet_s: 1.0
   max_serve_s: 6.0
   seconds_before_first_sighting: 0.7  # the drop starts before WASB first sees the ball move

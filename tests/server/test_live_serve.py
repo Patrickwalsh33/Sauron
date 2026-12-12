@@ -8,6 +8,7 @@ from server.segment.live_serve import LiveServe
 
 SETTINGS = LiveServeSettings(
     min_move_px=6.0,
+    min_start_sightings=3,
     quiet_s=1.0,
     max_serve_s=6.0,
     seconds_before_first_sighting=0.5,
@@ -46,6 +47,16 @@ class LiveServeTest(unittest.TestCase):
         for number, found in enumerate(ball_moving(LEFT, range(70))):
             serve.add(found, now_s=number * 0.1)
         self.assertTrue(serve.is_over(now_s=6.9))  # still moving, but 6 s after it started
+
+    def test_a_lone_flicker_long_before_the_serve_is_forgotten(self):
+        serve = LiveServe(SETTINGS)
+        serve.add(sighting(LEFT, 1, 100.0), now_s=0.0)
+        serve.add(sighting(LEFT, 2, 140.0), now_s=0.1)  # one false jump: not a serve yet
+        self.assertFalse(serve.is_over(now_s=5.0))
+        for number, found in enumerate(ball_moving(LEFT, range(50, 54))):
+            serve.add(found, now_s=5.0 + number * 0.1)
+        self.assertEqual(len(serve.moving), 4)  # the flicker is gone; only the serve is left
+        self.assertTrue(serve.is_over(now_s=6.5))
 
     def test_the_same_frame_twice_is_not_movement(self):
         serve = LiveServe(SETTINGS)

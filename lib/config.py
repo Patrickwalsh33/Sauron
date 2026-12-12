@@ -71,6 +71,7 @@ class LiveServeSettings(JsonRecord):
     """Stage 3, live: how a serve after Ready is told apart from a ball lying still."""
 
     min_move_px: float
+    min_start_sightings: int
     quiet_s: float
     max_serve_s: float
     seconds_before_first_sighting: float

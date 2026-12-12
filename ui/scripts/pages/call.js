@@ -36,7 +36,7 @@ function statusLine(state, serve, kind, viewer) {
   const label = serve ? `Serve ${serve.number} · ${serveLabel(serve.serveNumber)}` : `Serve ${state.serves.length + 1} · ${serveLabel(state.serveNumber)}`;
   const [health, look, toggle] = kind === "off" ? ["Not connected", "lost", ""]
     : state.isWatching ? ["Watching for the serve", "watching", '<b data-action="pause">Cancel</b>']
-    : ["Not watching · press Ready, then serve", "paused", '<b data-action="resume">Ready</b>'];
+    : ["Not watching", "paused", ""]; // the big Ready tap arms it
   return `<span class="health ${look}"><i class="dot"></i>${health}${viewer ? "" : toggle}</span><span class="serve-label">${label}</span>`;
 }
 
