@@ -11,7 +11,7 @@ import { appMenu, watchFeeds } from "./pages/parts.js";
 import { setupProgress } from "./checks.js";
 import { finalCall, secondsLeftOnScreen } from "./call.js";
 import { sendUmpireCall, watchServer } from "./feed.js";
-import { SOURCES, fetchJson, requestRender, setWatching } from "./sources.js";
+import { SOURCES, fetchJson, requestRender, setCameraMode, setWatching } from "./sources.js";
 import { loadServeNumber, loadServes, recordServe, setUmpireCall } from "./store.js";
 import { drawModels } from "./models.js";
 import { fitStage } from "./stage.js";
@@ -95,6 +95,12 @@ async function changeWatching(isWatching) {
   showSavedNote(`The server did not answer · Sauron is still ${isWatching ? "paused" : "recording serves"}`);
 }
 
+/** Pin every camera's exposure for judging; say so on the call screen if one did not switch. */
+async function startGame() {
+  const notSwitched = await setCameraMode("game");
+  if (notSwitched) showSavedNote(`Game exposure not set: ${notSwitched} · the ball may blur`);
+}
+
 function downloadCsv(serves) {
   const url = URL.createObjectURL(new Blob([servesPage.toCsv(serves)], { type: "text/csv;charset=utf-8" }));
   const link = Object.assign(document.createElement("a"), { href: url, download: "serves.csv" });
@@ -114,6 +120,7 @@ page.addEventListener("click", (event) => {
   if (action === "export-csv") downloadCsv(state.serves);
   if (action === "reconnect") connect();
   if (action === "pause" || action === "resume") changeWatching(action === "resume");
+  if (action === "start-game") startGame(); // the link itself goes on to the call screen
 });
 
 /** A new verdict from the server: store it and, on screens that show calls, redraw. */

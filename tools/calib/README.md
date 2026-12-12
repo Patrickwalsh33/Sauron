@@ -58,7 +58,10 @@ The Pi streams; the server shows the live picture with a box where the board sho
 captures each pose by itself once the board is in the box and held still (`live` in
 `config/calibration.yaml`). No copying recordings around.
 
-On the Pi: `.venv/bin/python -m client.capture --camera-id side_left --publish tcp://*:5555`
+On the Pi: `.venv/bin/python -m client.capture --camera-id side_left --publish tcp://*:5555 --control tcp://*:5556`
+
+`--control` lets the server switch the camera to auto exposure when you press **Start** (the
+game exposure is too dark to find the board in most rooms) and back when a game starts.
 
 On the Mac:
 
