@@ -10,9 +10,12 @@ import cv2
 import numpy as np
 import torch
 
+from lib.config import CONFIG_DIR
 from lib.contracts import BallDetection2D, CameraId, Frame
 from server.detect.wasb_network import FRAMES_IN, WasbNetwork
 
+FINETUNED_WEIGHTS = CONFIG_DIR.parent / "data" / "models" / "wasb_finetuned.pth.tar"
+MIN_SCORE = 0.9  # heatmap peak below this is not a ball; the fine-tuned model is cleanest here
 INPUT_WIDTH_PX = 512
 INPUT_HEIGHT_PX = 288
 IMAGENET_MEAN_RGB = np.array([0.485, 0.456, 0.406])
@@ -147,3 +150,13 @@ class WasbBallDetector:
             for index, detection in zip(indices, found, strict=True):
                 detections[index] = detection
         return detections
+
+
+def finetuned_detector(device: str) -> WasbBallDetector:
+    """WASB with the weights fine-tuned on our clips; half precision on a GPU (2x faster)."""
+    if not FINETUNED_WEIGHTS.exists():  # data/ is not in git: each machine downloads them once
+        raise FileNotFoundError(f"WASB weights not found at {FINETUNED_WEIGHTS}")
+    network = load_wasb_network(str(FINETUNED_WEIGHTS), device)
+    if device != "cpu":  # scores move < 0.03
+        network = network.half()
+    return WasbBallDetector(network, MIN_SCORE, device)

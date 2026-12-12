@@ -5,13 +5,10 @@ Needs torch: pip install -e ".[ball]".
 
 import cv2
 
-from lib.config import CONFIG_DIR
 from lib.contracts import BallDetection2D
 from server.detect.live import LiveDetector
 from server.ingest.feeds import CameraFeeds
 
-WEIGHTS = CONFIG_DIR.parent / "data" / "models" / "wasb_finetuned.pth.tar"
-MIN_SCORE = 0.9  # heatmap peak below this is not a ball; the fine-tuned model is cleanest here
 YELLOW = (40, 240, 200)  # BGR
 MARK_RADIUS_PX = 16
 
@@ -27,21 +24,16 @@ def draw_ball(picture, ball: BallDetection2D, scale):
 def start(feeds: CameraFeeds) -> LiveDetector:
     """WASB watching every camera, one network per camera thread."""
     # torch is an optional extra, so it loads only when a screen asks for the ball.
-    from server.detect.wasb import WasbBallDetector, fastest_torch_device, load_wasb_network
+    from server.detect.wasb import FINETUNED_WEIGHTS, fastest_torch_device, finetuned_detector
     from server.detect.wasb_network import FRAMES_IN
 
-    if not WEIGHTS.exists():  # data/ is not in git: each machine downloads the weights once
-        raise FileNotFoundError(
-            f"WASB weights not found at {WEIGHTS} (WASB fine-tuned on our labelled clips)"
-        )
+    if not FINETUNED_WEIGHTS.exists():  # fail on the first request, before any thread starts
+        raise FileNotFoundError(f"WASB weights not found at {FINETUNED_WEIGHTS}")
     device = fastest_torch_device()
 
     def make_finder(side):
         """This camera's WASB: frames -> the ball in the newest one, or None."""
-        network = load_wasb_network(str(WEIGHTS), device)
-        if device != "cpu":  # half precision: twice as fast on the GPU, scores move < 0.03
-            network = network.half()
-        detector = WasbBallDetector(network, MIN_SCORE, device)
+        detector = finetuned_detector(device)
         return lambda frames: detector.detect(frames)[-1]  # the ball in the newest frame
 
     return LiveDetector(feeds, make_finder, draw_ball, frames_in=FRAMES_IN)
