@@ -30,7 +30,7 @@ function currentState() {
   return {
     route: Object.hasOwn(PAGES, route) ? route : "welcome", side: side || "left", serveId,
     isLinked: app.link === "connected", isWatching: app.watching !== false, serves: loadServes(), serveNumber: loadServeNumber(), overlays: loadOverlays(),
-    status: app.status, calibration: app.calibration, progress: setupProgress(app.status, app.calibration), renders: app.renders,
+    status: app.status, serverPingMs: app.serverPingMs, calibration: app.calibration, progress: setupProgress(app.status, app.calibration), renders: app.renders,
     nowS: Date.now() / 1000,
   };
 }
@@ -156,11 +156,13 @@ function receiveVerdict(message) {
 /** Poll the endpoints that are not built yet; each page fills in as soon as one answers.
  * The lens page is left out: it updates its own strip, and a redraw would restart its live picture. */
 async function refreshReadings() {
-  const [status, calibration, recording] = await Promise.all([fetchJson(SOURCES.status), fetchJson(SOURCES.calibration), fetchJson(SOURCES.watching)]);
+  const askedAt = performance.now();
+  const timedStatus = fetchJson(SOURCES.status).then((answer) => [answer, Math.round(performance.now() - askedAt)]);
+  const [[status, serverPingMs], calibration, recording] = await Promise.all([timedStatus, fetchJson(SOURCES.calibration), fetchJson(SOURCES.watching)]);
   const watching = recording?.watching ?? null; // null until the server says: today it always records
   const changed = JSON.stringify([status, calibration]) !== JSON.stringify([app.status, app.calibration]);
   const watchingChanged = watching !== app.watching;
-  Object.assign(app, { status, calibration, watching });
+  Object.assign(app, { status, calibration, watching, serverPingMs: status ? serverPingMs : null }); // this screen to the server
   const route = currentState().route;
   if ((changed && ["welcome", "setup", "cameras", "court", "height", "start", "live"].includes(route)) || (watchingChanged && route === "call")) draw();
 }
