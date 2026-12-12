@@ -23,7 +23,8 @@ import argparse
 import json
 import pathlib
 import re
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass, field
 
 import cv2
 import numpy as np
@@ -57,11 +58,48 @@ def clock_offset_ns(session: dict) -> int:
 def frame_time_ns(header: FrameHeader, offset_ns: int, correction_ns: int = 0) -> int:
     """Exposure midpoint of the frame's first row, on the server clock.
 
-    ponytail: first row only. Rows are read ~line_time_us apart (~20 ms top to bottom); per-row
-    time for detections is #72.
+    Rows are read ~line_time_us apart (~20 ms top to bottom): for anything found in the image,
+    use detection_time_ns with its row.
     """
     mid = header.exposure_us * NS_PER_US // 2
     return header.sensor_timestamp_ns + offset_ns + mid + correction_ns
+
+
+def detection_time_ns(
+    header: FrameHeader, row: float, offset_ns: int, line_time_ns: float, correction_ns: int = 0
+) -> int:
+    """Exposure midpoint of one raw image row, on the server clock (#72).
+
+    The rolling shutter starts each row's exposure row * line_time after row 0's, so a ball near
+    the bottom of a 972-row frame is seen ~20 ms after the frame's first-row time (~30 cm at
+    20 m/s). row is the RAW image row, before undistortion: the sensor reads out raw rows.
+    """
+    return frame_time_ns(header, offset_ns, correction_ns) + round(row * line_time_ns)
+
+
+@dataclass(frozen=True)
+class FrameClock:
+    """Puts what a camera saw on the server clock: one per session, shared by the detectors.
+
+    offsets_ns: Pi monotonic -> server clock per camera (clock_offset_ns of its session.json).
+    corrections_ns: per-camera LED-flash correction from sync-check; missing means 0.
+    line_time_ns: time between one sensor row and the next (line_time_us in config/sync.yaml).
+    """
+
+    offsets_ns: Mapping[CameraId, int]
+    line_time_ns: float
+    corrections_ns: Mapping[CameraId, int] = field(default_factory=dict)
+
+    def time_ns(self, header: FrameHeader, row: float = 0.0) -> int:
+        """Return the server-clock time of one raw image row of this frame (row 0 by default)."""
+        camera = header.camera_id
+        return detection_time_ns(
+            header,
+            row,
+            self.offsets_ns[camera],
+            self.line_time_ns,
+            self.corrections_ns.get(camera, 0),
+        )
 
 
 # ---- LED flash check ----

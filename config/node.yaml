@@ -10,7 +10,7 @@ sensor:
   fps: 46
 
 controls:
-  exposure_us: 1993        # short, to limit ball blur after the hit
+  exposure_us: 10000       # 10 ms: 2 ms was too dark in the demo room; one 50 Hz flicker cycle
   analogue_gain: 7.81      # near the ~8 noise limit: more light gives margin
 
 cameras:                   # each camera's own controls, tuned with --auto; they replace the shared ones

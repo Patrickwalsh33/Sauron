@@ -32,7 +32,7 @@ Code: `client/capture.py`. Settings: `config/node.yaml`.
 |---|---|---|
 | Resolution | 1296 × 972 | The OV5647's 2×2 binned mode, the fastest mode with the full field of view |
 | Frame rate | 46 fps requested | The fastest that mode runs. The sensor sets timing in steps, so it really runs at about **46.01 fps** (21 733 µs per frame). Nothing assumes exactly 46: every stage uses each frame's own timestamp |
-| Exposure | ~2 ms (1993 µs) | Short, so the ball after the hit (about 20 m/s) is a small smear, not a long streak |
+| Exposure | 10 ms (10 000 µs) | 2 ms was too dark in the demo room even at full gain. The trade: a 15–25 m/s serve smears 15–25 cm per frame (3–5 cm at 2 ms). 10 ms is one 50 Hz flicker cycle, so mains lights cause no banding. Go shorter if the room gets more light |
 | Analogue gain | 7.81 | Set by `--auto` in the demo room. Close to the noise limit of ~8: more light in the room would help |
 | White balance | fixed colour gains, per camera (`cameras:` in `node.yaml`) | Auto white balance would change the ball's colour between frames and confuse the colour-based detector |
 | Auto-exposure, auto white balance | off | Same reason: every frame must look the same |
@@ -99,7 +99,8 @@ Each run writes to `data/raw/` on the Pi:
   (#13) needs this sample to convert them
 
 **The recording rolls (#6).** Each segment starts on a keyframe, so it decodes on its own, and
-only the last 10 minutes are kept (`recording` in `config/node.yaml`): older segments are deleted,
+only the last 10 minutes are kept (`recording` in `config/node.yaml`; the count of segments
+includes the one being written, so in practice 9-10 minutes): older segments are deleted,
 so a long session never fills the SD card. The Pi writes every frame whether or not the network is
 up, so a network drop loses frames from the stream but never from this copy. There is no separate
 in-memory ring buffer: the segments on disk already hold the last minutes.
@@ -161,8 +162,9 @@ frames, and a count that goes back to 0 means the Pi restarted. The first frame 
 never counts as a gap.
 
 **Nothing is lost overall**: the network copy can drop frames, but the Pi's SD-card copy has
-all of them, and the server knows which ones it is missing. The ring buffer issue (#6) will
-make the Pi's copy easy to pull back.
+all of them, and the server knows which ones it is missing. The rolling recording (#6) keeps
+that copy on the Pi for the last 10 minutes. Fetching it is manual for now (`scp` the segments);
+the server cannot yet ask a Pi to resend what it missed.
 
 ### Test results
 

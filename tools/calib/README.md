@@ -163,9 +163,8 @@ git commit -m "Lens calibration for side_left"   # paste the PASS output into th
 
 A tablet or laptop screen also works, and is perfectly flat. Open `tools/calib/charuco_board.png`
 full screen and measure one square **on the screen** for `square_m`. If the recording shows dark
-bands (screen flicker caught by the 2 ms exposure), set `exposure_us: 10000` in
-`config/node.yaml` for the calibration recording only, then set it back. Exposure does not
-affect the lens measurement.
+bands (screen flicker caught by a short exposure), check `exposure_us` in `config/node.yaml` is
+a whole multiple of 10000. Exposure does not affect the lens measurement.
 
 ## Notes
 

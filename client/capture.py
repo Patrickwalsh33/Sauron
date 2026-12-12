@@ -123,21 +123,23 @@ class ModeControl:
             print(f"exposure mode: {mode}")
         return {"camera_id": self.camera_id, "mode": self.mode}
 
-    def serve(self, socket):
-        """Answer requests on a bound REP socket until it is closed (runs on its own thread)."""
-        import zmq
+    def serve(self, socket, stop):
+        """Answer requests on a bound REP socket until stop is set (runs on its own thread).
 
-        while True:
-            try:
-                raw = socket.recv()
-            except zmq.ZMQError:  # closed at stop
-                return
+        This thread owns the socket and closes it: a ZeroMQ socket closed from another thread
+        while recv() waits on it can abort the whole process.
+        """
+        while not stop.is_set():
+            if not socket.poll(100):
+                continue
+            raw = socket.recv()
             try:
                 request = json.loads(raw)
                 reply = self.handle(request if isinstance(request, dict) else {})
             except Exception as error:  # a bad request must never take the camera down
                 reply = {"camera_id": self.camera_id, "mode": self.mode, "error": str(error)}
             socket.send_json(reply)
+        socket.close(linger=0)
 
 
 def frame_stats(sensor_ts_ns, encoder_ts_us, durations_us, gap_factor):
@@ -410,14 +412,16 @@ def main():
         publisher.setsockopt(zmq.SNDHWM, cfg["publish"]["hwm_frames"])
         publisher.bind(args.publish)
         print(f"publishing on {args.publish}")
-    control = None
+    control = None  # (thread, stop)
     if args.control:
         import zmq
 
-        control = zmq.Context.instance().socket(zmq.REP)
-        control.bind(args.control)
+        socket = zmq.Context.instance().socket(zmq.REP)
+        socket.bind(args.control)
         modes = ModeControl(picam2, cfg, args.camera_id, args.mode, picam2.camera_controls)
-        threading.Thread(target=modes.serve, args=(control,), daemon=True).start()
+        stop = threading.Event()
+        control = threading.Thread(target=modes.serve, args=(socket, stop), daemon=True), stop
+        control[0].start()
         print(f"taking mode requests on {args.control} (mode {args.mode})")
     rec = cfg["recording"]
     recorder = FrameRecorder(
@@ -447,7 +451,8 @@ def main():
     finally:
         picam2.stop_recording()
         if control is not None:
-            control.close(linger=0)
+            control[1].set()
+            control[0].join()
         if publisher is not None:
             publisher.close(linger=1000)  # deliver the tail if a server is there, never hang
             print(f"published {recorder.published} frame(s)")

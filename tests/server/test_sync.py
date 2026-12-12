@@ -10,8 +10,10 @@ from lib.config import CONFIG_DIR, CameraConfig, read_yaml
 from lib.contracts import CameraId, Frame, FrameHeader
 from lib.geometry import project as pinhole_project
 from server.sync.sync import (
+    FrameClock,
     clock_offset_ns,
     corrections_ns,
+    detection_time_ns,
     exact_flashes,
     flash_onsets_ns,
     frame_time_ns,
@@ -50,6 +52,28 @@ class ClockTest(unittest.TestCase):
         self.assertEqual(offset, 4_999_000)
         t = frame_time_ns(header("side_left", 0, 10_000_000), offset, correction_ns=-7)
         self.assertEqual(t, 10_000_000 + 4_999_000 + 996_500 - 7)
+
+    def test_detection_time_adds_one_line_time_per_row(self):
+        frame_header = header("side_left", 0, 10_000_000)
+        first_row_ns = frame_time_ns(frame_header, 4_999_000, correction_ns=-7)
+
+        def at_row(row):
+            return detection_time_ns(frame_header, row, 4_999_000, LINE_NS, -7)
+
+        self.assertEqual(at_row(0.0), first_row_ns)
+        self.assertEqual(at_row(900.0), first_row_ns + 18_900_000)
+        self.assertEqual(at_row(0.5), first_row_ns + 10_500)
+
+    def test_frame_clock_uses_each_cameras_offset_and_correction(self):
+        clock = FrameClock(
+            {CameraId.SIDE_LEFT: 1_000, CameraId.SIDE_RIGHT: 2_000},
+            LINE_NS,
+            {CameraId.SIDE_RIGHT: 50},
+        )
+        left, right = header("side_left", 0, 0), header("side_right", 0, 0)
+        mid = EXPOSURE_US * 1000 // 2
+        self.assertEqual(clock.time_ns(left), 1_000 + mid)  # no correction given: 0
+        self.assertEqual(clock.time_ns(right, 10.0), 2_000 + mid + 50 + 10 * LINE_NS)
 
     def test_session_path_from_segment(self):
         seg = pathlib.Path("data/raw/side_right_20261207_164345_0009.jsonl")

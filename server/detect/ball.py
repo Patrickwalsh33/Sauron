@@ -16,6 +16,7 @@ import numpy as np
 
 from lib.config import BallDetectionSettings
 from lib.contracts import BallDetection2D, CameraId, Frame
+from server.sync.sync import FrameClock
 
 FOREGROUND = 255
 
@@ -85,17 +86,29 @@ def is_ball_shaped(blob: Blob, settings: BallDetectionSettings) -> bool:
     return is_ball_wide and blob.roundness >= settings.min_roundness
 
 
-def find_ball(frame: Frame, background: np.ndarray, settings: BallDetectionSettings):
-    """Return the ball in one frame, or None if no blob is ball-shaped."""
+def find_ball(
+    frame: Frame,
+    background: np.ndarray,
+    settings: BallDetectionSettings,
+    clock: FrameClock | None = None,
+):
+    """Return the ball in one frame, or None if no blob is ball-shaped.
+
+    With a clock, t_ns is the server-clock time of the ball's own row (rolling shutter, #72).
+    """
     mask = ball_mask(frame.image, background, settings)
     candidates = [blob for blob in blobs_in(mask) if is_ball_shaped(blob, settings)]
     if not candidates:
         return None
     ball = max(candidates, key=lambda blob: blob.pixel_count)
+    if clock is None:
+        # shortcut: Pi sensor time of the first row; pass a FrameClock for server-clock times.
+        t_ns = frame.header.sensor_timestamp_ns
+    else:
+        t_ns = clock.time_ns(frame.header, ball.centre_uv[1])
     return BallDetection2D(
         camera_id=frame.header.camera_id,
-        # shortcut: Pi sensor time, not the server clock; convert once stage 2 (#13) exists.
-        t_ns=frame.header.sensor_timestamp_ns,
+        t_ns=t_ns,
         uv=ball.centre_uv,
         confidence=min(ball.roundness, 1.0),
         blur_vec=None,
@@ -105,8 +118,9 @@ def find_ball(frame: Frame, background: np.ndarray, settings: BallDetectionSetti
 class OpenCvBallDetector:
     """BallDetector using background subtraction, a yellow threshold and a size/shape filter."""
 
-    def __init__(self, settings: BallDetectionSettings):
+    def __init__(self, settings: BallDetectionSettings, clock: FrameClock | None = None):
         self.settings = settings
+        self.clock = clock
 
     def detect(self, frames: list[Frame]) -> list[BallDetection2D | None]:
         """Return the ball in each frame; each camera's clip gets its own median background."""
@@ -117,5 +131,6 @@ class OpenCvBallDetector:
             camera_id: median_background(images) for camera_id, images in images_by_camera.items()
         }
         return [
-            find_ball(frame, backgrounds[frame.header.camera_id], self.settings) for frame in frames
+            find_ball(frame, backgrounds[frame.header.camera_id], self.settings, self.clock)
+            for frame in frames
         ]
