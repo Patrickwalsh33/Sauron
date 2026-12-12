@@ -7,7 +7,8 @@ import tempfile
 import unittest
 
 from lib.contracts import CameraId, Frame, FrameHeader
-from server.calib.live import MIN_VIEWS, Calibration
+from server.calib.lens_session import MIN_VIEWS
+from server.calib.live import Calibration
 from server.publish.umpire import serve
 from tests.tools.test_lens_calibration import POSES, render
 

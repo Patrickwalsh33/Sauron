@@ -1,26 +1,9 @@
-"""Lens calibration with a ChArUco board (architecture §8, issue #11).
-
-Step-by-step guide with the printable board: tools/calib/README.md
-
-1. Print the board at 100 % scale ("actual size"), then measure one square with a ruler and put
-   it in config/calibration.yaml (board.square_m):
-       python main.py calibrate-lens --print-board data/charuco_board.png
-2. On the Pi, record while holding the board still at ~20 poses: near and far, in every corner
-   and edge of the picture, tilted up to ~45° each way. Pause ~1 s at each pose.
-       python -m client.capture --camera-id side_left          (60-90 s, then Ctrl-C)
-3. Copy that recording (.jsonl + .h264) here and calibrate:
-       python main.py calibrate-lens data/raw/side_left_<time>.jsonl --camera-id side_left
-   Writes config/cameras/side_left.yaml. The lens is measured; the pose is kept if the file
-   already has one, otherwise the planned pose is written as a placeholder until #12.
-Then tape the focus ring: refocusing invalidates the calibration.
-"""
+"""Calibrate camera lenses from ChArUco views. See tools/calib/README.md."""
 
 import argparse
 import itertools
 import pathlib
-import struct
 import time
-import zlib
 
 import cv2
 import numpy as np
@@ -30,53 +13,12 @@ from lib.camera import planned_camera
 from lib.config import CONFIG_DIR, CameraConfig, read_yaml
 from lib.contracts import CameraId
 from lib.serialisation import to_plain_value
+from server.calib.board import detect as detect
+from server.calib.board import load_settings as load_settings
+from server.calib.board import make_board as make_board
+from server.calib.board import print_board as print_board
+from server.calib.board import with_dpi as with_dpi
 from server.ingest.ingest import frames_from
-
-
-def load_settings(path=CONFIG_DIR / "calibration.yaml"):
-    return read_yaml(path)
-
-
-def make_board(board_cfg):
-    dictionary = cv2.aruco.getPredefinedDictionary(getattr(cv2.aruco, board_cfg["dictionary"]))
-    return cv2.aruco.CharucoBoard(
-        tuple(board_cfg["squares"]), board_cfg["square_m"], board_cfg["marker_m"], dictionary
-    )
-
-
-def print_board(board_cfg, path, dpi=300):
-    """Write a PNG of the board at `dpi`, sized so 100 % print scale gives square_m squares."""
-    board = make_board(board_cfg)
-    px_per_m = dpi / 0.0254
-    columns, rows = board_cfg["squares"]
-    margin = int(0.01 * px_per_m)
-    size = (
-        round(columns * board_cfg["square_m"] * px_per_m) + 2 * margin,
-        round(rows * board_cfg["square_m"] * px_per_m) + 2 * margin,
-    )
-    _, png = cv2.imencode(".png", board.generateImage(size, marginSize=margin))
-    pathlib.Path(path).write_bytes(with_dpi(png.tobytes(), dpi))
-
-
-def with_dpi(png: bytes, dpi: int) -> bytes:
-    """Add a pHYs chunk so "print at actual size" uses `dpi` (OpenCV writes none: 72 dpi)."""
-    px_per_m = round(dpi / 0.0254)
-    data = b"pHYs" + struct.pack(">IIB", px_per_m, px_per_m, 1)
-    chunk = struct.pack(">I", 9) + data + struct.pack(">I", zlib.crc32(data))
-    end_of_header = 8 + 25  # signature, then the IHDR chunk
-    return png[:end_of_header] + chunk + png[end_of_header:]
-
-
-# ---- choosing views ----
-
-
-def detect(detector, board, image):
-    """(object points N x 3, image points N x 2) for the board's visible inner corners."""
-    corners, ids, _, _ = detector.detectBoard(image)
-    if ids is None or len(ids) < 4:
-        return None
-    object_points, image_points = board.matchImagePoints(corners, ids)
-    return ids.ravel(), object_points.reshape(-1, 3), image_points.reshape(-1, 2)
 
 
 def select_views(frames, board, selection, image_size):
@@ -123,9 +65,6 @@ def coverage(views, image_size, cells=4):
         row = np.clip((image_points[:, 1] / image_size[1] * cells).astype(int), 0, cells - 1)
         hit[row, col] = True
     return float(hit.mean())
-
-
-# ---- calibrating ----
 
 
 def calibrate(views, image_size, outlier_factor, fix_k3=True):
@@ -204,9 +143,6 @@ def read_yaml_comment(path):
         if line.startswith("# pose:"):
             return line.removeprefix("# pose:").strip()
     return "kept from the previous file"
-
-
-# ---- command line ----
 
 
 def main():
