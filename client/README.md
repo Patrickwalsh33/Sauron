@@ -351,7 +351,7 @@ thresholds are first guesses: tuning them on the dev clips (#10) is what meets t
 | **chrony** | Pi and server, system service | Clock sync (#7) |
 
 On the Pi, create the virtual environment with `--system-site-packages` so it can see Picamera2
-from apt. On the server or Mac, `pip install -e ".[dev]"`.
+from apt. On the server or Mac, `uv sync` (adds the pose and ball models) or `pip install -e ".[dev]"`.
 
 **On the Pi, install with `--no-deps`.** OpenCV is a core dependency, and installing it can
 pull in a newer NumPy that shadows the system NumPy Picamera2 is built against, breaking the

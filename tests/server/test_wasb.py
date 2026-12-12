@@ -1,5 +1,5 @@
 """WASB ball network (#65): it imports, runs on camera-sized frames and returns one answer per
-frame. Skipped where torch is not installed (CI); install it with pip install -e ".[ball]"."""
+frame. Skipped where torch is not installed (CI); uv sync installs it."""
 
 import unittest
 
