@@ -39,9 +39,15 @@ class FakePi:
         self.modes = ModeControl(self.camera, CFG, camera_id, "game", available)
         self.socket = zmq.Context.instance().socket(zmq.REP)
         self.socket.bind(control_endpoint(self.stream))
-        threading.Thread(target=self.modes.serve, args=(self.socket,), daemon=True).start()
+        self.stop = threading.Event()
+        self.worker = threading.Thread(
+            target=self.modes.serve, args=(self.socket, self.stop), daemon=True
+        )
+        self.worker.start()
 
     def close(self):
+        self.stop.set()
+        self.worker.join()
         self.socket.close(linger=0)
 
 

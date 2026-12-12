@@ -1,0 +1,158 @@
+/* ---------- The live call ---------- */
+.call-page .player { right: 4%; bottom: -30px; height: 92%; z-index: 2; opacity: 0.32; filter: grayscale(0.5) blur(9px) brightness(0.95); mix-blend-mode: luminosity; } /* atmosphere, not a subject */
+/* Fault: the sky goes charcoal, a red streak burns behind the player, who turns sharp black and white */
+[data-scene="fault"] .sky { filter: grayscale(1) brightness(0.28) contrast(1.2) blur(6px); }
+[data-scene="fault"] .sky::after { background: none; }
+.call-page[data-scene="fault"]::after { left: 38%; right: -10%; top: -10%; bottom: -10%; filter: blur(40px);
+  background: radial-gradient(30% 50% at 55% 45%, rgb(255 70 20 / 0.9), rgb(210 30 0 / 0.55) 45%, transparent 80%); }
+.call-page[data-scene="fault"] .player { right: 7%; height: 84%; mix-blend-mode: normal; opacity: 0.9; filter: grayscale(1) contrast(1.15) brightness(0.85); }
+/* a soft dark pool under the words, so they hold on bright sky and on fire */
+.call-page::after { content: ""; position: absolute; left: 12%; right: 12%; top: 45%; bottom: -60px;
+  background: radial-gradient(50% 50% at 50% 50%, rgb(11 31 92 / 0.35), rgb(11 31 92 / 0.12) 55%, transparent 75%); }
+
+.status { left: var(--edge); right: var(--edge); top: 30px; z-index: 9; display: flex; justify-content: space-between; gap: 22px; font: 500 17px var(--font-text); text-shadow: 0 1px 8px rgb(11 31 92 / 0.6); }
+.health { color: var(--chalk-soft); display: inline-flex; align-items: center; gap: 10px; pointer-events: auto; }
+.health b { margin-left: 6px; padding: 6px 16px; border-radius: 99px; font: 600 15px var(--font-text); color: var(--chalk); background: var(--glass); border: 1px solid var(--chalk-line); cursor: pointer; text-shadow: none; }
+.health b:hover { background: rgb(11 31 92 / 0.7); }
+.health.paused .dot { background: var(--grey); box-shadow: none; animation: none; }
+.health.paused b { background: var(--chalk); color: var(--cobalt-deep); }
+
+/* The ring (or the watched ball) and the words as one block, centred in whatever height the window gives */
+.call-centre { left: 0; right: 0; top: 64px; bottom: 56px; z-index: 9; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; pointer-events: none; }
+.call-centre > * { position: relative; }
+.call-ring { height: min(380px, 46%); aspect-ratio: 1; margin-bottom: 26px; z-index: 6; }
+[data-scene="waiting"] .word, [data-scene="paused"] .word { font-size: 170px; text-shadow: 0 10px 40px rgb(11 31 92 / 0.45); }
+[data-scene="waiting"] .detail, [data-scene="paused"] .detail { font-size: 40px; }
+[data-scene="paused"] .watched-ball { opacity: 0.55; filter: saturate(0.4); animation: none; }
+.call-ring .symbol { position: absolute; inset: 0; display: grid; place-items: center; font: 500 140px/1 var(--font-text); }
+[data-scene="fault"] .call-ring .symbol { color: var(--fault); text-shadow: 0 0 18px rgb(255 26 0 / 0.6); }
+[data-scene="off"] .call-ring { filter: grayscale(1); opacity: 0.8; }
+
+.word { text-align: center; white-space: nowrap; font: 600 150px/0.85 var(--font-text); letter-spacing: -0.07em;
+  text-shadow: 0 2px 4px rgb(11 31 92 / 0.35), 0 8px 40px rgb(11 31 92 / 0.5); }
+[data-scene="decide"] .word, [data-scene="off"] .word { font-size: 120px; }
+[data-scene="fault"] .word { color: #ff2a10; text-shadow: 0 2px 4px rgb(40 0 0 / 0.6), 0 0 30px rgb(255 26 0 / 0.45); }
+[data-scene="decide"] .word { color: rgb(245 242 234 / 0.14); -webkit-text-stroke: 3px var(--chalk); }
+[data-scene="off"] .word { color: #dfe1e8; }
+.detail { text-align: center; font: 600 36px var(--font-text); text-shadow: 0 2px 10px rgb(11 31 92 / 0.6); margin-top: 10px; }
+.reason { text-align: center; font-size: 19px; text-shadow: 0 1px 8px rgb(11 31 92 / 0.7); }
+
+.tap { top: calc(50% - 160px); z-index: 9; width: 190px; height: 210px; display: grid; place-content: center; text-align: center; border-radius: 26px; font: 600 20px var(--font-text);
+  background: rgb(11 31 92 / 0.35); backdrop-filter: var(--glass-blur); border: 1.5px solid rgb(245 242 234 / 0.28); box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.18), 0 14px 30px rgb(11 31 92 / 0.25); }
+.tap b { font-size: 52px; font-weight: 500; margin-bottom: 6px; } .tap small { display: block; margin-top: 6px; font: 500 13px var(--font-text); opacity: 0.65; }
+.tap.left { left: 36px; } .tap.right { right: 36px; }
+.tap.primary, .tap.legal-choice { background: var(--chalk); color: var(--cobalt-deep); border-color: rgb(11 31 92 / 0.12); }
+.tap.fault-choice { background: var(--fault); color: var(--chalk); border-color: rgb(255 120 80 / 0.7); box-shadow: 0 14px 30px rgb(255 26 0 / 0.3); }
+.let { left: 50%; bottom: 26px; z-index: 9; transform: translateX(-50%); padding: 8px 22px; border-radius: 99px; font-size: 16px; border: 1px solid rgb(245 242 234 / 0.35); }
+.saved-note { left: 0; right: 0; bottom: 70px; z-index: 9; text-align: center; font-size: 14px; color: var(--chalk-soft); }
+.viewer-screen .call-page .tap, .viewer-screen .let { display: none; }
+
+/* ---------- Replay ---------- */
+.views { left: 30px; top: 60px; z-index: 6; display: flex; gap: 2px; padding: 4px; border-radius: 14px; background: rgb(11 31 92 / 0.45); backdrop-filter: blur(14px); border: 1px solid var(--chalk-line); }
+.views a.request { color: var(--chalk); border: 1px dashed var(--fault); } .views a.request b { color: var(--fault); }
+.views small { margin-left: 6px; padding: 2px 7px; border-radius: 99px; background: var(--volt); color: var(--cobalt-deep); font: 600 10px var(--font-text); letter-spacing: 0.08em; text-transform: uppercase; }
+.replay-page .frame { left: 30px; right: 30px; top: 112px; bottom: 190px; }
+.call-chip { left: 46px; bottom: 206px; z-index: 6; padding: 8px 14px; border-radius: 10px; font: 600 12px var(--font-text); letter-spacing: 0.14em; text-transform: uppercase; background: rgb(11 31 92 / 0.7); }
+.call-chip.fault { background: var(--fault); }
+.waist-line { position: absolute; left: 0; right: 0; z-index: 2; border-top: 2px dashed var(--chalk); }
+.waist-line span { position: absolute; left: 14px; top: -26px; font: 600 11px var(--font-text); letter-spacing: 0.16em; text-transform: uppercase; }
+.contact { position: absolute; z-index: 2; width: 40px; height: 40px; margin: -20px 0 0 -20px; border-radius: 50%; border: 4px solid var(--fault); }
+.gap { position: absolute; z-index: 2; border-left: 3px solid var(--fault); } .gap b { position: absolute; left: 12px; top: 4px; white-space: nowrap; font: 600 26px var(--font-text); text-shadow: 0 1px 10px rgb(11 31 92 / 0.7); }
+.scrub { left: var(--edge); right: var(--edge); bottom: 108px; height: 30px; z-index: 4; border-top: 1px solid var(--chalk);
+  background: repeating-linear-gradient(90deg, rgb(245 242 234 / 0.5) 0 1px, transparent 1px 16px) top / 100% 10px no-repeat,
+    repeating-linear-gradient(90deg, var(--chalk) 0 1px, transparent 1px 80px) top / 100% 20px no-repeat; }
+.scrub .head { position: absolute; left: 0; top: -14px; width: 2px; height: 40px; background: var(--fault); box-shadow: 0 0 12px var(--fault); }
+.serve-steps { display: flex; align-items: center; height: 56px; overflow: hidden; border-radius: 16px; font-size: 16px; border: 1.5px solid rgb(245 242 234 / 0.3); background: rgb(11 31 92 / 0.35); backdrop-filter: blur(14px); }
+.serve-steps a, .serve-steps b { display: grid; place-items: center; height: 100%; padding: 0 16px; white-space: nowrap; }
+.serve-steps b { background: var(--chalk); color: var(--cobalt-deep); font-weight: 600; } .serve-steps .off { opacity: 0.4; }
+.replay-page.empty .heading, .serves-page .heading { left: var(--edge); top: 60px; font-size: 64px; }
+.replay-page.empty .lead { left: var(--edge); top: 140px; }
+
+/* Compare: both cameras stacked on the left, the 3D rebuild on the right, the agreement underneath */
+.tile { position: absolute; } .tile .feed { box-shadow: var(--shadow-lift); }
+.compare .cam-left { left: 30px; top: 112px; width: 47.5%; height: calc((100% - 348px) / 2); }
+.compare .cam-right { left: 30px; bottom: 224px; width: 47.5%; height: calc((100% - 348px) / 2); }
+.compare .rebuilt { left: calc(47.5% + 44px); top: 112px; right: 30px; bottom: 224px; }
+.compare .contact { width: 28px; height: 28px; margin: -14px 0 0 -14px; border-width: 3px; } .compare .waist-line span, .compare .gap b { display: none; }
+.reading { position: absolute; right: 14px; bottom: 12px; z-index: 4; padding: 6px 12px; border-radius: 10px; font: 600 22px var(--font-text); background: var(--fault); }
+.reading.missing { background: rgb(11 31 92 / 0.55); border: 1px solid var(--chalk-line); color: var(--chalk-soft); }
+.agree { left: 30px; right: 30px; bottom: 146px; height: 64px; display: flex; align-items: center; gap: 16px; padding: 0 20px; border-radius: 16px; z-index: 4;
+  background: rgb(11 31 92 / 0.45); backdrop-filter: blur(16px); border: 1px solid var(--chalk-line); }
+.agree-mark { width: 36px; height: 36px; flex: none; display: grid; place-items: center; border-radius: 50%; font-weight: 700; background: var(--chalk); color: var(--cobalt-deep); }
+.agree.differ .agree-mark { background: var(--fault); color: var(--chalk); }
+.agree p { font-size: 15px; color: var(--chalk-soft); } .agree b { display: block; font-size: 19px; color: var(--chalk); }
+.compare .scrub { bottom: 104px; height: 26px; }
+
+/* ---------- Live view ---------- */
+.live-head { left: 30px; right: 30px; top: 30px; height: 50px; z-index: 4; display: flex; align-items: center; gap: 18px; font-size: 17px; }
+.live-head .button { margin-left: auto; }
+.live-badge { display: inline-flex; align-items: center; gap: 8px; padding: 6px 14px; border-radius: 99px; font: 600 13px var(--font-text); letter-spacing: 0.14em; text-transform: uppercase; background: var(--fault); }
+.live-badge.off { background: var(--grey); } .live-badge.off i { box-shadow: none; }
+.feed:not(.ready) .tag .dot { background: var(--grey); box-shadow: none; } /* lit only once the picture arrives */
+.live-badge i { width: 8px; height: 8px; border-radius: 50%; background: var(--chalk); box-shadow: 0 0 8px var(--chalk); }
+.live-page .cam-left { left: 30px; top: 96px; right: calc(50% + 8px); bottom: 170px; }
+.live-page .cam-right { right: 30px; top: 96px; left: calc(50% + 8px); bottom: 170px; }
+.live-strip { left: 30px; right: 30px; bottom: 30px; height: 112px; z-index: 4; display: flex; align-items: center; gap: 34px; padding: 0 24px; border-radius: 18px; font-size: 17px;
+  background: rgb(11 31 92 / 0.45); backdrop-filter: blur(16px); border: 1px solid var(--chalk-line); }
+.live-strip b { display: block; margin-bottom: 6px; font: 600 11px var(--font-text); letter-spacing: 0.16em; text-transform: uppercase; color: var(--chalk-soft); }
+.live-strip .button { margin-left: auto; }
+
+/* ---------- Serves ---------- */
+.serves-page .lead { left: var(--edge); top: 136px; }
+.log-scroll { left: var(--edge); right: var(--edge); top: 190px; max-height: calc(100% - 310px); overflow-y: auto; padding: 4px 24px; border-radius: 22px;
+  background: var(--glass); backdrop-filter: var(--glass-blur); border: 1px solid var(--chalk-line); }
+.log { font-size: 17px; } .log td { padding: 15px 8px; border-bottom: 1px solid var(--chalk-line); } .log tr:last-child td { border-bottom: 0; }
+.log td:last-child { text-align: right; } .log td:last-child a { padding: 6px 12px; border-radius: 10px; font-size: 14px; border: 1px solid rgb(245 242 234 / 0.3); }
+.log .fault b { padding: 3px 12px; border-radius: 99px; background: var(--fault); } .log .decide b { color: var(--volt); }
+.empty-note { left: var(--edge); top: 200px; font-size: 19px; color: var(--chalk-soft); }
+
+/* ---------- The app menu: the same five links on every page ---------- */
+#menu { position: absolute; left: 50%; top: 14px; z-index: 30; transform: translateX(-50%); }
+.app-menu { display: flex; gap: 1px; padding: 3px; border-radius: 12px;
+  background: rgb(11 31 92 / 0.45); backdrop-filter: blur(14px); border: 1px solid var(--chalk-line); }
+.app-menu a { padding: 5px 11px; border-radius: 9px; font-size: 13px; white-space: nowrap; color: var(--chalk-soft); }
+.app-menu a.on { background: var(--chalk); color: var(--cobalt-deep); font-weight: 500; }
+
+/* ---------- Ready: Sauron is watching ---------- */
+.watching .dot { animation: pulse 1.6s ease-in-out infinite; }
+@keyframes pulse { 50% { opacity: 0.35; box-shadow: 0 0 0 6px rgb(200 240 40 / 0); } }
+.watch-camera { bottom: 30px; z-index: 9; width: 320px; height: 190px; animation: rise 0.7s 0.35s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+.watch-camera.left { left: 36px; } .watch-camera.right { right: 36px; }
+/* An empty camera is a viewfinder still searching: corner brackets and a slow volt line sweeping down, not a grey box */
+.watch-camera .feed { background: rgb(11 31 92 / 0.42); backdrop-filter: var(--glass-blur); }
+.watch-camera .feed:not(.ready)::before { content: ""; position: absolute; inset: 14px; pointer-events: none;
+  background: linear-gradient(var(--chalk), var(--chalk)) top left / 18px 2px, linear-gradient(var(--chalk), var(--chalk)) top left / 2px 18px,
+    linear-gradient(var(--chalk), var(--chalk)) top right / 18px 2px, linear-gradient(var(--chalk), var(--chalk)) top right / 2px 18px,
+    linear-gradient(var(--chalk), var(--chalk)) bottom left / 18px 2px, linear-gradient(var(--chalk), var(--chalk)) bottom left / 2px 18px,
+    linear-gradient(var(--chalk), var(--chalk)) bottom right / 18px 2px, linear-gradient(var(--chalk), var(--chalk)) bottom right / 2px 18px;
+  background-repeat: no-repeat; opacity: 0.7; }
+.watch-camera .feed:not(.ready)::after { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 36%; pointer-events: none;
+  background: linear-gradient(transparent, rgb(200 240 40 / 0.16) 85%, rgb(200 240 40 / 0.7) 100%); animation: sweep 2.8s ease-in-out infinite; }
+@keyframes sweep { from { transform: translateY(-100%); } to { transform: translateY(280%); } }
+.watch-camera .waiting { background: none; font-size: 13px; letter-spacing: 0.14em; text-transform: uppercase; padding: 0 16px; }
+.watch-camera .feed.ready::after { content: ""; position: absolute; inset: 0; border: 2px solid rgb(200 240 40 / 0.5); border-radius: inherit; pointer-events: none; }
+/* Ready arrives like a broadcast: the word rises and sharpens, then the lines under it follow */
+[data-scene="waiting"] .word { animation: rise 0.8s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+[data-scene="waiting"] .detail { animation: rise 0.7s 0.15s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+[data-scene="waiting"] .reason { animation: rise 0.7s 0.25s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+@keyframes rise { from { opacity: 0; transform: translateY(28px); filter: blur(8px); } }
+@media (prefers-reduced-motion: reduce) { .watched-ball, .sightlines .pulse, .sightlines .flight, .found-ball, .watch-camera, [data-scene="waiting"] .word, [data-scene="waiting"] .detail, [data-scene="waiting"] .reason, .watch-camera .feed::after { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .watching .dot { animation: none; } }
+
+
+/* Waiting: both cameras watching one ball. Sight lines run from the camera tiles and from the top edge to the ball, a pulse travelling along each. The 3D build reuses the lines: they meet, the ball appears, its path draws. */
+.watched-ball { width: 250px; height: 250px; flex: none; margin-bottom: -44px; animation: hover 3.6s ease-in-out infinite; }
+@keyframes hover { 50% { transform: translateY(-8px); } }
+.sightlines { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
+.sightlines.watching { z-index: 8; }
+.sightlines line, .sightlines path { fill: none; vector-effect: non-scaling-stroke; }
+.sightlines .sight { stroke: rgb(245 242 234 / 0.32); stroke-width: 1.2; stroke-dasharray: 2 6; }
+/* Each line fills slowly from its end to the ball, like a progress bar, then fades and starts again. */
+.sightlines .pulse { stroke: var(--volt); stroke-width: 1.2; stroke-dasharray: 1000; animation: fill-in 4.8s ease-in-out infinite; }
+.sightlines .pulse.late { animation-delay: 2.4s; }
+@keyframes fill-in { 0% { stroke-dashoffset: 1000; opacity: 0; } 10% { opacity: 0.4; } 70% { stroke-dashoffset: 0; opacity: 0.4; } 100% { stroke-dashoffset: 0; opacity: 0; } }
+.sightlines .flight { stroke: var(--volt); stroke-width: 2; stroke-dasharray: 1000; animation: draw-flight 3s ease-in-out infinite; opacity: 0.8; }
+@keyframes draw-flight { 0%, 30% { stroke-dashoffset: 1000; } 75%, 100% { stroke-dashoffset: 0; } }
+.feed.rebuild.building { align-content: end; padding-bottom: 36px; }
+.found-ball { position: absolute; left: 50%; top: 42%; width: 96px; height: 96px; translate: -50% -50%; animation: found 3s ease-out infinite; }
+@keyframes found { 0%, 22% { opacity: 0; scale: 0.6; } 34%, 100% { opacity: 1; scale: 1; } }
