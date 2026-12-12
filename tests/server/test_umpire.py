@@ -96,6 +96,9 @@ class LivePicturesTest(unittest.TestCase):
                 page.request("GET", "/cameras/right/live.mjpg")
                 self.assertEqual(page.getresponse().status, 404)  # right camera sent nothing
                 page = http.client.HTTPConnection("localhost", server.server_address[1], timeout=5)
+                page.request("GET", "/cameras/right/pose.mjpg")
+                self.assertEqual(page.getresponse().status, 404)  # no picture, no skeleton
+                page = http.client.HTTPConnection("localhost", server.server_address[1], timeout=5)
                 page.request("GET", "/cameras/left/live.mjpg")
                 response = page.getresponse()
                 content_type = response.getheader("Content-Type")

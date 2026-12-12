@@ -1,7 +1,7 @@
 """Serve the umpire screen, verdict events and live camera controls.
 
 /cameras/<side>/live.mjpg is the live picture; ?lens adds the lens guide, ?ball marks the ball
-found by server/detect/live_ball.py.
+found by server/detect/live_ball.py. /cameras/<side>/pose.mjpg draws the player's skeleton.
 """
 
 import argparse
@@ -17,6 +17,7 @@ from server.calib.live import Calibration
 from server.detect import live_ball
 from server.detect.live import LiveDetectors
 from server.ingest import control
+from server.publish.live_pose import pose_overlay
 from server.publish.store import SERVE_FILE
 from server.publish.verdicts import Verdicts as Verdicts
 
@@ -24,7 +25,7 @@ UI = pathlib.Path(__file__).resolve().parents[2] / "ui"  # the umpire screens, s
 HEARTBEAT_S = 15  # a comment line now and then, so a closed screen is noticed and dropped
 
 
-LIVE = re.compile(r"/cameras/(left|right)/live\.mjpg")
+LIVE = re.compile(r"/cameras/(left|right)/(live|pose)\.mjpg")
 LENS = re.compile(r"/calibration/lens/(left|right)")
 LENS_ACTIONS = {"start", "calibrate", "reset"}
 LIVE_DETECTORS = {"ball": live_ball.start}
@@ -44,7 +45,8 @@ class UmpireHandler(BaseHTTPRequestHandler):
         if path == "/status":
             return self.send_json(self.calibration.feeds.status())
         if match := LIVE.fullmatch(path):
-            return self.live(match[1], view=self.path.partition("?")[2])
+            view = "pose" if match[2] == "pose" else self.path.partition("?")[2]
+            return self.live(match[1], view)
         if path == "/cameras/mode":
             return self.send_json({"cameras": control.ask_all(self.calibration.feeds.streams)})
         return self.ui_file()
@@ -85,6 +87,8 @@ class UmpireHandler(BaseHTTPRequestHandler):
         """What to draw on the live picture: the lens guide, a detector's findings, or nothing."""
         if view == "lens":
             return self.calibration.sessions[side].overlay
+        if view == "pose":
+            return pose_overlay()
         if view in LIVE_DETECTORS:
             return self.detectors.overlay(view, side)
         return None
@@ -97,7 +101,7 @@ class UmpireHandler(BaseHTTPRequestHandler):
             return self.send_error(404)
         try:
             draw = self.overlay(side, view)
-        except (FileNotFoundError, ModuleNotFoundError) as error:
+        except (OSError, ImportError, RuntimeError) as error:  # a model or its weights missing
             return self.send_error(503, str(error))
         self.send_response(200)
         self.send_header("Content-Type", "multipart/x-mixed-replace; boundary=frame")
