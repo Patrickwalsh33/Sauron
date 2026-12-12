@@ -3,8 +3,10 @@
     python main.py umpire --serves data/serves --port 8000 [--cameras tcp://<pi>:5555 ...]
 then open http://<server>:8000 on the umpire's screen.
 
-With --cameras it also serves the live pictures (/cameras/<side>/live.mjpg) and the guided lens
-calibration (GET /calibration, POST /calibration/lens/<side>): see server/calib/live.py.
+With --cameras it also serves the live pictures (/cameras/<side>/live.mjpg), the guided lens
+calibration (GET /calibration, POST /calibration/lens/<side>): see server/calib/live.py, and
+each Pi's exposure mode (GET/POST /cameras/mode {"mode": "calibrate" | "game"}): see
+server/ingest/control.py.
 
 The pipeline already saves every serve as <serves>/<serve_id>/serve.json (store.py). This
 watches that folder and pushes each new verdict to every open screen, so it needs no hook into
@@ -26,6 +28,7 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from server.calib.live import Calibration
+from server.ingest import control
 from server.publish.store import SERVE_FILE
 
 UI = pathlib.Path(__file__).resolve().parents[2] / "ui"  # the umpire screens, served as they are
@@ -101,17 +104,29 @@ def make_handler(verdicts: Verdicts, calibration: Calibration):
                 return self.send_json(calibration.status())
             if match := LIVE.fullmatch(path):
                 return self.live(match[1], with_lens_guide="lens" in self.path.partition("?")[2])
+            if path == "/cameras/mode":
+                return self.send_json({"cameras": control.ask_all(calibration.streams)})
             return self.ui_file()
 
         def do_POST(self):
-            match = LENS.fullmatch(self.path.split("?", 1)[0])
-            if not match:
-                return self.send_error(404)
+            path = self.path.split("?", 1)[0]
             try:
                 length = int(self.headers.get("Content-Length") or 0)
-                action = json.loads(self.rfile.read(length) or b"{}").get("action")
-            except (ValueError, AttributeError):
-                action = None
+                body = json.loads(self.rfile.read(length) or b"{}")
+            except ValueError:
+                body = None
+            if not isinstance(body, dict):
+                return self.send_error(400, "send a JSON object")
+            if path == "/cameras/mode":  # every Pi: calibrate (auto exposure) or game (pinned)
+                if body.get("mode") not in control.MODES:
+                    return self.send_error(400, f"mode must be one of {list(control.MODES)}")
+                return self.send_json(
+                    {"cameras": control.ask_all(calibration.streams, body["mode"])}
+                )
+            match = LENS.fullmatch(path)
+            if not match:
+                return self.send_error(404)
+            action = body.get("action")
             if action not in LENS_ACTIONS:
                 return self.send_error(400, f"action must be one of {sorted(LENS_ACTIONS)}")
             return self.send_json(calibration.act(match[1], action))

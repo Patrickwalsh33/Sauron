@@ -33,13 +33,18 @@ SPLIT_SETTINGS = TrackSplitSettings(
 HIT_SETTINGS = HitRuleSettings(
     min_break_height_m=0.3,
     max_gap_between_flights_s=0.035,
-    max_speed_gain_after_hit_m_per_s=2.0,
+    max_speed_gain_after_hit_m_per_s=3.0,
+    min_strike_speed_change_m_per_s=7.5,
+    strike_window_s=0.1,
     min_wrist_distance_m=0.4,
     max_wrist_distance_m=0.7,
     min_outgoing_frames_for_intersection=3,
 )
 COURT = CourtConfig(width_m=10.0, net_y_m=10.0, service_line_distance_from_net_m=6.95)
 WIDE_LENS = CaptureSettings(focal_length_px=525.0)
+# The stock OV5647 lens as calibrated on side_right (#11): f = 1117 px.
+STOCK_LENS = CaptureSettings(focal_length_px=1117.0)
+MAX_BOUNCE_HEIGHT_M = SPLIT_SETTINGS.max_bounce_height_m
 # Frames lost on the network either side of the contact (ingest then waits for a keyframe).
 LOST_FRAMES_HALF_WIDTH_NS = 50_000_000
 
@@ -57,7 +62,8 @@ def judge_hit(scenario, settings=WIDE_LENS, skeleton=None):
         for detection in camera_detections
     ]
     track = split_track(detections, projections, FIT_SETTINGS, SPLIT_SETTINGS)
-    return serve, check_hit(track, COURT, HIT_SETTINGS, skeleton)
+    decision = check_hit(track, projections, COURT, HIT_SETTINGS, MAX_BOUNCE_HEIGHT_M, skeleton)
+    return serve, decision
 
 
 def failed_reasons(decision):
@@ -100,7 +106,7 @@ class NotAServeTest(unittest.TestCase):
     def test_missed_swing(self):
         _, decision = judge_hit(replace(ServeScenario(), finish=Finish.MISSED_SWING))
         self.assertFalse(decision.is_hit)
-        self.assertIn("no flight leaves toward the net", " ".join(failed_reasons(decision)))
+        self.assertIn("no strike after a bounce", " ".join(failed_reasons(decision)))
 
     def test_quick_and_slow_hand_throws(self):
         for carry_duration_s in (0.15, 0.3):
@@ -126,10 +132,66 @@ class NotAServeTest(unittest.TestCase):
         self.assertFalse(decision.is_hit)
         self.assertIn("height", " ".join(failed_reasons(decision)))
 
-    def test_stock_lens_outgoing_seen_by_one_camera_says_why(self):
-        _, decision = judge_hit(ServeScenario(), CaptureSettings(seed=0))
+    def test_floor_bounce_after_a_missed_swing_is_not_a_strike(self):
+        _, decision = judge_hit(replace(ServeScenario(), finish=Finish.MISSED_SWING), STOCK_LENS)
         self.assertFalse(decision.is_hit)
-        self.assertIn("one camera", " ".join(failed_reasons(decision)))
+        self.assertIn("no strike after a bounce", " ".join(failed_reasons(decision)))
+
+
+class StockLensTest(unittest.TestCase):
+    """The stock lens: both cameras see the serve up to contact, often only one sees it after."""
+
+    def test_serve_is_a_hit_even_when_the_outgoing_ball_leaves_the_frame(self):
+        for seed in range(10):
+            _, decision = judge_hit(ServeScenario(), replace(STOCK_LENS, seed=seed))
+            with self.subTest(seed=seed):
+                self.assertTrue(decision.is_hit, decision.reasons)
+                self.assertIs(decision.post_bounce.segment.kind, SegmentKind.POST_BOUNCE)
+
+    def test_hand_throws_and_missed_swings_are_not_serves(self):
+        cases = {
+            "quick throw": replace(ServeScenario(), finish=Finish.CATCH_AND_THROW),
+            "slow throw": replace(
+                ServeScenario(), finish=Finish.CATCH_AND_THROW, throw_carry_duration_s=0.3
+            ),
+            "missed swing": replace(ServeScenario(), finish=Finish.MISSED_SWING),
+        }
+        for name, scenario in cases.items():
+            for seed in range(5):
+                _, decision = judge_hit(scenario, replace(STOCK_LENS, seed=seed))
+                with self.subTest(case=name, seed=seed):
+                    self.assertFalse(decision.is_hit)
+
+    def test_bounce_and_catch_routine_uses_the_last_bounce(self):
+        routine = replace(ServeScenario(), pre_serve_bounce_catches=2)
+        serve, decision = judge_hit(routine, replace(STOCK_LENS, seed=2))
+        self.assertTrue(decision.is_hit, decision.reasons)
+        frame_period_ns = 1e9 / STOCK_LENS.frame_rate_hz
+        last_true_bounce_ns = serve.segments[-2].t_start_ns
+        self.assertLess(
+            abs(decision.post_bounce.segment.t_start_ns - last_true_bounce_ns), frame_period_ns
+        )
+
+    def test_slow_serves_are_still_strikes(self):
+        for speed_m_per_s in (9.0, 12.0):
+            scenario = replace(
+                ServeScenario(), outgoing_velocity_m_per_s=(-2.0, speed_m_per_s, 2.5)
+            )
+            for seed in range(5):
+                _, decision = judge_hit(scenario, replace(STOCK_LENS, seed=seed))
+                with self.subTest(speed_m_per_s=speed_m_per_s, seed=seed):
+                    self.assertTrue(decision.is_hit, decision.reasons)
+
+    def test_servers_across_the_baseline(self):
+        for x_m in (-3.5, -1.5, 0.5, 3.5):
+            scenario = replace(
+                ServeScenario(),
+                release_position_m=(x_m, 2.2, 1.0),
+                outgoing_velocity_m_per_s=(-np.sign(x_m) * 4.0, 19.0, 2.0),
+            )
+            _, decision = judge_hit(scenario, replace(STOCK_LENS, seed=3))
+            with self.subTest(x_m=x_m):
+                self.assertTrue(decision.is_hit, decision.reasons)
 
 
 class WristRuleTest(unittest.TestCase):
@@ -186,7 +248,12 @@ def judge_with_lost_frames(scenario, settings, frame_times_known):
     ]
     track = split_track(detections, projections, FIT_SETTINGS, SPLIT_SETTINGS)
     return check_hit(
-        track, COURT, HIT_SETTINGS, frame_times_ns=decoded_ns if frame_times_known else None
+        track,
+        projections,
+        COURT,
+        HIT_SETTINGS,
+        MAX_BOUNCE_HEIGHT_M,
+        frame_times_ns=decoded_ns if frame_times_known else None,
     )
 
 
@@ -216,8 +283,10 @@ class LostFramesTest(unittest.TestCase):
             track = split_track(detections, projections, FIT_SETTINGS, SPLIT_SETTINGS)
             decision = check_hit(
                 track,
+                projections,
                 COURT,
                 HIT_SETTINGS,
+                MAX_BOUNCE_HEIGHT_M,
                 frame_times_ns=decoded_frame_times_ns(serve, settings),
             )
             with self.subTest(seed=seed):

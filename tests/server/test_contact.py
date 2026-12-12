@@ -10,7 +10,7 @@ from lib.contracts import BallDetection2D, BallSegment3D, CameraId, ContactMetho
 from server.contact.contact import find_contact
 from server.fuse.ballistic_fit import BallFit
 from tests.generators.synthetic_serve import ServeScenario
-from tests.server.test_hit_rules import HIT_SETTINGS, WIDE_LENS, judge_hit
+from tests.server.test_hit_rules import HIT_SETTINGS, STOCK_LENS, WIDE_LENS, judge_hit
 
 MIN_OUTGOING_FRAMES = HIT_SETTINGS.min_outgoing_frames_for_intersection
 # Issue #23 done-when: synthetic contact height within 1 cm.
@@ -68,7 +68,9 @@ def flights_meeting_at_contact(outgoing_frames=MIN_OUTGOING_FRAMES):
 class ExactFlightsTest(unittest.TestCase):
     def test_contact_is_where_the_two_flights_meet(self):
         post_bounce, outgoing, contact_position_m = flights_meeting_at_contact()
-        contact = find_contact(post_bounce, outgoing, MIN_OUTGOING_FRAMES)
+        contact = find_contact(
+            post_bounce, outgoing, outgoing.segment.t_start_ns, MIN_OUTGOING_FRAMES
+        )
         self.assertAlmostEqual(seconds(contact.t_ns), seconds(CONTACT_NS), places=6)
         np.testing.assert_allclose(contact.position, contact_position_m, atol=1e-9)
         self.assertAlmostEqual(contact.height_m, contact_position_m[2], places=9)
@@ -76,19 +78,45 @@ class ExactFlightsTest(unittest.TestCase):
 
     def test_perfect_fits_give_no_height_uncertainty(self):
         post_bounce, outgoing, _ = flights_meeting_at_contact()
-        contact = find_contact(post_bounce, outgoing, MIN_OUTGOING_FRAMES)
+        contact = find_contact(
+            post_bounce, outgoing, outgoing.segment.t_start_ns, MIN_OUTGOING_FRAMES
+        )
         self.assertAlmostEqual(contact.height_sigma_m, 0.0)
 
-    def test_no_contact_when_the_outgoing_flight_has_too_few_frames(self):
-        post_bounce, outgoing, _ = flights_meeting_at_contact(MIN_OUTGOING_FRAMES - 1)
-        self.assertIsNone(find_contact(post_bounce, outgoing, MIN_OUTGOING_FRAMES))
+    def test_too_few_outgoing_frames_falls_back_to_the_frame_window(self):
+        post_bounce, outgoing, contact_position_m = flights_meeting_at_contact(
+            MIN_OUTGOING_FRAMES - 1
+        )
+        first_after_ns = outgoing.segment.t_start_ns
+        contact = find_contact(post_bounce, outgoing, first_after_ns, MIN_OUTGOING_FRAMES)
+        self.assertEqual(contact.method, ContactMethod.FRAME_WINDOW)
+        self.assertEqual(contact.t_ns, round((post_bounce.segment.t_end_ns + first_after_ns) / 2))
+
+    def test_frame_window_height_is_on_the_curve_and_as_uncertain_as_the_gap(self):
+        post_bounce, _, _ = flights_meeting_at_contact()
+        first_after_ns = CONTACT_NS + FRAME_PERIOD_NS // 2
+        contact = find_contact(post_bounce, None, first_after_ns, MIN_OUTGOING_FRAMES)
+        gap_heights_m = [
+            position_at(post_bounce.segment, t_ns)[2]
+            for t_ns in (post_bounce.segment.t_end_ns, first_after_ns)
+        ]
+        expected_height_m = position_at(post_bounce.segment, contact.t_ns)[2]
+        self.assertAlmostEqual(contact.height_m, expected_height_m, places=9)
+        # A noise-free curve leaves only the gap: a uniform spread over it.
+        spread_m = abs(gap_heights_m[1] - gap_heights_m[0])
+        self.assertAlmostEqual(contact.height_sigma_m, spread_m / np.sqrt(12), places=9)
 
 
 class SyntheticServeTest(unittest.TestCase):
     def test_contact_height_within_1_cm_with_a_sensible_sigma(self):
         for seed in range(10):
             serve, decision = judge_hit(ServeScenario(), replace(WIDE_LENS, seed=seed))
-            contact = find_contact(decision.post_bounce, decision.outgoing, MIN_OUTGOING_FRAMES)
+            contact = find_contact(
+                decision.post_bounce,
+                decision.outgoing,
+                decision.first_detection_after_hit_ns,
+                MIN_OUTGOING_FRAMES,
+            )
             height_error_m = abs(contact.height_m - serve.contact_position[2])
             with self.subTest(seed=seed):
                 self.assertLess(height_error_m, MAX_HEIGHT_ERROR_M)
@@ -97,3 +125,23 @@ class SyntheticServeTest(unittest.TestCase):
                 self.assertGreater(contact.height_sigma_m, 0.0)
                 self.assertLess(contact.height_sigma_m, MAX_HEIGHT_ERROR_M)
                 self.assertLess(height_error_m, 3 * contact.height_sigma_m)
+
+
+class StockLensContactTest(unittest.TestCase):
+    def test_contact_height_within_about_a_centimetre_from_both_cameras_up_to_contact(self):
+        errors_m, sigmas_m = [], []
+        for seed in range(20):
+            serve, decision = judge_hit(ServeScenario(), replace(STOCK_LENS, seed=seed))
+            contact = find_contact(
+                decision.post_bounce,
+                decision.outgoing,
+                decision.first_detection_after_hit_ns,
+                MIN_OUTGOING_FRAMES,
+            )
+            errors_m.append(contact.height_m - serve.contact_position[2])
+            sigmas_m.append(contact.height_sigma_m)
+        self.assertLess(float(np.sqrt(np.mean(np.square(errors_m)))), 0.015)
+        self.assertLess(max(abs(error_m) for error_m in errors_m), 0.03)
+        # Every error inside 3 reported sigma: the uncertainty is honest.
+        for error_m, sigma_m in zip(errors_m, sigmas_m, strict=True):
+            self.assertLess(abs(error_m), 3 * sigma_m)

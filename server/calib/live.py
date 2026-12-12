@@ -237,6 +237,7 @@ class Calibration:
 
     def __init__(self, sources=(), cameras_dir=CONFIG_DIR / "cameras", settings=None):
         self.settings = settings or lens.load_settings()
+        self.streams = [s for s in sources if "://" in s]  # live Pis, for their exposure mode
         self.sessions = {side: LensSession(side, self.settings, cameras_dir) for side in SIDES}
         self.latest = {}  # side -> (Frame, monotonic s it arrived)
         self.recent_ns = {side: collections.deque(maxlen=FPS_WINDOW) for side in SIDES}  # sensor times

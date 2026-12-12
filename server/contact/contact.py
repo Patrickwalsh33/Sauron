@@ -1,8 +1,9 @@
-"""Stage 6 contact: where and when the racket met the ball, from the flights either side of the hit.
+"""Stage 6 contact: where and when the racket met the ball (architecture §7 stage 6).
 
-Path intersection (architecture §7 stage 6): the contact is where the post-bounce and outgoing
-curves meet within the frame gap. No fallback: without enough outgoing frames there is no
-contact, and the judge says the serve is uncertain.
+Path intersection: where the post-bounce and outgoing curves meet in the frame gap, when both
+cameras saw enough of the outgoing ball to fit it. Frame window otherwise: the contact lies
+between the post-bounce flight's last detection and the first detection after the hit, so its
+height is read off the post-bounce curve (fitted from both cameras) across that gap.
 """
 
 from dataclasses import replace
@@ -76,12 +77,45 @@ def usable_frame_count(fit: BallFit) -> int:
     return len({detection.t_ns for detection in fit.inliers})
 
 
+def height_variance_on_curve_m2(segment: BallSegment3D, t_ns: float) -> float:
+    """Return the variance of the curve's height at t_ns from its fit covariance."""
+    t = (t_ns - segment.t_start_ns) / NANOSECONDS_PER_SECOND
+    # Height is p0_z + v0_z t - g t^2 / 2, so it depends on p0_z with weight 1 and v0_z with t.
+    sensitivity = np.zeros(PARAMETER_COUNT)
+    sensitivity[Z_AXIS], sensitivity[3 + Z_AXIS] = 1.0, t
+    return float(sensitivity @ segment.covariance @ sensitivity)
+
+
+def frame_window_contact(post_bounce: BallSegment3D, first_after_hit_ns: int) -> Contact:
+    """Return the contact at the middle of the gap, uncertain by the heights the gap spans."""
+    start_ns, end_ns = post_bounce.t_end_ns, first_after_hit_ns
+    t_ns = (start_ns + end_ns) / 2
+    position_m = position_at(post_bounce, t_ns)
+    height_range_m = abs(
+        position_at(post_bounce, end_ns)[Z_AXIS] - position_at(post_bounce, start_ns)[Z_AXIS]
+    )
+    # A contact anywhere in the gap is equally likely: a uniform spread has sd = range / sqrt(12).
+    window_variance_m2 = height_range_m**2 / 12
+    return Contact(
+        t_ns=round(t_ns),
+        position=position_m,
+        height_m=float(position_m[Z_AXIS]),
+        height_sigma_m=float(
+            np.sqrt(window_variance_m2 + height_variance_on_curve_m2(post_bounce, t_ns))
+        ),
+        method=ContactMethod.FRAME_WINDOW,
+    )
+
+
 def find_contact(
-    post_bounce: BallFit, outgoing: BallFit, min_outgoing_frames: int
-) -> Contact | None:
-    """Return where the two flights meet, or None if the outgoing flight has too few frames."""
-    if usable_frame_count(outgoing) < min_outgoing_frames:
-        return None
+    post_bounce: BallFit,
+    outgoing: BallFit | None,
+    first_after_hit_ns: int,
+    min_outgoing_frames: int,
+) -> Contact:
+    """Return where the two flights meet, or the frame-window contact without a usable outgoing."""
+    if outgoing is None or usable_frame_count(outgoing) < min_outgoing_frames:
+        return frame_window_contact(post_bounce.segment, first_after_hit_ns)
     t_ns = meeting_time_ns(post_bounce.segment, outgoing.segment)
     position_m = position_at(post_bounce.segment, t_ns)
     return Contact(

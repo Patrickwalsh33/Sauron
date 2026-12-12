@@ -55,7 +55,7 @@ Each verdict comes with the contact height, waist height, margin, uncertainty an
 
 Runs on each Pi. Keep it small: no vision runs here.
 
-- Capture with Picamera2 at 1296 × 972, 46 fps. Fix exposure, analogue gain, white balance and frame duration at start-up, so frames stay consistent. Keep exposure short (about 2 ms or less) to limit blur on the ball after the hit.
+- Capture with Picamera2 at 1296 × 972, 46 fps. Fix exposure, analogue gain, white balance and frame duration, so frames stay consistent. Keep exposure short (about 2 ms or less) to limit blur on the ball after the hit. This is the `game` mode; for calibration the server switches each Pi to a `calibrate` mode with auto exposure (bright, flicker-free, same frame rate) over a control socket on the port after the stream, and back to `game` when a game starts ([client/README.md](../client/README.md)).
 - Encode H.264 in hardware.
 - Attach a header to every frame (see §6) using the `SensorTimestamp` from the request metadata, not the time of encoding or sending.
 - Keep a ring buffer of the last 10 s in memory and a rolling local recording on disk, so a network drop does not lose a serve.
