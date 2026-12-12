@@ -6,7 +6,9 @@ requires-python = ">=3.11"
 dependencies = ["numpy>=1.26", "pyyaml>=6", "pyzmq>=25", "av>=12", "opencv-contrib-python>=4.9"]
 
 [project.optional-dependencies]
-dev = ["pytest>=8", "ruff>=0.6"]
+dev = ["pytest>=8", "ruff>=0.6", "pillow>=10"]
+# Replay video (tools/replay), run off the server's judging path.
+replay = ["pillow>=10"]
 
 [dependency-groups]
 # The server's models (stage 4 pose: rtmlib; ball: WASB on torch), for the live skeleton and

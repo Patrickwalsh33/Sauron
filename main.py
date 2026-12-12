@@ -10,6 +10,7 @@ from server.segment import segment
 from server.sync import sync
 from tools import label_ball
 from tools.calib import height, pose
+from tools.replay import render_ball, video
 
 
 def synthetic_serve():
@@ -29,6 +30,8 @@ COMMANDS = {
     "calibrate-lens": lens.main,
     "calibrate-pose": pose.main,
     "height-check": height.main,
+    "render-ball": render_ball.main,
+    "replay-video": video.main,
 }
 
 

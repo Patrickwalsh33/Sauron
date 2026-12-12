@@ -36,12 +36,53 @@ class CameraConfig(JsonRecord):
 
 
 @dataclass(frozen=True)
+class BackWall(JsonRecord):
+    """One end wall: glass from the floor, then mesh above it."""
+
+    glass_height_m: float
+    mesh_height_m: float
+
+
+@dataclass(frozen=True)
+class GlassStep(JsonRecord):
+    """One panel of the stepped side glass, measured along the side from the back wall."""
+
+    length_m: float
+    height_m: float
+
+
+@dataclass(frozen=True)
+class Door(JsonRecord):
+    """The opening in each side's mesh, beside the net."""
+
+    width_m: float
+    height_m: float
+
+
+@dataclass(frozen=True)
 class CourtConfig(JsonRecord):
-    """Court dimensions in metres, measured in the world frame."""
+    """Doubles court dimensions in metres, measured in the world frame (FIP rules)."""
 
     width_m: float
     net_y_m: float
     service_line_distance_from_net_m: float
+    line_width_m: float
+    centre_line_past_service_line_m: float
+    net_centre_height_m: float
+    net_end_height_m: float
+    back_wall: BackWall
+    side_glass_steps: list[GlassStep]
+    side_mesh_height_m: float
+    door: Door
+    panel_width_m: float
+    frame_width_m: float
+    wire_spacing_m: float
+    net_band_m: float
+
+    @property
+    def length_m(self) -> float:
+        """Return the court length: the net is halfway."""
+        return 2 * self.net_y_m
 
     @property
     def service_line_y_m(self) -> float:

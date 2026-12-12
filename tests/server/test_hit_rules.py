@@ -10,6 +10,7 @@ from lib.config import (
     BallFitSettings,
     HitRuleSettings,
     TrackSplitSettings,
+    load_court_config,
 )
 from lib.contracts import Joint, SegmentKind, Skeleton3D
 from server.contact.hit_rules import check_hit
@@ -39,6 +40,7 @@ HIT_SETTINGS = HitRuleSettings(
     max_wrist_distance_m=0.7,
     min_outgoing_frames_for_intersection=3,
 )
+COURT = load_court_config()
 WIDE_LENS = CaptureSettings(focal_length_px=525.0)
 # The stock OV5647 lens as calibrated on side_right (#11): f = 1117 px.
 STOCK_LENS = CaptureSettings(focal_length_px=1117.0)

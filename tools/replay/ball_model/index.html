@@ -1,0 +1,60 @@
+<!doctype html>
+<title>Rendering the ball</title>
+<!-- Opened by python main.py render-ball: turns ball.glb once, one degree a frame, and posts each frame back. -->
+<script type="importmap">
+{"imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/"
+}}
+</script>
+<canvas id="ball" width="512" height="512"></canvas>
+<p id="status">Rendering…</p>
+<script type="module">
+import {
+  AmbientLight, Box3, DirectionalLight, Group, NeutralToneMapping, PMREMGenerator,
+  PerspectiveCamera, Scene, Vector3, WebGLRenderer,
+} from "three";
+import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
+import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
+import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
+
+const TURNS = 360;
+const SPHERE_FILL = 0.96;  // matches SPHERE_FILL in replay_scene.py
+const FIELD_OF_VIEW_DEG = 20;
+
+const renderer = new WebGLRenderer({
+  canvas: document.getElementById("ball"), antialias: true, alpha: true, preserveDrawingBuffer: true,
+});
+renderer.toneMapping = NeutralToneMapping;
+renderer.setClearColor(0x000000, 0);
+const scene = new Scene();
+scene.environment = new PMREMGenerator(renderer).fromScene(new RoomEnvironment()).texture;
+scene.add(new AmbientLight(0xffffff, 0.4));
+const keyLight = new DirectionalLight(0xffffff, 2.2);
+keyLight.position.set(-2, 4, 5);
+scene.add(keyLight);
+
+const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
+const model = (await loader.loadAsync("ball.glb")).scene;
+const bounds = new Box3().setFromObject(model);
+const size = bounds.getSize(new Vector3()).x;
+model.scale.setScalar(1 / size);
+model.position.copy(bounds.getCenter(new Vector3())).multiplyScalar(-1 / size);
+const ball = new Group();
+ball.add(model);
+scene.add(ball);
+
+const camera = new PerspectiveCamera(FIELD_OF_VIEW_DEG, 1, 0.1, 100);
+const halfAngle = (FIELD_OF_VIEW_DEG / 2) * Math.PI / 180;
+camera.position.set(0, 0, 0.5 / Math.sin(halfAngle) / SPHERE_FILL);
+camera.lookAt(0, 0, 0);
+
+for (let turn = 0; turn < TURNS; turn++) {
+  ball.rotation.set(-0.25, (2 * Math.PI * turn) / TURNS, 0);
+  renderer.render(scene, camera);
+  const png = await new Promise((done) => renderer.domElement.toBlob(done, "image/png"));
+  await fetch(`/frame/${String(turn).padStart(3, "0")}.png`, { method: "POST", body: png });
+}
+await fetch("/done", { method: "POST" });
+document.getElementById("status").textContent = "Done: you can close this tab.";
+</script>
