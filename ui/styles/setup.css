@@ -29,8 +29,8 @@
 .step.current { color: var(--chalk); background: rgb(245 242 234 / 0.07); box-shadow: inset 3px 0 0 var(--fault); }
 .setup-page .heading { left: 250px; top: 62px; }
 .side-switch { right: var(--edge); top: 60px; display: flex; gap: 2px; padding: 4px; border-radius: 14px; background: rgb(11 31 92 / 0.45); backdrop-filter: blur(14px); border: 1px solid var(--chalk-line); }
-.side-switch a, .views a { padding: 8px 14px; border-radius: 10px; font-size: 14px; white-space: nowrap; color: var(--chalk-soft); }
-.side-switch a.on, .views a.on { background: var(--chalk); color: var(--cobalt-deep); }
+.side-switch a, .views a, .overlay-switch a { padding: 8px 14px; border-radius: 10px; font-size: 14px; white-space: nowrap; color: var(--chalk-soft); }
+.side-switch a.on, .views a.on, .overlay-switch a.on { background: var(--chalk); color: var(--cobalt-deep); }
 .feeds { left: 250px; right: var(--edge); top: 124px; bottom: 284px; display: flex; gap: 10px; } .feeds .feed { position: relative; flex: 1; }
 .feed-big { left: 250px; right: var(--edge); top: 124px; bottom: 284px; }
 .lens-live { display: contents; } .lens-live > * { position: absolute; }

@@ -8,7 +8,7 @@ import threading
 import time
 from collections.abc import Callable
 
-from server.ingest.feeds import SIDES, CameraFeeds, small
+from server.ingest.feeds import SIDES, CameraFeeds
 
 WATCHED_S = 2.0  # a camera no screen has asked for in this long is left alone
 FRESH_S = 0.5  # a finding older than this is not drawn: it no longer matches the picture
@@ -55,12 +55,11 @@ class LiveDetector:
         return finding if time.monotonic() - made_at < FRESH_S else None
 
     def overlay(self, side):
-        """image -> the screen picture with the latest finding drawn on it; marks `side` watched."""
+        """(image, screen picture) -> the picture with the latest finding; marks `side` watched."""
 
-        def draw(image):
-            """The screen picture of `image`, with the latest finding on it."""
+        def draw(image, picture):
+            """`picture`, the screen-sized `image`, with the latest finding on it."""
             self.watched_at[side] = time.monotonic()
-            picture = small(image)
             finding = self.latest(side)
             if finding is not None:
                 self.draw_finding(picture, finding, picture.shape[1] / image.shape[1])

@@ -12,7 +12,7 @@ import { setupProgress } from "./checks.js";
 import { finalCall, secondsLeftOnScreen } from "./call.js";
 import { sendUmpireCall, watchServer } from "./feed.js";
 import { SOURCES, fetchJson, requestRender, setCameraMode, setWatching } from "./sources.js";
-import { loadServeNumber, loadServes, recordServe, setUmpireCall } from "./store.js";
+import { loadOverlays, loadServeNumber, loadServes, recordServe, saveOverlays, setUmpireCall } from "./store.js";
 import { drawModels } from "./models.js";
 import { fitStage } from "./stage.js";
 
@@ -29,7 +29,7 @@ function currentState() {
   const [route, side, serveId] = location.hash.slice(1).split("/").map(decodeURIComponent);
   return {
     route: Object.hasOwn(PAGES, route) ? route : "welcome", side: side || "left", serveId,
-    isLinked: app.link === "connected", isWatching: app.watching !== false, serves: loadServes(), serveNumber: loadServeNumber(),
+    isLinked: app.link === "connected", isWatching: app.watching !== false, serves: loadServes(), serveNumber: loadServeNumber(), overlays: loadOverlays(),
     status: app.status, calibration: app.calibration, progress: setupProgress(app.status, app.calibration), renders: app.renders,
     nowS: Date.now() / 1000,
   };
@@ -37,12 +37,14 @@ function currentState() {
 
 function draw() {
   const state = currentState();
+  const playing = playingFeeds();
   document.body.dataset.page = state.route;
   page.innerHTML = PAGES[state.route].render(state);
   document.body.dataset.scene = page.querySelector("[data-scene]")?.dataset.scene ?? ""; // tints the sky for each call moment
   PAGES[state.route].setup?.(page, state);
   menu.innerHTML = appMenu(MENU_ROUTE[state.route] ?? state.route);
   watchFeeds(page);
+  keepPlaying(playing);
   drawModels(page).finally(() => startStreams(page));
   returnToReadyOnTime(state);
 }
@@ -50,7 +52,22 @@ function draw() {
 /** Start the live camera streams. They wait for the 3D models: each stream holds one of the six connections
  * a browser keeps to a server, and the models must not queue behind them. */
 function startStreams(root) {
-  for (const stream of root.querySelectorAll("img[data-stream]")) stream.src = stream.dataset.stream;
+  for (const stream of root.querySelectorAll("img[data-stream]")) {
+    if (stream.getAttribute("src") !== stream.dataset.stream) stream.src = stream.dataset.stream;
+  }
+}
+
+/** The live pictures now playing, by stream. A redraw keeps them: reconnecting would restart the
+ * server's overlay, and the skeleton overlay loads its pose model again on every connection. */
+const playingFeeds = () => new Map([...page.querySelectorAll("img[data-stream]")]
+  .filter((stream) => stream.getAttribute("src") === stream.dataset.stream).map((stream) => [stream.dataset.stream, stream.closest(".feed")]));
+
+/** Put each still-playing picture back in place of the new copy of its feed. */
+function keepPlaying(playing) {
+  for (const stream of page.querySelectorAll("img[data-stream]")) {
+    const feed = playing.get(stream.dataset.stream);
+    if (feed) stream.closest(".feed").replaceWith(feed);
+  }
 }
 
 let readyTimer;
@@ -60,6 +77,12 @@ function returnToReadyOnTime(state) {
   const latest = state.serves.at(-1);
   const secondsLeft = state.route === "call" && latest ? secondsLeftOnScreen(latest, state.nowS) : null;
   if (secondsLeft) readyTimer = setTimeout(draw, secondsLeft * 1000 + 50);
+}
+
+/** Turn one overlay on or off on every live camera picture, leaving the other as it is. */
+function switchOverlay(overlays, overlay, isOn) {
+  saveOverlays(isOn ? [...new Set([...overlays, overlay])] : overlays.filter((other) => other !== overlay));
+  draw();
 }
 
 /** Show a short note on the call screen when a call could only be kept on this screen. */
@@ -120,6 +143,7 @@ page.addEventListener("click", (event) => {
   if (action === "export-csv") downloadCsv(state.serves);
   if (action === "reconnect") connect();
   if (action === "pause" || action === "resume") changeWatching(action === "resume");
+  if (action === "overlay") switchOverlay(state.overlays, target.dataset.overlay, target.dataset.on === "true");
   if (action === "start-game") startGame(); // the link itself goes on to the call screen
 });
 

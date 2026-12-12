@@ -9,7 +9,6 @@ import numpy as np
 
 from server.calib import lens
 from server.calib.board_tracking import GRID, Sighting, drift_px, squares_touched
-from server.ingest.feeds import small
 
 MIN_VIEWS = 10  # lens.main fails below this too
 FRESH_S = 0.5  # a sighting older than this is not "the board on screen now"
@@ -167,9 +166,8 @@ class LensSession:
                 "message": self.message,
             }
 
-    def overlay(self, image):
-        """The live picture, smaller, with the squares covered, the board's corners and progress."""
-        picture = small(image)
+    def overlay(self, image, picture):
+        """`picture`, the screen-sized `image`, with the squares covered, corners and progress."""
         scale = picture.shape[1] / image.shape[1]
         with self.lock:
             if self.state not in ("capturing", "ready"):

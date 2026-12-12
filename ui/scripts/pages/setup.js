@@ -34,7 +34,7 @@ function checklist(state) {
 
 function cameras(state) {
   const status = state.status;
-  const feeds = SIDES.map((side) => cameraFeed({ kind: "image", source: SOURCES.liveCamera(side), label: `${sideName(side)} · live`,
+  const feeds = SIDES.map((side) => cameraFeed({ kind: "image", source: SOURCES.liveCamera(side, state.overlays), label: `${sideName(side)} · live`,
     waitingFor: `Waiting for ${SOURCES.liveCamera(side)}`})).join("");
   const both = (field, unit) => (status?.cameras ? SIDES.map((side) => `${status.cameras[side]?.[field] ?? "—"}`).join(" · ") + ` ${unit}` : "—");
   const allConnected = SIDES.every((side) => status?.cameras?.[side]?.connected);
@@ -56,7 +56,7 @@ function verdictCell(result, words) {
 function lens(state) {
   const side = state.side;
   return `<main class="setup-page lens">${stepRail("lens", state.progress)}<h1 class="heading">Lens · ${side} camera<span class="full-stop">.</span></h1>${sideSwitch("lens", side)}
-    <div class="feed-big">${cameraFeed({ kind: "image", source: `${SOURCES.liveCamera(side)}?lens`, label: `${sideName(side)} · live`, waitingFor: `Waiting for ${SOURCES.liveCamera(side)}` })}</div>
+    <div class="feed-big">${cameraFeed({ kind: "image", source: SOURCES.liveCamera(side, ["lens", ...state.overlays]), label: `${sideName(side)} · live`, waitingFor: `Waiting for ${SOURCES.liveCamera(side)}` })}</div>
     <div class="lens-live" data-lens-live="${side}">${lensLive(state.calibration?.lens?.[side], side)}</div></main>`;
 }
 
@@ -152,7 +152,7 @@ function court(state) {
   const lead = bad ? `<p class="verdict fix"><i>!</i>Point ${bad.name} is ${pixels(bad.error_px)} off</p><p class="instruction">Tap <b>${bad.name}</b>, then the centre of its tape cross</p>`
     : verdictCell(result, { good: "Every point is within 2 px", fix: "", todo: "Tap each tape cross on the court" });
   return `<main class="setup-page court">${stepRail("court", state.progress)}<h1 class="heading">Court position · ${side} camera<span class="full-stop">.</span></h1>${sideSwitch("court", side)}
-    <div class="feed-big">${cameraFeed({ kind: "image", source: SOURCES.liveCamera(side), label: `${sideName(side)} · still frame · tap a cross`, waitingFor: `Waiting for ${SOURCES.liveCamera(side)}`, overlay: marks })}</div>
+    <div class="feed-big">${cameraFeed({ kind: "image", source: SOURCES.liveCamera(side, state.overlays), label: `${sideName(side)} · still frame · tap a cross`, waitingFor: `Waiting for ${SOURCES.liveCamera(side)}`, overlay: marks })}</div>
     <div class="feedback three"><div class="lead-cell">${lead}</div><table class="points">${rows || `<tr><td>${NO_DATA}</td></tr>`}</table>
       ${metric("Worst point", reading(worst, pixels), result === "todo" ? "" : result, `good is ${LIMITS.courtPointPx} px or less`)}</div>
     <footer class="actions">${backButton("#lens/left")}<a class="button primary ${result === "good" ? "" : "disabled"}" href="#height">Next: height check</a></footer></main>`;
@@ -166,7 +166,7 @@ function height(state) {
   const measured = heights.filter((step) => step.error_m != null).map((step) => Math.abs(step.error_m));
   const instruction = next ? `Hold the ball still at <b>${next.target_m.toFixed(2)} m</b> on the tape mark` : heights.length ? "Every height measured" : "Hold the ball still at each tape mark on the pole";
   return `<main class="setup-page height">${stepRail("height", state.progress)}<h1 class="heading">Height check<span class="full-stop">.</span></h1>
-    <div class="feed-big">${cameraFeed({ kind: "image", source: SOURCES.liveCamera("left"), label: "Both cameras · ball", waitingFor: `Waiting for ${SOURCES.liveCamera("left")}` })}</div>
+    <div class="feed-big">${cameraFeed({ kind: "image", source: SOURCES.liveCamera("left", state.overlays), label: "Both cameras · ball", waitingFor: `Waiting for ${SOURCES.liveCamera("left")}` })}</div>
     <div class="feedback three"><p class="instruction">${instruction}</p><table class="points">${rows || `<tr><td>${NO_DATA}</td></tr>`}</table>
       ${metric("Worst so far", measured.length ? signedCm(Math.max(...measured)) : "—", state.progress.height === "todo" ? "" : state.progress.height, `good is ${LIMITS.heightErrorM * 100} cm or less`)}</div>
     <footer class="actions">${backButton("#court/left")}<a class="button primary ${state.progress.height === "good" ? "" : "disabled"}" href="#start">Next: start</a></footer></main>`;
