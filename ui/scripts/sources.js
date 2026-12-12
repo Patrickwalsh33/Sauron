@@ -4,7 +4,7 @@
 
 export const SOURCES = Object.freeze({
   status: "/status", // cameras, sync and exposure
-  watching: "/watching", // GET {watching}: is Sauron recording serves; POST {watching} pauses or resumes it
+  watching: "/watching", // GET {watching}: is Sauron armed for the next serve; POST {watching} arms (Ready) or cancels
   calibration: "/calibration", // lens, court and height-check readings per camera
   lensAction: (side) => `/calibration/lens/${side}`, // POST {action: start | calibrate | reset}
   liveCamera: (side, overlays = []) => `/cameras/${side}/live.mjpg${overlays.length ? `?${overlays.join("&")}` : ""}`, // overlays: "pose", "ball"

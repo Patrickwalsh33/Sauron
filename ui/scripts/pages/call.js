@@ -14,7 +14,7 @@ function taps(kind, serve) {
   const overrule = serve?.umpireCall ? ["↺", "Undo my call", 'data-call="undo"'] : ["⇄", "Overrule", 'data-action="overrule"'];
   return {
     waiting: [["▶", "Replay last", replay], ["≡", "Serves", 'href="#serves"']],
-    paused: [["●", "Resume", 'data-action="resume"'], ["≡", "Serves", 'href="#serves"']],
+    paused: [["●", "Ready", 'data-action="resume"'], ["≡", "Serves", 'href="#serves"']],
     fault: [["▶", "Replay", replay], overrule],
     legal: [["▶", "Replay", replay], overrule],
     decide: [["✓", "Legal", 'data-call="LEGAL"'], ["✕", "Fault", 'data-call="FAULT"']],
@@ -35,8 +35,8 @@ function tapButtons(kind, serve) {
 function statusLine(state, serve, kind, viewer) {
   const label = serve ? `Serve ${serve.number} · ${serveLabel(serve.serveNumber)}` : `Serve ${state.serves.length + 1} · ${serveLabel(state.serveNumber)}`;
   const [health, look, toggle] = kind === "off" ? ["Not connected", "lost", ""]
-    : state.isWatching ? ["Watching for serves", "watching", '<b data-action="pause">Pause</b>']
-    : ["Paused · not recording", "paused", '<b data-action="resume">Resume</b>'];
+    : state.isWatching ? ["Watching for the serve", "watching", '<b data-action="pause">Cancel</b>']
+    : ["Not watching · press Ready, then serve", "paused", '<b data-action="resume">Ready</b>'];
   return `<span class="health ${look}"><i class="dot"></i>${health}${viewer ? "" : toggle}</span><span class="serve-label">${label}</span>`;
 }
 

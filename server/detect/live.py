@@ -79,9 +79,13 @@ class LiveDetectors:
         self.started = {}
         self.lock = threading.Lock()
 
-    def overlay(self, name, side):
-        """The named detector's overlay for one camera, starting the detector if need be."""
+    def start(self, name) -> LiveDetector:
+        """The named detector, started the first time it is asked for."""
         with self.lock:
             if name not in self.started:
                 self.started[name] = self.starters[name](self.feeds)
-        return self.started[name].overlay(side)
+            return self.started[name]
+
+    def overlay(self, name, side):
+        """The named detector's overlay for one camera, starting the detector if need be."""
+        return self.start(name).overlay(side)

@@ -61,7 +61,7 @@ export function describeCall({ serve, isLinked, serveNumber, lastServe = null, i
     return { kind: "off", word: "Not judging", detail: "Call serves yourself", reason: "No link to the Sauron server · serves are not being judged" };
   }
   if (!serve && !isWatching) {
-    return { kind: "paused", word: "Paused", detail: "Not recording serves", reason: "Tap Resume when play starts" };
+    return { kind: "paused", word: "Press Ready", detail: "Then serve", reason: "Sauron judges the next serve after Ready, then waits for Ready again" };
   }
   if (!serve) {
     const reason = lastServe ? lastCallText(lastServe) : "Nothing to do · Sauron calls the next serve";

@@ -11,6 +11,7 @@ import cv2
 from server.ingest import control
 from server.ingest.ingest import frames_from, ingest, live
 from server.ingest.receiver import subscribe
+from server.ingest.recording import SessionRecorder
 
 SIDES = ("left", "right")
 FPS_WINDOW = 46  # frames behind the measured frame rate: about the last second
@@ -54,6 +55,8 @@ class CameraFeeds:
         self.shared_jpeg = {}  # side -> (Frame, its JPEG, monotonic s it was made)
         self.shared_lock = threading.Lock()
         self.ping_ms = {}  # side -> round trip to its Pi; None while the Pi does not answer
+        self.recorder: SessionRecorder | None = None  # set while a serve is being recorded
+        self.recorder_lock = threading.Lock()  # both cameras' threads write to one session
         for source in sources:
             threading.Thread(target=self.receive, args=(source,), daemon=True).start()
         for stream in self.streams:
@@ -61,9 +64,31 @@ class CameraFeeds:
 
     def receive(self, source: str):
         """Keep the newest decoded frame of the camera behind `source`, forever."""
-        frames = ingest(live(subscribe([source]))) if "://" in source else looped(source)
+        frames = (
+            ingest(self.recorded(live(subscribe([source])))) if "://" in source else looped(source)
+        )
         for frame in frames:
             self.put(frame)
+
+    def recorded(self, messages):
+        """Pass each raw message on, writing it to the session being recorded, if any."""
+        for message in messages:
+            with self.recorder_lock:
+                if self.recorder is not None:
+                    self.recorder.write(message)
+            yield message
+
+    def start_recording(self, folder: pathlib.Path):
+        """Record both cameras' raw video into folder until stop_recording."""
+        with self.recorder_lock:
+            self.recorder = SessionRecorder(folder)
+
+    def stop_recording(self):
+        """Close the session being recorded, so it can be replayed."""
+        with self.recorder_lock:
+            recorder, self.recorder = self.recorder, None
+        if recorder is not None:
+            recorder.close({"recorded_live": True})
 
     def ping(self, stream: str):
         """Time a mode question to the Pi behind `stream` every PING_EVERY_S, forever."""
