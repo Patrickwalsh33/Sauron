@@ -88,7 +88,7 @@ def main():
     p = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     p.add_argument("--camera-id", choices=CAMERA_IDS, default="side_left")
     p.add_argument("--config", default=ROOT / "config" / "node.yaml")
-    p.add_argument("--out", default=ROOT / "data" / "raw")
+    p.add_argument("--out", default=ROOT / "data" / "raw", help="record here (not with --publish)")
     p.add_argument("--check", type=float, metavar="SECONDS", help="record, then report timing")
     p.add_argument("--auto", action="store_true", help="print AE/AWB values and exit")
     p.add_argument("--publish", metavar="ENDPOINT", help="stream frames, e.g. tcp://*:5555")
@@ -106,16 +106,18 @@ def main():
 
     controls = supported(mode_controls(cfg, args.mode), picam2.camera_controls)
     picam2.configure(video_config(picam2, cfg, controls))
-    out = pathlib.Path(args.out)
-    out.mkdir(parents=True, exist_ok=True)
-    stem = out / f"{args.camera_id}_{time.strftime('%Y%m%d_%H%M%S')}"
-    session = {
-        "camera_id": args.camera_id,
-        "mode": args.mode,  # a later switch shows in each frame's exposure_us
-        "config": cfg,
-        "clocks": sample_clocks(),
-    }
-    pathlib.Path(f"{stem}.session.json").write_text(json.dumps(session, indent=1))
+    stem = None  # streaming: nothing on the SD card, the server records on the computer
+    if not args.publish:
+        out = pathlib.Path(args.out)
+        out.mkdir(parents=True, exist_ok=True)
+        stem = out / f"{args.camera_id}_{time.strftime('%Y%m%d_%H%M%S')}"
+        session = {
+            "camera_id": args.camera_id,
+            "mode": args.mode,  # a later switch shows in each frame's exposure_us
+            "config": cfg,
+            "clocks": sample_clocks(),
+        }
+        pathlib.Path(f"{stem}.session.json").write_text(json.dumps(session, indent=1))
 
     publisher = None
     if args.publish:
@@ -152,7 +154,8 @@ def main():
     )
     stop_on_signals()
     picam2.start_recording(encoder, recorder)  # starts the encoder before the camera
-    print(f"recording {stem}_NNNN.h264, {rec['segment_s']} s segments (Ctrl-C to stop)")
+    if stem is not None:
+        print(f"recording {stem}_NNNN.h264, {rec['segment_s']} s segments (Ctrl-C to stop)")
     try:
         if args.check:
             time.sleep(args.check)

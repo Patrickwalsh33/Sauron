@@ -201,6 +201,16 @@ class FrameRecorderTest(unittest.TestCase):
                 numbers += [x["frame_number"] for x in lines]
             self.assertEqual(numbers, list(range(36, 50)))  # no frame lost across the cut
 
+    def test_streaming_only_writes_nothing(self):
+        with tempfile.TemporaryDirectory() as d:
+            rec = FrameRecorder(None, "side_left", segment_frames=10, keep_segments=2)
+            for i in range(20):
+                rec.on_request(FakeRequest(10**12 + i * OV5647_US * 1000))
+                rec.outputframe(bytes([i]), keyframe=i % 4 == 0, timestamp=i * OV5647_US)
+            rec.stop()
+            self.assertEqual(list(pathlib.Path(d).iterdir()), [])
+            self.assertEqual(len(rec.sensor_ts), 20)  # timing still collected for --check
+
 
 # Mirrors main(): signals installed, frames recorded until interrupted, recorder stopped in finally.
 CHILD = """

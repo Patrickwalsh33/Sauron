@@ -27,8 +27,8 @@ encoder:
   keyframe_interval: 12    # a keyframe every 0.26 s: after a lost packet the server waits at most this long
 
 recording:                 # rolling local copy on the SD card (issue #6)
-  segment_s: 60            # one .h264 + .jsonl pair per minute, cut at a keyframe
-  keep_s: 600              # keep the last 10 minutes (~600 MB at 8 Mbit/s), delete older segments
+  segment_s: 10            # one .h264 + .jsonl pair per 10 s, cut at a keyframe
+  keep_s: 20               # keep only the last 20 s. Streaming (--publish) writes nothing at all
 
 publish:
   hwm_frames: 92           # 2 s of frames queued for a slow server, then drop (PUB/SUB)

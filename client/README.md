@@ -98,12 +98,13 @@ Each run writes to `data/raw/` on the Pi:
   the same moment. The sensor timestamps use a kernel clock, not wall-clock time, and stage 2
   (#13) needs this sample to convert them
 
-**The recording rolls (#6).** Each segment starts on a keyframe, so it decodes on its own, and
-only the last 10 minutes are kept (`recording` in `config/node.yaml`; the count of segments
-includes the one being written, so in practice 9-10 minutes): older segments are deleted,
-so a long session never fills the SD card. The Pi writes every frame whether or not the network is
-up, so a network drop loses frames from the stream but never from this copy. There is no separate
-in-memory ring buffer: the segments on disk already hold the last minutes.
+**Streaming writes nothing to the SD card.** With `--publish` the Pi only sends frames; the
+server records on the computer (under `data/`). Recordings left on the Pis filled an SD card and
+stopped a camera (2026-12-12), so nothing is kept there.
+
+**Without `--publish` the recording rolls (#6).** Each segment starts on a keyframe, so it decodes
+on its own, and only the last 20 seconds are kept (`recording` in `config/node.yaml`): older
+segments are deleted, so the SD card never fills.
 
 **Writing happens on a separate thread.** In testing, the SD card sometimes paused for around
 200 ms. When writes ran inside the encoder's callback, that pause backed up the encoder until
@@ -161,10 +162,8 @@ The server tracks `frame_number` per camera. A jump from 52 to 56 is reported as
 frames, and a count that goes back to 0 means the Pi restarted. The first frame after joining
 never counts as a gap.
 
-**Nothing is lost overall**: the network copy can drop frames, but the Pi's SD-card copy has
-all of them, and the server knows which ones it is missing. The rolling recording (#6) keeps
-that copy on the Pi for the last 10 minutes. Fetching it is manual for now (`scp` the segments);
-the server cannot yet ask a Pi to resend what it missed.
+**Frames dropped on the network are gone**: a streaming Pi keeps no copy. The server knows
+which ones it is missing from the `frame_number` gaps.
 
 ### Test results
 
