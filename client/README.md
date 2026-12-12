@@ -375,6 +375,19 @@ On the Pi (from `~/Sauron`):
 .venv/bin/python -m client.capture --camera-id side_left --publish tcp://*:5555 --control tcp://*:5556   # + modes
 ```
 
+### Start on boot
+
+`client/sauron-capture@.service` starts the stream in calibrate mode when the Pi boots and restarts
+it if it stops, so nobody has to ssh in after a reboot. Once per Pi (use that Pi's camera id):
+
+```bash
+mkdir -p ~/.config/systemd/user && cp client/sauron-capture@.service ~/.config/systemd/user/
+systemctl --user daemon-reload
+systemctl --user enable --now sauron-capture@side_left
+sudo loginctl enable-linger $USER          # start at boot, not at login
+journalctl --user -u sauron-capture@side_left -f    # its output
+```
+
 On the server or Mac:
 
 ```bash
