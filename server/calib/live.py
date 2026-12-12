@@ -58,7 +58,3 @@ class Calibration:
         """Press a lens button for one camera; its new readings."""
         self.sessions[side].act(action)
         return self.sessions[side].snapshot(self.feeds.connected(side))
-
-    def jpegs(self, side, with_lens_guide=False):
-        """The live picture as JPEGs; the lens page asks for the calibration overlay too."""
-        return self.feeds.jpegs(side, self.sessions[side].overlay if with_lens_guide else None)

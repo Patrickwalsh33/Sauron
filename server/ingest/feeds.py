@@ -17,6 +17,7 @@ CONNECTED_S = 2.0  # a camera silent for longer than this counts as disconnected
 STREAM_FPS = 10  # the screens only need to follow the action, not every frame
 STREAM_WIDTH = 960
 JPEG_QUALITY = 80
+RECENT_FRAMES = 3  # the most frames in a row a live detector looks at once (WASB takes 3)
 
 
 def small(image):
@@ -46,6 +47,7 @@ class CameraFeeds:
         self.streams = [source for source in sources if "://" in source]  # live Pis, not files
         self.latest = {}  # side -> (Frame, monotonic s it arrived)
         self.recent_ns = {side: collections.deque(maxlen=FPS_WINDOW) for side in SIDES}
+        self.recent_frames = {side: collections.deque(maxlen=RECENT_FRAMES) for side in SIDES}
         self.new_frame = threading.Condition()
         self.shared_jpeg = {}  # side -> (Frame, its JPEG, monotonic s it was made)
         self.shared_lock = threading.Lock()
@@ -64,6 +66,7 @@ class CameraFeeds:
         with self.new_frame:
             self.latest[side] = (frame, time.monotonic())
             self.recent_ns[side].append(frame.header.sensor_timestamp_ns)
+            self.recent_frames[side].append(frame)
             self.new_frame.notify_all()
 
     def next_frame(self, side, last, timeout):
@@ -74,6 +77,11 @@ class CameraFeeds:
             )
             frame = self.latest.get(side, (None,))[0]
         return None if frame is last else frame
+
+    def latest_frames(self, side, count):
+        """The camera's last `count` frames in a row (up to RECENT_FRAMES), oldest first."""
+        with self.new_frame:
+            return list(self.recent_frames[side])[-count:]
 
     def has_picture(self, side):
         """True once the camera has sent at least one frame."""
