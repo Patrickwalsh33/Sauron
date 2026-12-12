@@ -1,16 +1,20 @@
 """Run a detector on the live camera pictures and draw what it finds, for the live screens.
 
-One thread per camera runs the detector on the newest frames, as often as it keeps up (frames
-that arrive meanwhile are skipped), and only while a screen is watching that camera.
+One thread per camera runs the detector on every frame that arrived since its last run (at least
+frames_in, at most MOST_FRAMES_PER_RUN: one that falls further behind skips to the newest), and
+only while a screen is watching that camera.
 """
 
 import threading
 import time
 from collections.abc import Callable
 
-from server.ingest.feeds import SIDES, CameraFeeds
+from server.ingest.feeds import RECENT_FRAMES, SIDES, CameraFeeds
 
 WATCHED_S = 2.0  # a camera no screen has asked for in this long is left alone
+# ponytail: WASB on the M2 GPU manages ~17 frames/s per camera with both cameras on (2026-12-12),
+# so a run takes at most 3 frames: more would only make the picture lag. Raise on a faster GPU.
+MOST_FRAMES_PER_RUN = 3
 FRESH_S = 0.5  # a finding older than this is not drawn: it no longer matches the picture
 
 
@@ -40,9 +44,12 @@ class LiveDetector:
                 time.sleep(0.1)
                 continue
             frame = self.feeds.next_frame(side, last, timeout=1.0)
-            frames = self.feeds.latest_frames(side, self.frames_in)
-            if frame is None or len(frames) < self.frames_in:
+            recent = self.feeds.latest_frames(side, RECENT_FRAMES)
+            if frame is None or len(recent) < self.frames_in:
                 continue
+            seen = next((i + 1 for i, each in enumerate(recent) if each is last), 0)
+            new = min(len(recent) - seen, MOST_FRAMES_PER_RUN)
+            frames = recent[-max(new, self.frames_in) :]
             last = frames[-1]
             finding = find(frames)
             with self.lock:

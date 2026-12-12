@@ -7,7 +7,7 @@ import numpy as np
 
 from lib.contracts import BallDetection2D, CameraId, Frame, FrameHeader
 from server.detect.live import LiveDetector
-from server.detect.live_ball import YELLOW, draw_ball
+from server.detect.live_ball import YELLOW, Trail, draw_ball, grown, speed_colour
 from server.ingest.feeds import STREAM_WIDTH, CameraFeeds, small
 
 WIDTH, HEIGHT = 1296, 972
@@ -56,7 +56,31 @@ class DrawBallTest(unittest.TestCase):
         ball = BallDetection2D(
             CameraId.SIDE_LEFT, 0, uv=(400.0, 300.0), confidence=0.9, blur_vec=None
         )
-        draw_ball(picture, ball, scale=0.5)
+        draw_ball(picture, Trail((ball,), 0), scale=0.5)
         ring = picture[150, 200 - 16 : 200 + 17]  # the row through the ball's centre at half size
         self.assertTrue((ring == YELLOW).all(axis=1).any())
         self.assertFalse(picture[150, 200].any())  # the ball itself is left visible
+
+
+def sighting(t_ms, x):
+    return BallDetection2D(CameraId.SIDE_LEFT, t_ms * 1_000_000, (x, 300.0), 0.9, None)
+
+
+class TrailTest(unittest.TestCase):
+    def test_trail_keeps_new_sightings_of_the_last_three_quarters_of_a_second(self):
+        trail = grown([], [sighting(0, 100.0), None, sighting(40, 140.0)], now_ns=40_000_000)
+        trail = grown(trail, [sighting(40, 140.0), sighting(780, 900.0)], now_ns=780_000_000)
+        self.assertEqual(
+            [each.t_ns // 1_000_000 for each in trail], [40, 780]
+        )  # 0 ms is over 0.75 s old; 40 ms not added twice
+
+    def test_a_fast_ball_is_red_a_slow_one_blue(self):
+        self.assertEqual(speed_colour(10_000.0), (0, 0, 255))
+        self.assertEqual(speed_colour(0.0), (255, 0, 0))
+
+    def test_a_moving_ball_leaves_a_line_and_a_gap_breaks_it(self):
+        picture = np.zeros((480, 640, 3), np.uint8)
+        moving = (sighting(0, 100.0), sighting(20, 200.0), sighting(500, 500.0))
+        draw_ball(picture, Trail(moving, 500_000_000), scale=1.0)
+        self.assertTrue(picture[300, 150].any())  # 0 -> 20 ms: drawn
+        self.assertFalse(picture[300, 350].any())  # 20 -> 500 ms: a gap, not drawn
