@@ -7,7 +7,7 @@ ground at contact the serve is a FAULT whatever the height (FIP Rule 6.4).
 
 from lib.config import VerdictSettings
 from lib.contracts import Contact, Joint, Skeleton3D, Verdict, VerdictResult
-from server.contact.hit_rules import HitDecision
+from server.contact.rule_results import HitDecision
 from server.fuse.track_split import Z_AXIS
 
 ANKLE_JOINTS = (Joint.LEFT_ANKLE, Joint.RIGHT_ANKLE)
@@ -27,9 +27,11 @@ def call_from_heights(
     contact_height_m: float, uncertainty_m: float, waist_height_m: float
 ) -> VerdictResult:
     """Return LEGAL or FAULT when the whole uncertainty band is on one side of the waist."""
-    if contact_height_m + uncertainty_m <= waist_height_m:
+    lowest_m = contact_height_m - uncertainty_m
+    highest_m = contact_height_m + uncertainty_m
+    if highest_m <= waist_height_m:
         return VerdictResult.LEGAL
-    if contact_height_m - uncertainty_m > waist_height_m:
+    if lowest_m > waist_height_m:
         return VerdictResult.FAULT
     return VerdictResult.UNCERTAIN
 

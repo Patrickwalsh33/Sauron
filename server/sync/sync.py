@@ -39,9 +39,6 @@ def load_settings(path=CONFIG_DIR / "sync.yaml") -> dict:
     return read_yaml(path)
 
 
-# ---- clock ----
-
-
 def session_path(jsonl: pathlib.Path) -> pathlib.Path:
     """<camera>_<date>_<time>_NNNN.jsonl (a segment) -> <camera>_<date>_<time>.session.json."""
     stem = re.sub(r"_\d{4}$", "", jsonl.stem)
@@ -62,9 +59,6 @@ def frame_time_ns(header: FrameHeader, offset_ns: int, correction_ns: int = 0) -
     """
     mid = header.exposure_us * NS_PER_US // 2
     return header.sensor_timestamp_ns + offset_ns + mid + correction_ns
-
-
-# ---- LED flash check ----
 
 
 def flash_onsets_ns(
@@ -106,9 +100,13 @@ def exact_flashes(onsets: dict[CameraId, list[tuple[int, bool]]]) -> list[dict[C
 
     ponytail: pairs flashes by order, so every camera must see every flash (a few seconds apart).
     """
-    count = min(len(times) for times in onsets.values())
-    paired = [{cam: times[i] for cam, times in onsets.items()} for i in range(count)]
-    return [{cam: t for cam, (t, _) in f.items()} for f in paired if all(e for _, e in f.values())]
+    shared_count = min(len(sightings) for sightings in onsets.values())
+    exact = []
+    for index in range(shared_count):
+        sightings = {camera: times[index] for camera, times in onsets.items()}
+        if all(is_exact for _, is_exact in sightings.values()):
+            exact.append({camera: time_ns for camera, (time_ns, _) in sightings.items()})
+    return exact
 
 
 def corrections_ns(flashes: list[dict[CameraId, int]]) -> dict[CameraId, int]:
@@ -127,15 +125,9 @@ def spreads_ns(flashes: list[dict[CameraId, int]], corrections: dict[CameraId, i
     return spreads
 
 
-# ---- camera geometry ----
-
-
 def projections(cameras: dict[CameraId, CameraConfig]) -> dict[CameraId, np.ndarray]:
     """P = K [R | t] per camera, for undistorted pixels (what server.pipeline takes)."""
     return {cam: config.projection_matrix for cam, config in cameras.items()}
-
-
-# ---- sync-check command ----
 
 
 def main():

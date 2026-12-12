@@ -9,8 +9,8 @@ import collections
 import cv2
 import numpy as np
 import torch
-from common.contracts import BallDetection2D, CameraId, Frame
 
+from lib.contracts import BallDetection2D, CameraId, Frame
 from server.detect.wasb_network import FRAMES_IN, WasbNetwork
 
 INPUT_WIDTH_PX = 512
@@ -82,6 +82,14 @@ def fastest_torch_device() -> str:
     return "mps" if torch.backends.mps.is_available() else "cpu"
 
 
+def window_starts(frame_count: int) -> list[int]:
+    # The last group starts early so it is full; frames it repeats are just found again.
+    starts = list(range(0, frame_count - FRAMES_IN + 1, FRAMES_IN))
+    if frame_count % FRAMES_IN and frame_count >= FRAMES_IN:
+        starts.append(frame_count - FRAMES_IN)
+    return starts
+
+
 class WasbBallDetector:
     """BallDetector using the WASB network; each camera's frames are taken 3 at a time."""
 
@@ -101,24 +109,22 @@ class WasbBallDetector:
         height_px, width_px = frames[0].image.shape[:2]
         transform = input_transform(width_px, height_px)
         detections: list[BallDetection2D | None] = [None] * len(frames)
-        # The last group starts early so it is full; frames it repeats are just found again.
-        starts = list(range(0, len(frames) - FRAMES_IN + 1, FRAMES_IN))
-        if len(frames) % FRAMES_IN and len(frames) >= FRAMES_IN:
-            starts.append(len(frames) - FRAMES_IN)
-        for start in starts:
+        for start in window_starts(len(frames)):
             group = frames[start : start + FRAMES_IN]
             for offset, heatmap in enumerate(self.heatmaps([f.image for f in group], transform)):
                 found = ball_in_heatmap(heatmap, self.min_score)
-                if found is not None:
-                    frame = group[offset]
-                    detections[start + offset] = BallDetection2D(
-                        camera_id=frame.header.camera_id,
-                        # shortcut: Pi sensor time, not the server clock; convert once #13 exists.
-                        t_ns=frame.header.sensor_timestamp_ns,
-                        uv=to_image_uv(found[:2], transform),
-                        confidence=found[2],
-                        blur_vec=None,
-                    )
+                if found is None:
+                    continue
+                u, v, confidence = found
+                frame = group[offset]
+                detections[start + offset] = BallDetection2D(
+                    camera_id=frame.header.camera_id,
+                    # The session runner converts sensor time to the shared clock.
+                    t_ns=frame.header.sensor_timestamp_ns,
+                    uv=to_image_uv((u, v), transform),
+                    confidence=confidence,
+                    blur_vec=None,
+                )
         return detections
 
     def detect(self, frames: list[Frame]) -> list[BallDetection2D | None]:
