@@ -1,7 +1,7 @@
 """Serve the umpire screen, verdict events and live camera controls.
 
 /cameras/<side>/live.mjpg is the live picture; ?lens adds the lens guide, ?ball marks the ball
-found by server/detect/live_ball.py. /cameras/<side>/pose.mjpg draws the player's skeleton.
+found by server/detect/live_ball.py, ?pose draws the player's skeleton; ?ball&pose draws both.
 """
 
 import argparse
@@ -17,6 +17,7 @@ from server.calib.live import Calibration
 from server.detect import live_ball
 from server.detect.live import LiveDetectors
 from server.ingest import control
+from server.ingest.feeds import small
 from server.publish.live_pose import pose_overlay
 from server.publish.store import SERVE_FILE
 from server.publish.verdicts import Verdicts as Verdicts
@@ -25,10 +26,12 @@ UI = pathlib.Path(__file__).resolve().parents[2] / "ui"  # the umpire screens, s
 HEARTBEAT_S = 15  # a comment line now and then, so a closed screen is noticed and dropped
 
 
-LIVE = re.compile(r"/cameras/(left|right)/(live|pose)\.mjpg")
+LIVE = re.compile(r"/cameras/(left|right)/live\.mjpg")
 LENS = re.compile(r"/calibration/lens/(left|right)")
 LENS_ACTIONS = {"start", "calibrate", "reset"}
 LIVE_DETECTORS = {"ball": live_ball.start}
+# Pose first: it finds the player on the clean picture, before the others draw on it.
+OVERLAYS = ("pose", *LIVE_DETECTORS, "lens")
 
 
 class UmpireHandler(BaseHTTPRequestHandler):
@@ -45,8 +48,7 @@ class UmpireHandler(BaseHTTPRequestHandler):
         if path == "/status":
             return self.send_json(self.calibration.feeds.status())
         if match := LIVE.fullmatch(path):
-            view = "pose" if match[2] == "pose" else self.path.partition("?")[2]
-            return self.live(match[1], view)
+            return self.live(match[1], self.path.partition("?")[2].split("&"))
         if path == "/cameras/mode":
             return self.send_json({"cameras": control.ask_all(self.calibration.feeds.streams)})
         return self.ui_file()
@@ -83,24 +85,34 @@ class UmpireHandler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
-    def overlay(self, side, view):
-        """What to draw on the live picture: the lens guide, a detector's findings, or nothing."""
+    def overlay(self, side, views):
+        """The live picture with each overlay asked for, in OVERLAYS order; None for none."""
+        layers = [self.layer(side, view) for view in OVERLAYS if view in views]
+
+        def draw(image):
+            picture = small(image)  # one resize; every overlay draws on this screen picture
+            for layer in layers:
+                picture = layer(image, picture)
+            return picture
+
+        return draw if layers else None
+
+    def layer(self, side, view):
+        """One overlay: the lens guide, a detector's findings or the skeleton."""
         if view == "lens":
             return self.calibration.sessions[side].overlay
         if view == "pose":
             return pose_overlay()
-        if view in LIVE_DETECTORS:
-            return self.detectors.overlay(view, side)
-        return None
+        return self.detectors.overlay(view, side)
 
-    def live(self, side, view=""):
+    def live(self, side, views=()):
         """MJPEG: the browser shows each JPEG part in place of the last, in a plain <img>.
         404 until that camera has sent a picture, so the screen says what it waits for;
         503 when the detector asked for cannot start (its model or weights are missing)."""
         if not self.calibration.feeds.has_picture(side):
             return self.send_error(404)
         try:
-            draw = self.overlay(side, view)
+            draw = self.overlay(side, views)
         except (OSError, ImportError, RuntimeError) as error:  # a model or its weights missing
             return self.send_error(503, str(error))
         self.send_response(200)

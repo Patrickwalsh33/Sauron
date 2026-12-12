@@ -8,7 +8,7 @@ import numpy as np
 from lib.contracts import BallDetection2D, CameraId, Frame, FrameHeader
 from server.detect.live import LiveDetector
 from server.detect.live_ball import YELLOW, draw_ball
-from server.ingest.feeds import STREAM_WIDTH, CameraFeeds
+from server.ingest.feeds import STREAM_WIDTH, CameraFeeds, small
 
 WIDTH, HEIGHT = 1296, 972
 
@@ -33,13 +33,13 @@ class LiveDetectorTest(unittest.TestCase):
         drawn = []
         detector = LiveDetector(feeds, make_finder, lambda *found: drawn.append(found), frames_in=3)
         draw = detector.overlay("left")
-        picture = draw(frame(0).image)  # a screen is watching the left camera
+        picture = draw(frame(0).image, small(frame(0).image))  # a screen watches the left camera
         for number in range(1, 5):
             feeds.put(frame(number))
             time.sleep(0.05)
         self.assertEqual(picture.shape[1], STREAM_WIDTH)
         self.assertIn([2, 3, 4], seen)  # consecutive frames, oldest first
-        draw(frame(5).image)
+        draw(frame(5).image, small(frame(5).image))
         self.assertEqual(drawn[-1][1:], ("found", STREAM_WIDTH / WIDTH))
 
     def test_an_unwatched_camera_runs_nothing(self):

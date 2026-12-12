@@ -41,8 +41,8 @@ function statusLine(state, serve, kind, viewer) {
 }
 
 /** While waiting for a serve: both cameras small in the bottom corners, so the umpire sees Sauron is watching. */
-const watchingCameras = () => SIDES.map((side) => `<div class="watch-camera ${side}">${cameraFeed({ kind: "image",
-  source: SOURCES.liveCamera(side), label: sideName(side), waitingFor: "No picture yet" })}</div>`).join("");
+const watchingCameras = (overlays) => SIDES.map((side) => `<div class="watch-camera ${side}">${cameraFeed({ kind: "image",
+  source: SOURCES.liveCamera(side, overlays), label: sideName(side), waitingFor: "No picture yet" })}</div>`).join("");
 
 /** viewer is the spectator screen (screen.html): the same call, no taps. state.nowS is the time now, in seconds. */
 export function render(state, { viewer = false } = {}) {
@@ -51,7 +51,7 @@ export function render(state, { viewer = false } = {}) {
   const words = describeCall({ serve, isLinked: state.isLinked, serveNumber: state.serveNumber, lastServe: latest, isWatching: state.isWatching });
   const kind = words.kind;
   const needle = serve && ["fault", "legal"].includes(kind) ? needleDegrees(serve.verdict) : null;
-  const cameras = viewer || kind !== "waiting" ? "" : watchingCameras();
+  const cameras = viewer || kind !== "waiting" ? "" : watchingCameras(state.overlays);
   const controls = viewer ? "" : `${tapButtons(kind, serve ?? latest)}${["fault", "legal"].includes(kind) && !serve?.umpireCall ? `<a class="let" data-call="LET">Let</a>` : ""}`;
   return `<main class="call-page" data-scene="${kind}">
     <img class="player" src="assets/cutouts/${PLAYER[kind]}.png" alt="">
