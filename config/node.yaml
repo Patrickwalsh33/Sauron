@@ -18,7 +18,7 @@ calibrate:                 # exposure mode "calibrate" (client/capture.py mode_c
 
 encoder:
   bitrate: 8000000         # about 8 Mbit/s per camera (§5)
-  keyframe_interval: 46    # one IDR frame per second, so a late subscriber can start decoding
+  keyframe_interval: 12    # a keyframe every 0.26 s: after a lost packet the server waits at most this long
 
 recording:                 # rolling local copy on the SD card (issue #6)
   segment_s: 60            # one .h264 + .jsonl pair per minute, cut at a keyframe
