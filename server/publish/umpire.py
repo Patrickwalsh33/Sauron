@@ -1,4 +1,8 @@
-"""Serve the umpire screen, verdict events and live camera controls."""
+"""Serve the umpire screen, verdict events and live camera controls.
+
+/cameras/<side>/live.mjpg is the live picture; ?lens adds the lens guide, ?ball marks the ball
+found by server/detect/live_ball.py. /cameras/<side>/pose.mjpg draws the player's skeleton.
+"""
 
 import argparse
 import json
@@ -10,6 +14,8 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from server.calib.live import Calibration
+from server.detect import live_ball
+from server.detect.live import LiveDetectors
 from server.ingest import control
 from server.publish.live_pose import pose_overlay
 from server.publish.store import SERVE_FILE
@@ -19,14 +25,16 @@ UI = pathlib.Path(__file__).resolve().parents[2] / "ui"  # the umpire screens, s
 HEARTBEAT_S = 15  # a comment line now and then, so a closed screen is noticed and dropped
 
 
-LIVE = re.compile(r"/cameras/(left|right)/(live|pose)\.mjpg")  # pose: with the player's skeleton
+LIVE = re.compile(r"/cameras/(left|right)/(live|pose)\.mjpg")
 LENS = re.compile(r"/calibration/lens/(left|right)")
 LENS_ACTIONS = {"start", "calibrate", "reset"}
+LIVE_DETECTORS = {"ball": live_ball.start}
 
 
 class UmpireHandler(BaseHTTPRequestHandler):
     calibration: Calibration
     verdicts: Verdicts
+    detectors: LiveDetectors
 
     def do_GET(self):
         path = self.path.split("?", 1)[0]
@@ -37,8 +45,8 @@ class UmpireHandler(BaseHTTPRequestHandler):
         if path == "/status":
             return self.send_json(self.calibration.feeds.status())
         if match := LIVE.fullmatch(path):
-            with_lens_guide = "lens" in self.path.partition("?")[2]
-            return self.live(match[1], match[2] == "pose", with_lens_guide)
+            view = "pose" if match[2] == "pose" else self.path.partition("?")[2]
+            return self.live(match[1], view)
         if path == "/cameras/mode":
             return self.send_json({"cameras": control.ask_all(self.calibration.feeds.streams)})
         return self.ui_file()
@@ -75,26 +83,32 @@ class UmpireHandler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
-    def live(self, side, with_skeleton=False, with_lens_guide=False):
+    def overlay(self, side, view):
+        """What to draw on the live picture: the lens guide, a detector's findings, or nothing."""
+        if view == "lens":
+            return self.calibration.sessions[side].overlay
+        if view == "pose":
+            return pose_overlay()
+        if view in LIVE_DETECTORS:
+            return self.detectors.overlay(view, side)
+        return None
+
+    def live(self, side, view=""):
         """MJPEG: the browser shows each JPEG part in place of the last, in a plain <img>.
         404 until that camera has sent a picture, so the screen says what it waits for;
-        503 when the skeleton is asked for and RTMPose cannot load."""
+        503 when the detector asked for cannot start (its model or weights are missing)."""
         if not self.calibration.feeds.has_picture(side):
             return self.send_error(404)
         try:
-            skeleton = pose_overlay() if with_skeleton else None
-        except (ImportError, OSError, RuntimeError) as error:
-            return self.send_error(503, "Pose model unavailable", explain=str(error))
-        if skeleton:
-            jpegs = self.calibration.feeds.jpegs(side, skeleton)
-        else:
-            jpegs = self.calibration.jpegs(side, with_lens_guide)
+            draw = self.overlay(side, view)
+        except (OSError, ImportError, RuntimeError) as error:  # a model or its weights missing
+            return self.send_error(503, str(error))
         self.send_response(200)
         self.send_header("Content-Type", "multipart/x-mixed-replace; boundary=frame")
         self.send_header("Cache-Control", "no-cache")
         self.end_headers()
         try:
-            for jpeg in jpegs:
+            for jpeg in self.calibration.feeds.jpegs(side, draw):
                 if jpeg is None:  # no picture for a while: an empty write finds a closed screen
                     self.wfile.write(b"\r\n")
                 else:
@@ -153,6 +167,7 @@ def make_handler(verdicts: Verdicts, calibration: Calibration):
 
     Handler.verdicts = verdicts
     Handler.calibration = calibration
+    Handler.detectors = LiveDetectors(calibration.feeds, LIVE_DETECTORS)
     return Handler
 
 
