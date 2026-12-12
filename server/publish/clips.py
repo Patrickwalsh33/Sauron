@@ -9,6 +9,7 @@ import json
 import pathlib
 import threading
 
+import av
 import cv2
 import numpy as np
 
@@ -71,7 +72,8 @@ def make_clip(serve_folder: pathlib.Path, camera_id: CameraId, path: pathlib.Pat
     words = verdict["result"].replace("_", " ")
     reason = (verdict.get("reasons") or [""])[0].removeprefix("FAIL ").split(":")[0]
 
-    writer, held = None, False
+    partial = path.with_suffix(".part.mp4")  # renamed when whole: a failed clip is not kept
+    container, stream, held = None, None, False
     for frame in frames_from(recording):
         if frame.header.camera_id != camera_id:
             continue
@@ -84,16 +86,22 @@ def make_clip(serve_folder: pathlib.Path, camera_id: CameraId, path: pathlib.Pat
             )
         is_contact = contact_ns is not None and not held and now_ns >= contact_ns
         label(picture, words, reason, "Contact" if is_contact else None)
-        if writer is None:
-            fps = CAMERA_FPS * SPEED
-            size = (picture.shape[1], picture.shape[0])
-            writer = cv2.VideoWriter(str(path), cv2.VideoWriter_fourcc(*"avc1"), fps, size)
+        if container is None:  # PyAV's libx264: OpenCV has no H.264 encoder on Linux
+            # faststart: the index goes first, so the browser can start playing at once
+            container = av.open(str(partial), "w", options={"movflags": "+faststart"})
+            stream = container.add_stream("libx264", rate=round(CAMERA_FPS * SPEED))
+            stream.width, stream.height = picture.shape[1], picture.shape[0]
+            stream.pix_fmt = "yuv420p"
+            stream.options = {"preset": "veryfast"}
+        video_frame = av.VideoFrame.from_ndarray(picture, format="bgr24")
         for _ in range(round(CAMERA_FPS * SPEED) if is_contact else 1):  # hold contact 1 s
-            writer.write(picture)
+            container.mux(stream.encode(video_frame))
         held = held or is_contact
-    if writer is None:
+    if container is None:
         raise FileNotFoundError(f"no {camera_id} frames in {recording}")
-    writer.release()
+    container.mux(stream.encode())  # what the encoder still holds
+    container.close()
+    partial.rename(path)
 
 
 def label(picture, words, reason, banner):
