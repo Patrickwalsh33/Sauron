@@ -85,14 +85,16 @@ class ModeControl:
             print(f"exposure mode: {mode}")
         return {"camera_id": self.camera_id, "mode": self.mode}
 
-    def serve(self, socket):
-        """Answer requests on a bound REP socket until it is closed (runs on its own thread)."""
+    def serve(self, socket, stop):
+        """Answer requests on a bound REP socket until the owner signals shutdown."""
         import zmq
 
-        while True:
+        while not stop.is_set():
+            if not socket.poll(100, zmq.POLLIN):
+                continue
             try:
                 raw = socket.recv()
-            except zmq.ZMQError:  # closed at stop
+            except zmq.ZMQError:
                 return
             try:
                 request = json.loads(raw)

@@ -132,7 +132,11 @@ def main():
         control = zmq.Context.instance().socket(zmq.REP)
         control.bind(args.control)
         modes = ModeControl(picam2, cfg, args.camera_id, args.mode, picam2.camera_controls)
-        threading.Thread(target=modes.serve, args=(control,), daemon=True).start()
+        stop_control = threading.Event()
+        control_thread = threading.Thread(
+            target=modes.serve, args=(control, stop_control), daemon=True
+        )
+        control_thread.start()
         print(f"taking mode requests on {args.control} (mode {args.mode})")
     rec = cfg["recording"]
     recorder = FrameRecorder(
@@ -160,9 +164,11 @@ def main():
     except KeyboardInterrupt:
         pass
     finally:
-        picam2.stop_recording()
         if control is not None:
+            stop_control.set()
+            control_thread.join()
             control.close(linger=0)
+        picam2.stop_recording()
         if publisher is not None:
             publisher.close(linger=1000)  # deliver the tail if a server is there, never hang
             print(f"published {recorder.published} frame(s)")
