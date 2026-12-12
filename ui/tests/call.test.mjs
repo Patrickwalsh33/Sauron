@@ -94,3 +94,10 @@ test("after Ready the status says what Sauron is doing", () => {
   assert.equal(watchingText({ watchStage: "judging", sightings: 12 }), "Judging the serve…");
   assert.equal(watchingText({ watchStage: null, sightings: 0 }), "Watching for the serve"); // an older server
 });
+
+test("the big word follows the serve: Ball moving, then Judging", () => {
+  const base = { serve: null, isLinked: true, serveNumber: 1, isWatching: true };
+  assert.equal(describeCall({ ...base, watchStage: "watching" }).word, "Ready");
+  assert.deepEqual([describeCall({ ...base, watchStage: "ball moving", sightings: 5 }).word, describeCall({ ...base, watchStage: "ball moving", sightings: 5 }).detail], ["Ball moving", "5 sightings"]);
+  assert.equal(describeCall({ ...base, watchStage: "judging" }).word, "Judging…");
+});

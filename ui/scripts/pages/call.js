@@ -49,7 +49,7 @@ const watchingCameras = (overlays) => SIDES.map((side) => `<div class="watch-cam
 export function render(state, { viewer = false } = {}) {
   const latest = state.serves.at(-1) ?? null;
   const serve = serveOnScreen(latest, state.nowS);
-  const words = describeCall({ serve, isLinked: state.isLinked, serveNumber: state.serveNumber, lastServe: latest, isWatching: state.isWatching });
+  const words = describeCall({ serve, isLinked: state.isLinked, serveNumber: state.serveNumber, lastServe: latest, isWatching: state.isWatching, watchStage: state.watchStage, sightings: state.sightings });
   const kind = words.kind;
   const needle = serve && ["fault", "legal"].includes(kind) ? needleDegrees(serve.verdict) : null;
   const cameras = viewer || kind !== "waiting" ? "" : watchingCameras(state.overlays);
