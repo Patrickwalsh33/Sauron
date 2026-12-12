@@ -55,10 +55,10 @@ Each verdict comes with the contact height, waist height, margin, uncertainty an
 
 Runs on each Pi. Keep it small: no vision runs here.
 
-- Capture with Picamera2 at 1296 × 972, 46 fps. Fix exposure, analogue gain, white balance and frame duration at start-up, so frames stay consistent. Keep exposure short (about 2 ms or less) to limit blur on the ball after the hit.
+- Capture with Picamera2 at 1296 × 972, 46 fps. Fix exposure, analogue gain, white balance and frame duration, so frames stay consistent. Keep exposure short (about 2 ms or less) to limit blur on the ball after the hit. This is the `game` mode; for calibration the server switches each Pi to a `calibrate` mode with auto exposure (bright, flicker-free, same frame rate) over a control socket on the port after the stream, and back to `game` when a game starts ([client/README.md](../client/README.md)).
 - Encode H.264 in hardware.
 - Attach a header to every frame (see §6) using the `SensorTimestamp` from the request metadata, not the time of encoding or sending.
-- Keep a ring buffer of the last 10 s in memory and a rolling local recording on disk, so a network drop does not lose a serve.
+- Keep nothing on the SD card while streaming: the server records on the computer. A recording made without streaming keeps only the last 20 seconds, in keyframe-aligned segments.
 - Time: chrony with the server as the time source. Log the measured offset.
 - Stagger: try libcamera's software camera sync to set the second camera half a frame behind the first. If it does not work with the OV5647, let the cameras run free and record their phase. The fit does not depend on the cameras being aligned.
 - Lens: calibrate before mounting (§8), then tape the focus ring.
@@ -189,7 +189,7 @@ Ball:
 Body:
 
 - Triangulate each joint from the two views at each time step, then smooth over time.
-- Waist height = hip midpoint Z + per-player offset (measured once per player at the start of a session).
+- Waist height = a quarter of the way from the hip midpoint up to the shoulder midpoint, so it scales with each body and nobody is measured ([waist-definition.md](../server/fuse/waist-definition.md)).
 
 ### Stage 6: Hit and contact
 
@@ -197,9 +197,9 @@ A segment break counts as the hit only if every rule passes. Otherwise the serve
 
 | Rule | Rejects |
 |---|---|
-| Order is drop → bounce behind the service line → break | Anything that is not a serve |
+| Order is drop → bounce → break (the bounce may be anywhere: no court lines in the kitchen) | Anything that is not a serve |
 | Ball is in free flight on the `post_bounce` curve up to the frame before the break | Catch and throw (the ball moves with the hand and speeds up over several frames) |
-| Break happens above about 0.3 m and the ball leaves at over about 8 m/s toward the net (+Y) | Floor bounces, glass rebounds |
+| Break happens above about 0.3 m and the ball gains over about 8 m/s across the floor, in any direction | Floor bounces, wall and glass rebounds (they lose speed) |
 | Break point is 0.4–0.7 m from the hitting wrist, along the forearm direction | Throws (change happens at the hand), detection swaps |
 | Speed changes within one frame gap | Throws and carried balls |
 | Missed swing | Handled automatically: the ball stays on one curve, so there is no break |
@@ -253,16 +253,16 @@ Sauron/
 │   ├── contact/           # stage 6: hit rules, path intersection
 │   ├── judge/             # stage 7
 │   ├── publish/           # stage 8: storage, umpire screen (SSE)
+│   ├── calib/             # lens maths (ChArUco) and the guided lens page's live session
 │   └── pipeline.py        # stages 5-7 for one serve
 ├── lib/                   # shared by client, server and tools: data contracts (§6), geometry,
-│   │                      # camera model, config loading, transport
-│   └── testing/           # synthetic serves for tests and planned camera poses
+│                          # camera model, config loading, transport
 ├── tools/                 # operator and dev scripts; may import server, nothing imports tools
-│   ├── calib/             # ChArUco, court-point and height calibration (README = how-to)
+│   ├── calib/             # court-point and height calibration (README = how-to, lens too)
 │   ├── replay/            # replay video of a saved serve (docs/replay.md)
 │   ├── roadmap/           # roadmap_issues.py: writes ROADMAP.md and the GitHub issues
 │   └── label_ball.py
-├── tests/                 # mirrors the tree: client/, server/, lib/, tools/
+├── tests/                 # mirrors the tree; generators/ provides synthetic test inputs
 ├── docs/                  # cross-cutting: this file, ROADMAP.md
 ├── config/                # cameras/*.yaml, court.yaml, judge.yaml (thresholds), node.yaml
 ├── main.py                # single entry point: python main.py <command>

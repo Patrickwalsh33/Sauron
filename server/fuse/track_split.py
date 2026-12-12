@@ -2,8 +2,8 @@
 
 A flight grows one detection at a time while the ballistic curve still explains each new one;
 consecutive misses end it. Each break is labelled by what the ball does next: a bounce (falling
-near the floor, then rising), a hit (leaving fast toward the net) or other (a catch, a release,
-a glass rebound). Stage 6 picks the serve out of these: the bounce and hit it needs.
+near the floor, then rising), a hit (leaving much faster across the floor) or other (a catch, a
+release, a wall rebound). Stage 6 picks the serve out of these: the bounce and hit it needs.
 """
 
 from dataclasses import dataclass, replace
@@ -17,7 +17,6 @@ from lib.contracts import BallDetection2D, BallSegment3D, CameraId, SegmentKind
 from lib.geometry import project
 from server.fuse.ballistic_fit import BallFit, fit_ballistic_segment, has_enough_views
 
-Y_AXIS = 1
 Z_AXIS = 2
 
 
@@ -109,26 +108,40 @@ def without_trailing_outliers(
     return fit, sorted(trailing + later_detections, key=lambda detection: detection.t_ns)
 
 
+def horizontal_speed_gain_m_per_s(
+    earlier_velocity: np.ndarray, later_velocity: np.ndarray
+) -> float:
+    """Return how much faster the ball moves across the floor afterwards, in any direction.
+
+    A floor bounce keeps the speed and a wall rebound loses some; only a hit adds a lot.
+    """
+    earlier_speed = np.linalg.norm(earlier_velocity[:Z_AXIS])
+    return float(np.linalg.norm(later_velocity[:Z_AXIS]) - earlier_speed)
+
+
 def classify_break(
     earlier: BallSegment3D, later: BallSegment3D, settings: TrackSplitSettings
 ) -> TrackBreak:
     """Return the break between two flights, labelled by how the ball's direction changes.
 
-    A hit is a gain of at least min_hit_speed_toward_net_m_per_s toward the net (+Y), so a
-    fast flight that is merely split in two is not mistaken for a second hit.
+    A hit is a gain of at least min_hit_speed_gain_m_per_s across the floor, so a fast flight
+    that is merely split in two is not mistaken for a second hit.
     """
     t_ns = (earlier.t_end_ns + later.t_start_ns) // 2
     position = position_at(earlier, t_ns)
+    earlier_velocity = velocity_at(earlier, t_ns)
     later_velocity = velocity_at(later, later.t_start_ns)
-    speed_gain_toward_net = later_velocity[Y_AXIS] - velocity_at(earlier, t_ns)[Y_AXIS]
     is_bounce = (
         position[Z_AXIS] <= settings.max_bounce_height_m
-        and velocity_at(earlier, t_ns)[Z_AXIS] < 0
+        and earlier_velocity[Z_AXIS] < 0
         and later_velocity[Z_AXIS] > 0
     )
     if is_bounce:
         kind = BreakKind.BOUNCE
-    elif speed_gain_toward_net >= settings.min_hit_speed_toward_net_m_per_s:
+    elif (
+        horizontal_speed_gain_m_per_s(earlier_velocity, later_velocity)
+        >= settings.min_hit_speed_gain_m_per_s
+    ):
         kind = BreakKind.HIT
     else:
         kind = BreakKind.OTHER

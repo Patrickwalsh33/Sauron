@@ -108,6 +108,18 @@ class SegmentationSettings(JsonRecord):
 
 
 @dataclass(frozen=True)
+class LiveServeSettings(JsonRecord):
+    """Stage 3, live: how a serve after Ready is told apart from a ball lying still."""
+
+    min_move_px: float
+    min_start_sightings: int
+    quiet_s: float
+    max_serve_s: float
+    seconds_before_first_sighting: float
+    seconds_after_last_sighting: float
+
+
+@dataclass(frozen=True)
 class BallDetectionSettings(JsonRecord):
     """Stage 4: OpenCV colour, size and shape limits for the ball (HSV in OpenCV's 0-179 hue)."""
 
@@ -133,7 +145,7 @@ class TrackSplitSettings(JsonRecord):
     min_detections_to_start_segment: int
     consecutive_misses_for_break: int
     max_bounce_height_m: float
-    min_hit_speed_toward_net_m_per_s: float
+    min_hit_speed_gain_m_per_s: float
 
 
 @dataclass(frozen=True)
@@ -152,6 +164,7 @@ class SkeletonSettings(JsonRecord):
     smoothing_window_frames: int
     max_reprojection_error_px: float
     max_frame_gap_s: float
+    waist_share_of_hip_to_shoulder: float
 
 
 @dataclass(frozen=True)
@@ -161,6 +174,8 @@ class HitRuleSettings(JsonRecord):
     min_break_height_m: float
     max_gap_between_flights_s: float
     max_speed_gain_after_hit_m_per_s: float
+    min_strike_speed_change_m_per_s: float
+    strike_window_s: float
     min_wrist_distance_m: float
     max_wrist_distance_m: float
     min_outgoing_frames_for_intersection: int
@@ -187,6 +202,7 @@ class JudgeConfig(JsonRecord):
     """Every tunable threshold in the pipeline, grouped by stage."""
 
     segmentation: SegmentationSettings
+    live_serve: LiveServeSettings
     ball_detection: BallDetectionSettings
     ball_fit: BallFitSettings
     track_split: TrackSplitSettings

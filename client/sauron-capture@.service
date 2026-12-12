@@ -1,0 +1,14 @@
+# Starts the camera stream when the Pi boots, and again if it stops. One unit per camera id:
+#   sauron-capture@side_left   or   sauron-capture@side_right
+# Install steps: client/README.md §8 "Start on boot".
+[Unit]
+Description=Sauron camera capture (%i)
+
+[Service]
+WorkingDirectory=%h/Sauron
+ExecStart=%h/Sauron/.venv/bin/python -m client.capture --camera-id %i --publish tcp://*:5555 --control tcp://*:5556 --mode calibrate
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=default.target

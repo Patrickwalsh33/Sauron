@@ -1,0 +1,82 @@
+// Where every piece of data on the screens comes from. /events, /calibration, the lens actions and the live cameras exist (server/publish/umpire.py);
+// the rest are the endpoints the server will add. Until then they answer nothing and the
+// screens show what they are waiting for, so each one fills in by itself once its endpoint lands.
+
+export const SOURCES = Object.freeze({
+  status: "/status", // cameras, sync and exposure
+  watching: "/watching", // GET {watching}: is Sauron armed for the next serve; POST {watching} arms (Ready) or cancels
+  calibration: "/calibration", // lens, court and height-check readings per camera
+  lensAction: (side) => `/calibration/lens/${side}`, // POST {action: start | calibrate | reset}
+  positionAction: "/calibration/position", // POST {action: start | accept | reset, height_cm}
+  liveCamera: (side, overlays = []) => `/cameras/${side}/live.mjpg${overlays.length ? `?${overlays.join("&")}` : ""}`, // overlays: "pose", "ball"
+  cameraMode: "/cameras/mode", // POST {mode: calibrate | game}: auto exposure for calibrating, pinned for judging
+  cameraClip: (serveId, side) => `/serves/${encodeURIComponent(serveId)}/clip/${side}.mp4`,
+  requestRender: (serveId) => `/serves/${encodeURIComponent(serveId)}/replay`,
+  rendered: (serveId) => `/serves/${encodeURIComponent(serveId)}/replay.mp4`,
+});
+
+/** GET a JSON endpoint; null when it does not exist yet, fails or is unreachable. */
+export async function fetchJson(url) {
+  try {
+    const response = await fetch(url, { headers: { Accept: "application/json" } });
+    return response.ok ? await response.json() : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Tell the server to start or stop recording serves. True once it has taken the change. */
+export async function setWatching(isWatching) {
+  try {
+    const response = await fetch(SOURCES.watching, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ watching: isWatching }) });
+    return response.ok;
+  } catch {
+    return false;
+  }
+}
+
+/** Ask the server to build the 3D replay of a serve (it takes about 15 s). True once the video is ready to play. */
+export async function requestRender(serveId) {
+  try {
+    const response = await fetch(SOURCES.requestRender(serveId), { method: "POST" });
+    return response.ok;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Switch every camera's exposure: "calibrate" (auto, bright) or "game" (pinned, short, for judging).
+ * Resolves to the cameras that did not switch, as text, or "" when every one did.
+ */
+export async function setCameraMode(mode) {
+  try {
+    const response = await fetch(SOURCES.cameraMode, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ mode }) });
+    if (!response.ok) return "the server did not answer";
+    const { cameras } = await response.json();
+    if (!cameras.length) return "the server has no cameras (start it with --cameras)";
+    return cameras.filter((camera) => camera.error || camera.mode !== mode).map((camera) => camera.camera_id ?? camera.endpoint).join(", ");
+  } catch {
+    return "the server did not answer";
+  }
+}
+
+/** Press a lens calibration button on the server; the camera's new readings, or null if it did not answer. */
+/** Press a camera position button; the new readings, or null if the server did not answer. */
+export async function positionAction(action, heightCm) {
+  try {
+    const response = await fetch(SOURCES.positionAction, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action, height_cm: heightCm }) });
+    return response.ok ? await response.json() : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function lensAction(side, action) {
+  try {
+    const response = await fetch(SOURCES.lensAction(side), { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action }) });
+    return response.ok ? await response.json() : null;
+  } catch {
+    return null;
+  }
+}

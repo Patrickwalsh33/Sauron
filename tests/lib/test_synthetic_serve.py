@@ -7,15 +7,15 @@ from dataclasses import replace
 import numpy as np
 
 from lib.ballistics import position_at, velocity_at
+from lib.camera import planned_cameras
 from lib.contracts import CameraId, SegmentKind
 from lib.geometry import project
-from lib.testing.synthetic_serve import (
+from tests.generators.synthetic_serve import (
     CaptureSettings,
     Finish,
     ServeScenario,
     SyntheticServe,
     make_synthetic_serve,
-    planned_cameras,
 )
 
 NOISE_FREE = CaptureSettings(pixel_noise_sd_px=0.0)

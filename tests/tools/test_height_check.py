@@ -7,10 +7,9 @@ import unittest
 import cv2
 import numpy as np
 
-from lib.camera import project
+from lib.camera import planned_camera, project
 from lib.config import CONFIG_DIR, CameraConfig, load_judge_config, read_yaml
 from lib.contracts import CameraId, Frame, FrameHeader
-from lib.testing.synthetic_serve import planned_camera
 from tools.calib.height import ball_track, holds, triangulate_holds
 
 LENS = CameraConfig.from_dict(read_yaml(CONFIG_DIR / "cameras" / "side_right.yaml"))

@@ -1,81 +1,24 @@
-"""Lens calibration with a ChArUco board (architecture §8, issue #11).
-
-Step-by-step guide with the printable board: tools/calib/README.md
-
-1. Print the board at 100 % scale ("actual size"), then measure one square with a ruler and put
-   it in config/calibration.yaml (board.square_m):
-       python main.py calibrate-lens --print-board data/charuco_board.png
-2. On the Pi, record while holding the board still at ~20 poses: near and far, in every corner
-   and edge of the picture, tilted up to ~45° each way. Pause ~1 s at each pose.
-       python -m client.capture --camera-id side_left          (60-90 s, then Ctrl-C)
-3. Copy that recording (.jsonl + .h264) here and calibrate:
-       python main.py calibrate-lens data/raw/side_left_<time>.jsonl --camera-id side_left
-   Writes config/cameras/side_left.yaml. The lens is measured; the pose is kept if the file
-   already has one, otherwise the planned pose is written as a placeholder until #12.
-Then tape the focus ring: refocusing invalidates the calibration.
-"""
+"""Calibrate camera lenses from ChArUco views. See tools/calib/README.md."""
 
 import argparse
 import itertools
 import pathlib
-import struct
 import time
-import zlib
 
 import cv2
 import numpy as np
 import yaml
 
+from lib.camera import planned_camera
 from lib.config import CONFIG_DIR, CameraConfig, read_yaml
 from lib.contracts import CameraId
 from lib.serialisation import to_plain_value
+from server.calib.board import detect as detect
+from server.calib.board import load_settings as load_settings
+from server.calib.board import make_board as make_board
+from server.calib.board import print_board as print_board
+from server.calib.board import with_dpi as with_dpi
 from server.ingest.ingest import frames_from
-
-
-def load_settings(path=CONFIG_DIR / "calibration.yaml"):
-    return read_yaml(path)
-
-
-def make_board(board_cfg):
-    dictionary = cv2.aruco.getPredefinedDictionary(getattr(cv2.aruco, board_cfg["dictionary"]))
-    return cv2.aruco.CharucoBoard(
-        tuple(board_cfg["squares"]), board_cfg["square_m"], board_cfg["marker_m"], dictionary
-    )
-
-
-def print_board(board_cfg, path, dpi=300):
-    """Write a PNG of the board at `dpi`, sized so 100 % print scale gives square_m squares."""
-    board = make_board(board_cfg)
-    px_per_m = dpi / 0.0254
-    columns, rows = board_cfg["squares"]
-    margin = int(0.01 * px_per_m)
-    size = (
-        round(columns * board_cfg["square_m"] * px_per_m) + 2 * margin,
-        round(rows * board_cfg["square_m"] * px_per_m) + 2 * margin,
-    )
-    _, png = cv2.imencode(".png", board.generateImage(size, marginSize=margin))
-    pathlib.Path(path).write_bytes(with_dpi(png.tobytes(), dpi))
-
-
-def with_dpi(png: bytes, dpi: int) -> bytes:
-    """Add a pHYs chunk so "print at actual size" uses `dpi` (OpenCV writes none: 72 dpi)."""
-    px_per_m = round(dpi / 0.0254)
-    data = b"pHYs" + struct.pack(">IIB", px_per_m, px_per_m, 1)
-    chunk = struct.pack(">I", 9) + data + struct.pack(">I", zlib.crc32(data))
-    end_of_header = 8 + 25  # signature, then the IHDR chunk
-    return png[:end_of_header] + chunk + png[end_of_header:]
-
-
-# ---- choosing views ----
-
-
-def detect(detector, board, image):
-    """(object points N x 3, image points N x 2) for the board's visible inner corners."""
-    corners, ids, _, _ = detector.detectBoard(image)
-    if ids is None or len(ids) < 4:
-        return None
-    object_points, image_points = board.matchImagePoints(corners, ids)
-    return ids.ravel(), object_points.reshape(-1, 3), image_points.reshape(-1, 2)
 
 
 def select_views(frames, board, selection, image_size):
@@ -124,9 +67,6 @@ def coverage(views, image_size, cells=4):
     return float(hit.mean())
 
 
-# ---- calibrating ----
-
-
 def calibrate(views, image_size, outlier_factor, fix_k3=True):
     """OpenCV calibration; views with error over outlier_factor x median are dropped once."""
 
@@ -153,6 +93,16 @@ def calibrate(views, image_size, outlier_factor, fix_k3=True):
         "views": len(keep),
         "dropped": len(views) - len(keep),
     }
+
+
+def failures(result, cover, accept):
+    """Why a calibration fails the accept limits; empty means PASS."""
+    problems = []
+    if result["rms_px"] > accept["max_rms_px"]:
+        problems.append(f"RMS {result['rms_px']:.3f} > {accept['max_rms_px']} px")
+    if cover < accept["min_coverage"]:
+        problems.append(f"coverage {cover:.0%}: show the board in the corners and edges too")
+    return problems
 
 
 def write_camera_yaml(path, camera_id, image_size, result, pose_note, pose):
@@ -183,10 +133,8 @@ def existing_or_planned_pose(path, camera_id):
         old = CameraConfig.from_dict(read_yaml(path))
         note = read_yaml_comment(path)
         return (old.rotation_matrix, old.translation_m), note
-    from lib.testing.synthetic_serve import planned_camera
-
     planned = planned_camera(CameraId(camera_id))
-    note = "PLANNED placeholder (lib/testing/synthetic_serve.py planned_camera); replace via #12"
+    note = "PLANNED placeholder; replace via #12"
     return (planned.rotation_matrix, planned.translation_m), note
 
 
@@ -195,9 +143,6 @@ def read_yaml_comment(path):
         if line.startswith("# pose:"):
             return line.removeprefix("# pose:").strip()
     return "kept from the previous file"
-
-
-# ---- command line ----
 
 
 def main():
@@ -219,9 +164,13 @@ def main():
     if not args.recording:
         p.error("give a recording, or --print-board")
 
+    calibrate_recordings(args.recording, args.camera_id, args.out, settings)
+
+
+def calibrate_recordings(recordings, camera_id, out, settings):
     board = make_board(settings["board"])
-    frames = itertools.chain.from_iterable(frames_from(r) for r in args.recording)
-    frames = (f for f in frames if f.header.camera_id == args.camera_id)
+    frames = itertools.chain.from_iterable(frames_from(r) for r in recordings)
+    frames = (f for f in frames if f.header.camera_id == camera_id)
     first = next(frames)
     image_size = (first.image.shape[1], first.image.shape[0])
     views = select_views(itertools.chain([first], frames), board, settings["selection"], image_size)
@@ -241,16 +190,11 @@ def main():
     print(f"distortion {np.round(d, 4)}")
     print(f"coverage {cover:.0%} of the image")
 
-    out = args.out or CONFIG_DIR / "cameras" / f"{args.camera_id}.yaml"
-    pose, note = existing_or_planned_pose(out, args.camera_id)
-    write_camera_yaml(out, args.camera_id, image_size, result, note, pose)
+    out = out or CONFIG_DIR / "cameras" / f"{camera_id}.yaml"
+    pose, note = existing_or_planned_pose(out, camera_id)
+    write_camera_yaml(out, camera_id, image_size, result, note, pose)
     print(f"wrote {out} (pose: {note})")
 
-    accept = settings["accept"]
-    failures = []
-    if result["rms_px"] > accept["max_rms_px"]:
-        failures.append(f"RMS {result['rms_px']:.3f} > {accept['max_rms_px']} px")
-    if cover < accept["min_coverage"]:
-        failures.append(f"coverage {cover:.0%}: show the board in the corners and edges too")
-    print("PASS" if not failures else "FAIL: " + "; ".join(failures))
-    raise SystemExit(1 if failures else 0)
+    problems = failures(result, cover, settings["accept"])
+    print("PASS" if not problems else "FAIL: " + "; ".join(problems))
+    raise SystemExit(1 if problems else 0)

@@ -19,6 +19,23 @@ def fastest_onnx_device() -> str:
     return "cpu"
 
 
+def no_spinning(make_session):
+    """onnxruntime.InferenceSession whose worker threads sleep between runs.
+
+    By default they busy-wait for the next run, which kept several cores busy doing nothing
+    between live skeletons (2026-12-12). rtmlib builds its sessions without options, so add them.
+    """
+
+    def make(*args, **kwargs):
+        options = onnxruntime.SessionOptions()
+        options.add_session_config_entry("session.intra_op.allow_spinning", "0")
+        options.add_session_config_entry("session.inter_op.allow_spinning", "0")
+        kwargs.setdefault("sess_options", options)
+        return make_session(*args, **kwargs)
+
+    return make
+
+
 class RtmPoseModel:
     """PoseModel adapter: a small YOLOX person detector, then RTMPose-m on each person box.
 
@@ -31,6 +48,16 @@ class RtmPoseModel:
         detector_mode = Body.MODE["lightweight"]
         pose_mode = Body.MODE["balanced"]
         self.settings = settings
+        make_session = onnxruntime.InferenceSession
+        onnxruntime.InferenceSession = no_spinning(make_session)  # rtmlib's sessions, below
+        try:
+            self._load(detector_mode, pose_mode, device)
+        finally:
+            onnxruntime.InferenceSession = make_session
+        self.person_boxes = []
+        self.frames_since_detection = settings.detect_every_n_frames
+
+    def _load(self, detector_mode, pose_mode, device):
         self.person_detector = YOLOX(
             detector_mode["det"],
             model_input_size=detector_mode["det_input_size"],
@@ -44,15 +71,10 @@ class RtmPoseModel:
             backend="onnxruntime",
             device=device,
         )
-        self.person_boxes = []
-        self.frames_since_detection = settings.detect_every_n_frames
 
     def estimate(self, image: np.ndarray) -> tuple[np.ndarray, np.ndarray] | None:
         """Return the server's points and scores in this image, or None if nobody is found."""
-        if self.frames_since_detection >= self.settings.detect_every_n_frames:
-            self.person_boxes = list(self.person_detector(image))
-            self.frames_since_detection = 0
-        self.frames_since_detection += 1
+        self._refresh_person_boxes(image)
         # RTMPose treats an empty box list as one box covering the whole image.
         if not self.person_boxes:
             return None
@@ -60,6 +82,12 @@ class RtmPoseModel:
         return most_confident_person(
             people_points, people_scores, self.settings.min_person_confidence
         )
+
+    def _refresh_person_boxes(self, image: np.ndarray) -> None:
+        if self.frames_since_detection >= self.settings.detect_every_n_frames:
+            self.person_boxes = list(self.person_detector(image))
+            self.frames_since_detection = 0
+        self.frames_since_detection += 1
 
 
 def rtmpose_models_for_cameras(

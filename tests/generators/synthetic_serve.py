@@ -1,7 +1,7 @@
 """Synthetic two-camera serve: a known 3D ball path seen by the two planned side cameras.
 
 Lets ball fitting, contact and judging be built and tested before the camera rig exists.
-Run `python -m lib.testing.synthetic_serve out.json` to save one serve with its ground truth.
+Run `python -m tests.generators.synthetic_serve out.json` to save one serve with its ground truth.
 """
 
 import argparse
@@ -16,6 +16,7 @@ from pathlib import Path
 import numpy as np
 
 from lib.ballistics import NANOSECONDS_PER_SECOND, position_at, velocity_at
+from lib.camera import FOCAL_LENGTH_PX, planned_cameras
 from lib.config import CameraConfig
 from lib.contracts import BallDetection2D, BallSegment3D, CameraId, SegmentKind
 from lib.geometry import GRAVITY_M_PER_S2, project
@@ -23,18 +24,6 @@ from lib.serialisation import JsonRecord
 
 GRAVITY_MAGNITUDE_M_PER_S2 = -GRAVITY_M_PER_S2[2]
 SERVE_START_NS = 1_000_000_000
-
-# OV5647 at 1296 x 972 with the stock lens: about 53.5 degrees across, so f = 648 / tan(26.75).
-IMAGE_WIDTH_PX = 1296
-IMAGE_HEIGHT_PX = 972
-FOCAL_LENGTH_PX = 1286.0
-
-# Architecture §2: one camera per side wall, 4.3 m from the back wall, level at 1 m,
-# turned 40 degrees from facing straight across the court toward the back wall.
-CAMERA_DISTANCE_FROM_BACK_WALL_M = 4.3
-CAMERA_HEIGHT_M = 1.0
-CAMERA_TURN_TOWARD_BACK_WALL_DEG = 40.0
-SIDE_WALL_X_M = {CameraId.SIDE_LEFT: -5.0, CameraId.SIDE_RIGHT: 5.0}
 
 
 class Finish(StrEnum):
@@ -235,40 +224,6 @@ def true_path(scenario: ServeScenario) -> tuple[list[BallSegment3D], list[HeldPi
     )
     final_segments, final_held_pieces = serve_ending(segments[-1], scenario)
     return segments + final_segments, held_pieces + final_held_pieces
-
-
-def planned_camera(camera_id: CameraId, focal_length_px: float = FOCAL_LENGTH_PX) -> CameraConfig:
-    """Return a distortion-free camera at the planned side-wall pose."""
-    facing_across_x = -np.sign(SIDE_WALL_X_M[camera_id])
-    turn_rad = math.radians(CAMERA_TURN_TOWARD_BACK_WALL_DEG)
-    forward = np.array([facing_across_x * math.cos(turn_rad), -math.sin(turn_rad), 0.0])
-    right = np.cross(forward, [0.0, 0.0, 1.0])
-    down = np.cross(forward, right)
-    rotation_matrix = np.vstack([right, down, forward])
-    centre_m = np.array(
-        [SIDE_WALL_X_M[camera_id], CAMERA_DISTANCE_FROM_BACK_WALL_M, CAMERA_HEIGHT_M]
-    )
-    camera_matrix = np.array(
-        [
-            [focal_length_px, 0.0, IMAGE_WIDTH_PX / 2],
-            [0.0, focal_length_px, IMAGE_HEIGHT_PX / 2],
-            [0.0, 0.0, 1.0],
-        ]
-    )
-    return CameraConfig(
-        camera_id=camera_id,
-        image_width_px=IMAGE_WIDTH_PX,
-        image_height_px=IMAGE_HEIGHT_PX,
-        camera_matrix=camera_matrix,
-        distortion_coefficients=np.zeros(5),
-        rotation_matrix=rotation_matrix,
-        translation_m=-rotation_matrix @ centre_m,
-    )
-
-
-def planned_cameras(focal_length_px: float = FOCAL_LENGTH_PX) -> dict[CameraId, CameraConfig]:
-    """Return both planned side cameras, keyed by id."""
-    return {camera_id: planned_camera(camera_id, focal_length_px) for camera_id in CameraId}
 
 
 def frame_times_ns(

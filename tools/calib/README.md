@@ -52,7 +52,29 @@ markers from `DICT_4X4_50`. The file is set to 300 dpi, so it prints at 251 × 1
    Every distance in the calibration is scaled from this number, so measure carefully (across
    several squares and divide, for example 7 squares = 231 mm → 0.033).
 
-### 2. Record the board on the Pi
+### 2a. Guided, on the umpire screen (recommended)
+
+The Pi streams; the server shows the live picture with a box where the board should go, and
+captures each pose by itself once the board is in the box and held still (`live` in
+`config/calibration.yaml`). No copying recordings around.
+
+On the Pi: `.venv/bin/python -m client.capture --camera-id side_left --publish tcp://*:5555 --control tcp://*:5556`
+
+`--control` lets the server switch the camera to auto exposure when you press **Start** (the
+game exposure is too dark to find the board in most rooms) and back when a game starts.
+
+On the Mac:
+
+```bash
+.venv/bin/python main.py umpire --cameras tcp://<left-pi-ip>:5555 tcp://<right-pi-ip>:5555
+```
+
+Open `http://localhost:8000/#lens/left`, press **Start** and follow the box through 20 poses
+(Capture now / Skip pose if one won't take). Press **Calibrate** once it says so. On PASS it
+writes `config/cameras/side_left.yaml`; a FAIL leaves the file alone. Then do step 4 and 5.
+To try the page without a Pi, pass a recording instead: `--cameras data/sessions/<s>/side_left.jsonl`.
+
+### 2. Record the board on the Pi (by hand, instead of 2a)
 
 On the Pi:
 
@@ -141,14 +163,13 @@ git commit -m "Lens calibration for side_left"   # paste the PASS output into th
 
 A tablet or laptop screen also works, and is perfectly flat. Open `tools/calib/charuco_board.png`
 full screen and measure one square **on the screen** for `square_m`. If the recording shows dark
-bands (screen flicker caught by the 2 ms exposure), set `exposure_us: 10000` in
-`config/node.yaml` for the calibration recording only, then set it back. Exposure does not
-affect the lens measurement.
+bands (screen flicker caught by a short exposure), check `exposure_us` in `config/node.yaml` is
+a whole multiple of 10000. Exposure does not affect the lens measurement.
 
 ## Notes
 
 - **The pose in the file is a placeholder** until [pose calibration](#camera-pose) is run: the
-  yaml gets the *planned* camera position from `lib/testing/synthetic_serve.py`, labelled `PLANNED` in
+  yaml gets the *planned* camera position from `lib/camera.py` (`planned_camera`), labelled `PLANNED` in
   its header. Recalibrating the lens later keeps whatever pose is already in the file.
 - **Changing the board:** the board's size and dictionary are in `config/calibration.yaml`. If
   you change them, regenerate the image with

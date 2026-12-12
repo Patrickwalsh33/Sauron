@@ -6,15 +6,15 @@ from dataclasses import replace
 import numpy as np
 
 from lib.ballistics import position_at, velocity_at
+from lib.camera import planned_cameras
 from lib.config import BallFitSettings
 from lib.contracts import CameraId, SegmentKind
-from lib.testing.synthetic_serve import (
+from server.fuse.ballistic_fit import fit_ballistic_segment
+from tests.generators.synthetic_serve import (
     CaptureSettings,
     ServeScenario,
     make_synthetic_serve,
-    planned_cameras,
 )
-from server.fuse.ballistic_fit import fit_ballistic_segment
 
 FIT_SETTINGS = BallFitSettings(max_reprojection_error_px=8.0)
 PROJECTIONS = {

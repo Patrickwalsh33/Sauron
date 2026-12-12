@@ -8,10 +8,9 @@ import unittest
 
 import numpy as np
 
-from lib.camera import in_view, project
+from lib.camera import in_view, planned_camera, project
 from lib.config import CONFIG_DIR, CameraConfig, load_court_config, read_yaml
 from lib.contracts import CameraId
-from lib.testing.synthetic_serve import planned_camera
 from tools.calib.pose import (
     camera_position,
     draw_overlay,

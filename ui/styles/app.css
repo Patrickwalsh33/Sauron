@@ -1,0 +1,77 @@
+/* Every screen of the umpire app, designed at 1600 × 900 for a computer screen (scripts/stage.js scales it to the window).
+   Three planes: the sky at the back, a blurred player or camera picture in the middle, glass panels and words in front. */
+
+/* ---------- Base ---------- */
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { height: 100%; }
+body { overflow: hidden; background: var(--cobalt-deep); color: var(--chalk); font: 400 17px/1.5 var(--font-text); -webkit-font-smoothing: antialiased; }
+a { color: inherit; text-decoration: none; cursor: pointer; }
+table { border-collapse: collapse; width: 100%; }
+.stage { position: absolute; left: 50%; top: 50%; width: 1600px; height: 900px; overflow: hidden; transform-origin: center; } /* stage.js sets the real size */
+#page, #page > main { position: absolute; inset: 0; }
+main > * { position: absolute; }
+
+/* The sky: one blurred cloud photo across the whole window (beyond the stage), deeper blue towards the bottom so white text holds. The same on every page. */
+.sky { position: fixed; inset: -40px; background-color: var(--cobalt); background: url(../assets/photos/open-sky.jpg) center 30% / cover; filter: blur(5px) saturate(1.2) brightness(1.1); }
+.sky::after { content: ""; position: absolute; inset: 0; background: linear-gradient(180deg, rgb(30 75 210 / 0.18), rgb(30 75 210 / 0.32) 50%, rgb(11 31 92 / 0.72)); }
+
+.corner { position: fixed; z-index: 19; width: 18px; height: 18px; pointer-events: none; }
+.corner::before, .corner::after { content: ""; position: absolute; background: var(--chalk); opacity: 0.35; }
+.corner::before { left: 8px; width: 1px; height: 18px; } .corner::after { top: 8px; width: 18px; height: 1px; }
+.top-left { left: 14px; top: 14px; } .top-right { right: 14px; top: 14px; } .bottom-left { left: 14px; bottom: 14px; } .bottom-right { right: 14px; bottom: 14px; }
+
+/* ---------- Shared pieces ---------- */
+.wordmark { display: inline-flex; align-items: baseline; font: 600 17px/1 var(--font-display); letter-spacing: 0.24em; }
+.wordmark b { font: 600 40px/0.8 var(--font-display); letter-spacing: 0; margin-right: -0.06em; }
+.full-stop { color: var(--fault); }
+.dot { display: inline-block; width: 8px; height: 8px; margin-right: 9px; border-radius: 50%; vertical-align: 1px; background: var(--volt); box-shadow: 0 0 10px var(--volt); }
+.dot.off, .lost .dot { background: var(--grey); box-shadow: none; }
+.heading { font: 600 46px/0.95 var(--font-text); letter-spacing: -0.045em; text-transform: uppercase; }
+.lead { font-size: 17px; color: var(--chalk-soft); }
+
+.button { display: inline-flex; align-items: center; height: 56px; padding: 0 26px; border-radius: 16px; white-space: nowrap; font: 500 17px var(--font-text);
+  border: 1.5px solid rgb(245 242 234 / 0.3); background: rgb(11 31 92 / 0.35); backdrop-filter: blur(14px);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.16), 0 10px 24px rgb(11 31 92 / 0.22); }
+.button.primary { background: var(--chalk); color: var(--cobalt-deep); border-color: rgb(11 31 92 / 0.12); box-shadow: inset 0 -2px 0 rgb(11 31 92 / 0.08), 0 10px 24px rgb(11 31 92 / 0.25); }
+.button.disabled, [aria-disabled="true"] { pointer-events: none; background: transparent; color: rgb(245 242 234 / 0.55); border: 1.5px dashed rgb(245 242 234 / 0.35); box-shadow: none; }
+.button.back { padding: 0 20px 0 16px; background: rgb(245 242 234 / 0.1); }
+.actions { left: var(--edge); right: var(--edge); bottom: 34px; display: flex; gap: 10px; z-index: 6; }
+.actions > :last-child.primary, .actions > .serve-steps { margin-left: auto; }
+
+.tag { position: absolute; left: 14px; top: 14px; z-index: 3; padding: 7px 12px; border-radius: 10px; font: 600 12px var(--font-text); letter-spacing: 0.12em; text-transform: uppercase;
+  background: rgb(11 31 92 / 0.55); backdrop-filter: blur(10px); border: 1px solid rgb(245 242 234 / 0.18); }
+
+/* A camera picture or video; until its source answers it shows what it is waiting for. */
+.feed { position: absolute; inset: 0; overflow: hidden; border-radius: 18px; background: rgb(11 31 92 / 0.55); border: 1px solid rgb(245 242 234 / 0.25); box-shadow: 0 18px 40px rgb(11 31 92 / 0.35); }
+.feed img, .feed video { width: 100%; height: 100%; object-fit: cover; opacity: 0; } /* true colour: the umpire looks for the yellow ball */
+.feed video[src$="/replay.mp4"] { object-fit: contain; background: #0b1f5c; } /* the 3D rebuild: whole frame, its own colours */
+.feed.ready img, .feed.ready video { opacity: 1; }
+.feed .waiting { position: absolute; inset: 0; display: grid; place-content: center; gap: 16px; padding: 0 40px; text-align: center; font-size: 15px; color: var(--chalk-soft);
+  background: repeating-linear-gradient(135deg, rgb(245 242 234 / 0.04) 0 12px, transparent 12px 24px); }
+.feed.ready .waiting { display: none; }
+.loading-ring { justify-self: center; width: 28px; height: 28px; border-radius: 50%; border: 2px solid var(--chalk-line); border-top-color: var(--chalk); animation: spin 0.9s linear infinite; }
+.feed.missing .loading-ring { display: none; } /* the server answered "no picture": nothing is loading */
+@keyframes spin { to { transform: rotate(360deg); } }
+.feed.rebuild { display: grid; place-content: center; gap: 18px; justify-items: center; background: radial-gradient(120% 90% at 50% 0%, #5b8cf0, var(--cobalt) 55%, #0f2a80); }
+.feed.rebuild .waiting { position: static; background: none; font-size: 17px; color: var(--chalk); }
+.build-progress { width: 260px; height: 3px; border-radius: 99px; overflow: hidden; background: var(--chalk-line); }
+.build-progress i { display: block; height: 100%; background: var(--volt); animation: build 15s cubic-bezier(0.2, 0.6, 0.3, 1) forwards; transform-origin: left; }
+@keyframes build { from { transform: scaleX(0); } to { transform: scaleX(0.96); } }
+
+/* The gauge: waist notch at the top, legal round to the left, fault hatched to the right. */
+.gauge { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.gauge .track { fill: none; stroke: rgb(245 242 234 / 0.24); stroke-width: 20; }
+.gauge .fault-zone { fill: none; stroke-width: 20; opacity: 0.8; } .gauge .hatch { fill: var(--fault); }
+.gauge .waist { stroke: var(--chalk); stroke-width: 3; }
+.gauge .needle { stroke: var(--chalk); stroke-width: 8; } [data-scene="fault"] .gauge .needle { stroke: var(--fault); filter: drop-shadow(0 0 10px rgb(255 26 0 / 0.8)); }
+.gauge .disc { fill: rgb(11 31 92 / 0.28); stroke: rgb(245 242 234 / 0.55); stroke-width: 2; }
+.gauge .disc.fault { fill: rgb(255 26 0 / 0.22); stroke: rgb(255 120 80 / 0.8); } .gauge .disc.decide { stroke-dasharray: 10 9; } .gauge .disc.off { stroke: var(--grey); }
+.ring-ball { position: absolute; left: 22%; top: 22%; width: 56%; height: 56%; }
+[data-ball] canvas, [data-serve] canvas { display: block; width: 100% !important; height: 100% !important; }
+.flat-ball { border-radius: 50%; background: radial-gradient(circle at 35% 30%, #e8ff8a, var(--volt) 45%, #8fb318); }
+
+/* ---------- Intro: the racket serves the ball at the lens over the sky, then the page shows ---------- */
+.intro { position: fixed; inset: 0; z-index: 100; overflow: hidden; transition: opacity 0.6s ease-out; }
+.intro.out { opacity: 0; pointer-events: none; }
+.intro-serve { position: absolute; inset: 0; }
+.intro-serve canvas { filter: drop-shadow(0 18px 30px rgb(11 31 92 / 0.45)); }

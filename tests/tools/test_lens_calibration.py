@@ -9,7 +9,7 @@ import numpy as np
 
 from lib.config import load_camera_configs
 from lib.contracts import CameraId, Frame, FrameHeader
-from tools.calib.lens import (
+from server.calib.lens import (
     calibrate,
     coverage,
     existing_or_planned_pose,

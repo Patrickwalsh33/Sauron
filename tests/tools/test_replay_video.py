@@ -8,7 +8,7 @@ from PIL import Image, ImageDraw
 
 from lib.config import load_court_config
 from lib.contracts import VerdictResult
-from lib.testing.synthetic_serve import Finish, ServeScenario
+from tests.generators.synthetic_serve import Finish, ServeScenario
 from tests.server.test_pipeline import run
 from tools.replay.ball_sprites import ball_sprites
 from tools.replay.replay import build_replay

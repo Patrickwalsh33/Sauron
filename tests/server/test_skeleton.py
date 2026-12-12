@@ -5,9 +5,10 @@ import unittest
 
 import numpy as np
 
+from lib.ballistics import NANOSECONDS_PER_SECOND
+from lib.camera import planned_cameras
 from lib.contracts import CameraId, Joint, Keypoints2D, Skeleton3D
 from lib.geometry import project
-from lib.testing.synthetic_serve import NANOSECONDS_PER_SECOND, planned_cameras
 from server.fuse.skeleton import (
     interpolate_keypoints,
     skeleton_at,

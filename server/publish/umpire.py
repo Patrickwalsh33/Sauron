@@ -1,133 +1,225 @@
-"""Stage 8 publish: push each new verdict to the umpire screen (architecture §7 stage 8, §9, #35).
+"""Serve the umpire screen, verdict events and live camera controls.
 
-    python main.py umpire --serves data/serves --port 8000
-then open http://<server>:8000 on the umpire's screen.
-
-The pipeline already saves every serve as <serves>/<serve_id>/serve.json (store.py). This
-watches that folder and pushes each new verdict to every open screen, so it needs no hook into
-the pipeline and also works for serves re-run offline.
-
-ponytail: Server-Sent Events, not a WebSocket. The push is one way (server to screen), SSE is
-plain HTTP from the standard library, and the browser's EventSource reconnects by itself. Swap in
-a WebSocket if the screen ever has to send something back.
-ponytail: polls the folder every poll_s (0.25 s), well inside the 2 s done-when; inotify if not.
+/cameras/<side>/live.mjpg is the live picture; ?lens adds the lens guide, ?ball marks the ball
+found by server/detect/live_ball.py, ?pose draws the player's skeleton; ?ball&pose draws both.
 """
 
 import argparse
 import json
+import mimetypes
 import pathlib
+import re
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+from lib.config import load_judge_config
+from server.calib.live import Calibration
+from server.detect import live_ball
+from server.detect.live import LiveDetectors
+from server.ingest import control
+from server.ingest.feeds import small
+from server.publish.live_judge import LiveJudge, session_judge_maker
+from server.publish.live_pose import pose_overlay
 from server.publish.store import SERVE_FILE
+from server.publish.verdicts import Verdicts as Verdicts
 
-PAGE = pathlib.Path(__file__).with_name("umpire.html")
+UI = pathlib.Path(__file__).resolve().parents[2] / "ui"  # the umpire screens, served as they are
 HEARTBEAT_S = 15  # a comment line now and then, so a closed screen is noticed and dropped
 
 
-class Verdicts:
-    """Finds new serve.json files and hands each verdict to every waiting screen."""
+LIVE = re.compile(r"/cameras/(left|right)/live\.mjpg")
+LENS = re.compile(r"/calibration/lens/(left|right)")
+LENS_ACTIONS = {"start", "calibrate", "reset"}
+LIVE_DETECTORS = {"ball": live_ball.start}
+# Pose first: it finds the player on the clean picture, before the others draw on it.
+OVERLAYS = ("pose", *LIVE_DETECTORS, "lens")
 
-    def __init__(self, serves: pathlib.Path):
-        self.serves = pathlib.Path(serves)
-        self.seen: dict[pathlib.Path, float] = {}
-        self.messages: list[dict] = []  # every verdict published since start-up, in order
-        self.changed = threading.Condition()
-        self.scan(publish=False)  # serves already on disk are history, not news...
-        if self.seen:  # ...but a screen opened now should still show the latest one
-            latest = max(self.seen, key=self.seen.get)
-            message = self.read(latest)
-            if message:
-                self.messages.append(message)
 
-    def read(self, path: pathlib.Path) -> dict | None:
+class UmpireHandler(BaseHTTPRequestHandler):
+    calibration: Calibration
+    verdicts: Verdicts
+    detectors: LiveDetectors
+    live_judge: LiveJudge
+
+    def do_GET(self):
+        path = self.path.split("?", 1)[0]
+        if path == "/events":
+            return self.events()
+        if path == "/calibration":
+            return self.send_json(self.calibration.snapshot())
+        if path == "/status":
+            return self.send_json(self.calibration.feeds.status())
+        if match := LIVE.fullmatch(path):
+            return self.live(match[1], self.path.partition("?")[2].split("&"))
+        if path == "/cameras/mode":
+            return self.send_json({"cameras": control.ask_all(self.calibration.feeds.streams)})
+        if path == "/watching":  # armed by Ready: judging the next serve
+            return self.send_json({"watching": self.live_judge.is_armed})
+        return self.ui_file()
+
+    def do_POST(self):
+        path = self.path.split("?", 1)[0]
         try:
-            serve = json.loads(path.read_text())
-        except (OSError, json.JSONDecodeError):  # still being written: try again next poll
-            return None
-        return {
-            "serve_id": serve["serve_id"],
-            "folder": path.parent.name,
-            "verdict": serve["verdict"],
-            "saved_s": path.stat().st_mtime,
-        }
+            length = int(self.headers.get("Content-Length") or 0)
+            body = json.loads(self.rfile.read(length) or b"{}")
+        except ValueError:
+            body = None
+        if not isinstance(body, dict):
+            return self.send_error(400, "send a JSON object")
+        if path == "/cameras/mode":  # every Pi: calibrate (auto exposure) or game (pinned)
+            if body.get("mode") not in control.MODES:
+                return self.send_error(400, f"mode must be one of {list(control.MODES)}")
+            return self.send_json(
+                {"cameras": control.ask_all(self.calibration.feeds.streams, body["mode"])}
+            )
+        if path == "/watching":
+            if not isinstance(body.get("watching"), bool):
+                return self.send_error(400, "watching must be true or false")
+            if body["watching"]:
+                self.live_judge.arm()
+            else:
+                self.live_judge.disarm()
+            return self.send_json({"watching": self.live_judge.is_armed})
+        if path == "/calibration/position":  # walk, check the proposed layout, save it
+            self.calibration.position.act(body.get("action"), body.get("height_cm"))
+            return self.send_json(self.calibration.position.snapshot())
+        match = LENS.fullmatch(path)
+        if not match:
+            return self.send_error(404)
+        action = body.get("action")
+        if action not in LENS_ACTIONS:
+            return self.send_error(400, f"action must be one of {sorted(LENS_ACTIONS)}")
+        return self.send_json(self.calibration.act(match[1], action))
 
-    def scan(self, publish=True) -> int:
-        """Publish verdicts from new or rewritten serve.json files. Returns how many."""
-        found = 0
-        for path in sorted(self.serves.glob(f"*/{SERVE_FILE}")):
-            mtime = path.stat().st_mtime
-            if self.seen.get(path) == mtime:
-                continue
-            message = self.read(path) if publish else None
-            if publish and message is None:
-                continue  # half-written; not marked seen, so the next scan retries it
-            self.seen[path] = mtime
-            if message:
-                with self.changed:
-                    self.messages.append(message)
-                    self.changed.notify_all()
-                found += 1
-        return found
+    def send_json(self, value):
+        body = json.dumps(value).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-cache")
+        self.end_headers()
+        self.wfile.write(body)
 
-    def watch(self, poll_s: float):
-        while True:
-            time.sleep(poll_s)
-            if self.serves.exists():
-                self.scan()
+    def overlay(self, side, views):
+        """The live picture with each overlay asked for, in OVERLAYS order; None for none."""
+        layers = [self.layer(side, view) for view in OVERLAYS if view in views]
+
+        def draw(image):
+            picture = small(image)  # one resize; every overlay draws on this screen picture
+            for layer in layers:
+                picture = layer(image, picture)
+            return picture
+
+        return draw if layers else None
+
+    def layer(self, side, view):
+        """One overlay: the lens guide, a detector's findings or the skeleton."""
+        if view == "lens":
+            return self.calibration.sessions[side].overlay
+        if view == "pose":
+            return pose_overlay(side)
+        return self.detectors.overlay(view, side)
+
+    def live(self, side, views=()):
+        """MJPEG: the browser shows each JPEG part in place of the last, in a plain <img>.
+        404 until that camera has sent a picture, so the screen says what it waits for;
+        503 when the detector asked for cannot start (its model or weights are missing)."""
+        if not self.calibration.feeds.has_picture(side):
+            return self.send_error(404)
+        try:
+            draw = self.overlay(side, views)
+        except (OSError, ImportError, RuntimeError) as error:  # a model or its weights missing
+            return self.send_error(503, str(error))
+        self.send_response(200)
+        self.send_header("Content-Type", "multipart/x-mixed-replace; boundary=frame")
+        self.send_header("Cache-Control", "no-cache")
+        self.end_headers()
+        try:
+            for jpeg in self.calibration.feeds.jpegs(side, draw):
+                if jpeg is None:  # no picture for a while: an empty write finds a closed screen
+                    self.wfile.write(b"\r\n")
+                else:
+                    self.wfile.write(b"--frame\r\nContent-Type: image/jpeg\r\n")
+                    self.wfile.write(f"Content-Length: {len(jpeg)}\r\n\r\n".encode())
+                    self.wfile.write(jpeg + b"\r\n")
+                self.wfile.flush()
+        except (BrokenPipeError, ConnectionResetError):
+            pass  # screen closed or moved to another page
+
+    def ui_file(self):
+        name = self.path.split("?", 1)[0].lstrip("/") or "index.html"
+        path = (UI / name).resolve()
+        if not path.is_relative_to(UI) or not path.is_file():  # nothing outside ui/ is served
+            return self.send_error(404)
+        body = path.read_bytes()
+        self.send_response(200)
+        kind = mimetypes.guess_type(path.name)[0] or "application/octet-stream"
+        self.send_header("Content-Type", kind)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-cache")  # screens pick up a new version on reload
+        self.end_headers()
+        self.wfile.write(body)
+        return None
+
+    def events(self):
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream")
+        self.send_header("Cache-Control", "no-cache")
+        self.end_headers()
+        with self.verdicts.changed:
+            sent = max(0, len(self.verdicts.messages) - 1)  # start from the latest verdict
+        try:
+            while True:
+                with self.verdicts.changed:
+                    self.verdicts.changed.wait_for(
+                        lambda n=sent: len(self.verdicts.messages) > n, timeout=HEARTBEAT_S
+                    )
+                    new = self.verdicts.messages[sent:]
+                for message in new:
+                    self.wfile.write(f"data: {json.dumps(message)}\n\n".encode())
+                if not new:
+                    self.wfile.write(b": heartbeat\n\n")
+                self.wfile.flush()
+                sent += len(new)
+        except (BrokenPipeError, ConnectionResetError):
+            pass  # screen closed or reloaded
+
+    def log_message(self, *args):
+        pass  # one line per request would bury the verdicts
 
 
-def make_handler(verdicts: Verdicts):
-    class Handler(BaseHTTPRequestHandler):
-        def do_GET(self):
-            if self.path == "/events":
-                return self.events()
-            if self.path in ("/", "/index.html"):
-                body = PAGE.read_bytes()
-                self.send_response(200)
-                self.send_header("Content-Type", "text/html; charset=utf-8")
-                self.send_header("Content-Length", str(len(body)))
-                self.end_headers()
-                self.wfile.write(body)
-                return None
-            self.send_error(404)
-            return None
+def make_handler(verdicts: Verdicts, calibration: Calibration, sessions: pathlib.Path):
+    class Handler(UmpireHandler):
+        pass
 
-        def events(self):
-            self.send_response(200)
-            self.send_header("Content-Type", "text/event-stream")
-            self.send_header("Cache-Control", "no-cache")
-            self.end_headers()
-            with verdicts.changed:
-                sent = max(0, len(verdicts.messages) - 1)  # start from the latest verdict
-            try:
-                while True:
-                    with verdicts.changed:
-                        verdicts.changed.wait_for(
-                            lambda n=sent: len(verdicts.messages) > n, timeout=HEARTBEAT_S
-                        )
-                        new = verdicts.messages[sent:]
-                    for message in new:
-                        self.wfile.write(f"data: {json.dumps(message)}\n\n".encode())
-                    if not new:
-                        self.wfile.write(b": heartbeat\n\n")
-                    self.wfile.flush()
-                    sent += len(new)
-            except (BrokenPipeError, ConnectionResetError):
-                pass  # screen closed or reloaded
-
-        def log_message(self, *args):
-            pass  # one line per request would bury the verdicts
-
+    Handler.verdicts = verdicts
+    Handler.calibration = calibration
+    Handler.detectors = LiveDetectors(calibration.feeds, LIVE_DETECTORS)
+    config = load_judge_config()
+    Handler.live_judge = LiveJudge(
+        calibration.feeds,
+        lambda: Handler.detectors.start("ball"),
+        session_judge_maker(config),
+        config,
+        sessions,
+        verdicts.serves,
+    )
     return Handler
 
 
-def serve(serves: pathlib.Path, port: int, poll_s: float = 0.25) -> ThreadingHTTPServer:
+def serve(
+    serves: pathlib.Path,
+    port: int,
+    poll_s: float = 0.25,
+    calibration: Calibration | None = None,
+    sessions: pathlib.Path = pathlib.Path("data/sessions"),
+) -> ThreadingHTTPServer:
     """Start the umpire server in background threads; returns it (server_address has the port)."""
     verdicts = Verdicts(serves)
     threading.Thread(target=verdicts.watch, args=(poll_s,), daemon=True).start()
-    server = ThreadingHTTPServer(("", port), make_handler(verdicts))
+    calibration = calibration or Calibration()
+    server = ThreadingHTTPServer(("", port), make_handler(verdicts, calibration, sessions))
     server.daemon_threads = True
     threading.Thread(target=server.serve_forever, daemon=True).start()
     return server
@@ -137,8 +229,15 @@ def main():
     p = argparse.ArgumentParser(description="Stage 8: push each new verdict to the umpire screen")
     p.add_argument("--serves", type=pathlib.Path, default=pathlib.Path("data/serves"))
     p.add_argument("--port", type=int, default=8000)
+    p.add_argument(
+        "--cameras",
+        nargs="*",
+        default=[],
+        metavar="SOURCE",
+        help="Pi streams (tcp://<pi>:5555) or recordings (<camera>.jsonl, looped)",
+    )
     args = p.parse_args()
-    server = serve(args.serves, args.port)
+    server = serve(args.serves, args.port, calibration=Calibration(args.cameras))
     print(f"umpire screen on http://<this machine>:{server.server_address[1]}  (Ctrl-C to stop)")
     print(f"watching {args.serves}/*/{SERVE_FILE}")
     try:

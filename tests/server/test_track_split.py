@@ -3,23 +3,23 @@
 import unittest
 from dataclasses import replace
 
+from lib.camera import planned_cameras
 from lib.config import BallFitSettings, TrackSplitSettings
 from lib.contracts import CameraId, SegmentKind
-from lib.testing.synthetic_serve import (
+from server.fuse.track_split import BreakKind, split_track
+from tests.generators.synthetic_serve import (
     CaptureSettings,
     Finish,
     ServeScenario,
     make_synthetic_serve,
-    planned_cameras,
 )
-from server.fuse.track_split import BreakKind, split_track
 
 FIT_SETTINGS = BallFitSettings(max_reprojection_error_px=8.0)
 SPLIT_SETTINGS = TrackSplitSettings(
     min_detections_to_start_segment=6,
     consecutive_misses_for_break=2,
     max_bounce_height_m=0.15,
-    min_hit_speed_toward_net_m_per_s=8.0,
+    min_hit_speed_gain_m_per_s=8.0,
 )
 WIDE_LENS_FOCAL_LENGTH_PX = 525.0
 WIDE_LENS = CaptureSettings(focal_length_px=WIDE_LENS_FOCAL_LENGTH_PX)

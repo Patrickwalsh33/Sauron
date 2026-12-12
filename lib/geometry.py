@@ -40,3 +40,15 @@ def triangulate(
     _, _, right_singular_vectors = np.linalg.svd(np.array(rows))
     homogeneous_point = right_singular_vectors[-1]
     return homogeneous_point[:3] / homogeneous_point[3]
+
+
+def distance_to_sight_line_m(
+    camera_projection: np.ndarray, pixel: tuple[float, float], world_point_m: np.ndarray
+) -> float:
+    """Return how far a world point is from the line of sight through an undistorted pixel."""
+    intrinsics_times_rotation, translation_term = camera_projection[:, :3], camera_projection[:, 3]
+    camera_centre_m = -np.linalg.solve(intrinsics_times_rotation, translation_term)
+    direction = np.linalg.solve(intrinsics_times_rotation, np.array([pixel[0], pixel[1], 1.0]))
+    direction /= np.linalg.norm(direction)
+    offset_m = np.asarray(world_point_m) - camera_centre_m
+    return float(np.linalg.norm(offset_m - (offset_m @ direction) * direction))
