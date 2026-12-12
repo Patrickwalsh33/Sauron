@@ -39,8 +39,12 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 CAMERA_IDS = ("side_left", "side_right")
 
 
-def load_config(path=ROOT / "config" / "node.yaml"):
-    return yaml.safe_load(pathlib.Path(path).read_text())
+def load_config(path=ROOT / "config" / "node.yaml", camera_id=None):
+    """The node settings; with camera_id, that camera's own controls replace the shared ones."""
+    config = yaml.safe_load(pathlib.Path(path).read_text())
+    if camera_id is not None:
+        config["controls"] |= config["cameras"][camera_id]
+    return config
 
 
 def frame_duration_us(fps):
@@ -49,14 +53,14 @@ def frame_duration_us(fps):
 
 def camera_controls(cfg):
     """libcamera controls that pin every automatic setting, so frames stay consistent."""
-    c = cfg["controls"]
+    pinned = cfg["controls"]
     duration = frame_duration_us(cfg["sensor"]["fps"])
     return {
         "AeEnable": False,
         "AwbEnable": False,
-        "ExposureTime": c["exposure_us"],
-        "AnalogueGain": c["analogue_gain"],
-        "ColourGains": tuple(c["colour_gains"]),
+        "ExposureTime": pinned["exposure_us"],
+        "AnalogueGain": pinned["analogue_gain"],
+        "ColourGains": tuple(pinned["colour_gains"]),
         "FrameDurationLimits": (duration, duration),
     }
 
@@ -299,7 +303,7 @@ def main():
     p.add_argument("--auto", action="store_true", help="print AE/AWB values and exit")
     p.add_argument("--publish", metavar="ENDPOINT", help="stream frames, e.g. tcp://*:5555")
     args = p.parse_args()
-    cfg = load_config(args.config)
+    cfg = load_config(args.config, args.camera_id)
 
     from picamera2 import Picamera2
     from picamera2.encoders import H264Encoder

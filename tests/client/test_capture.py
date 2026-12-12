@@ -18,7 +18,7 @@ from client.capture import (
     load_config,
 )
 
-CFG = load_config()
+CFG = load_config(camera_id="side_left")
 GAP = CFG["check"]["gap_factor"]
 OV5647_US = 21712  # what the sensor actually runs at when asked for 46 fps (measured on the Pi)
 
@@ -40,6 +40,13 @@ class ControlsTest(unittest.TestCase):
         self.assertFalse(c["AwbEnable"])
         self.assertEqual(c["FrameDurationLimits"], (21739, 21739))  # 1/46 s
         self.assertEqual(c["ExposureTime"], CFG["controls"]["exposure_us"])
+
+    def test_each_camera_gets_its_own_colour_gains(self):
+        left = camera_controls(load_config(camera_id="side_left"))
+        right = camera_controls(load_config(camera_id="side_right"))
+        self.assertEqual(left["ColourGains"], (1.318, 1.753))
+        self.assertEqual(right["ColourGains"], (1.247, 1.770))
+        self.assertEqual(left["ExposureTime"], right["ExposureTime"])  # shared settings stay shared
 
 
 class FrameStatsTest(unittest.TestCase):
