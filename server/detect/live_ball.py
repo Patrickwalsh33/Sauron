@@ -10,7 +10,7 @@ from lib.contracts import BallDetection2D
 from server.detect.live import LiveDetector
 from server.ingest.feeds import CameraFeeds
 
-WEIGHTS = CONFIG_DIR.parent / "data" / "models" / "wasb_finetuned_kitchen.pth.tar"
+WEIGHTS = CONFIG_DIR.parent / "data" / "models" / "wasb_finetuned.pth.tar"
 MIN_SCORE = 0.9  # heatmap peak below this is not a ball; the fine-tuned model is cleanest here
 YELLOW = (40, 240, 200)  # BGR
 MARK_RADIUS_PX = 16
@@ -32,7 +32,7 @@ def start(feeds: CameraFeeds) -> LiveDetector:
 
     if not WEIGHTS.exists():  # data/ is not in git: each machine downloads the weights once
         raise FileNotFoundError(
-            f"WASB weights not found at {WEIGHTS} (WASB fine-tuned on our labelled clip)"
+            f"WASB weights not found at {WEIGHTS} (WASB fine-tuned on our labelled clips)"
         )
     device = fastest_torch_device()
 
