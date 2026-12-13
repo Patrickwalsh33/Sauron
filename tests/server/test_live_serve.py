@@ -35,7 +35,7 @@ class LiveServeTest(unittest.TestCase):
         self.assertEqual(serve.ball_state(), State.STRUCK)
         self.assertTrue(serve.is_over(later_s + CONFIG.live_serve.seconds_after_hit + 0.01))
         start_ns, end_ns = serve.window({LEFT: 0, RIGHT: 1_000_000})[RIGHT]
-        self.assertEqual(end_ns - start_ns, 1_500_000_000)
+        self.assertEqual(end_ns - start_ns, 1_800_000_000)  # 1.2 s before the hit, 0.6 after
         self.assertEqual(start_ns, serve.hit.t_ns - 1_200_000_000 - 1_000_000)  # right's clock
 
     def test_a_ball_dropped_and_rolling_away_is_never_judged(self):

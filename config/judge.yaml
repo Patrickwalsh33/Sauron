@@ -23,7 +23,7 @@ live_serve:
   # The hit (serve_machine below) ends the serve at once, and only the stretch around it is
   # judged. No hit: nothing is judged.
   seconds_before_hit: 1.2
-  seconds_after_hit: 0.3
+  seconds_after_hit: 0.6   # margin: a trigger at the bounce cut out the real hit at 0.3
 
 ball_detection:
   # OpenCV HSV, hue 0-179. A first guess at ball yellow; tune on the dev clips (#17).

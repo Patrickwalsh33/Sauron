@@ -180,6 +180,12 @@ class ServeMachineTest(unittest.TestCase):
             sim.frames[i] = (1096.0, 395.0)
         self.assert_contact_at_hit(run(sim), sim)
 
+    def test_a_ball_tossed_up_first_is_not_hit_at_its_bounce(self):
+        sim = Sim().throw(-1380)  # first seen already going up: tossed from the hand
+        sim.fly_until(lambda each: each.dv > 0)
+        sim.bounce_then_rise_to(681).hit(-1150, -1610)
+        self.assert_contact_at_hit(run(sim), sim)
+
     def test_a_dribble_is_not_a_serve(self):
         sim = Sim().hold(20).bounce_then_rise_to(760)
         sim.du = sim.dv = 0.0

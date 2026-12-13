@@ -386,8 +386,15 @@ class ServeMachine:
         )
 
     def near_floor(self, sighting: Sighting) -> bool:
-        """Is this low point another bounce rather than a racket contact?"""
-        return self.bounce_v is not None and sighting.v >= self.bounce_v - self.settings.rebounce_px
+        """Is this low point another bounce rather than a racket contact?
+
+        With the floor not seen yet (the ball was first seen rising), the lowest point so far is
+        it: a ball lifted or tossed up before the serve looked like one rising off a missed
+        bounce, and its real bounce was then called the hit, live too early (2026-12-13).
+        """
+        if self.bounce_v is None:
+            return sighting.v >= max(each.v for each in self.path)
+        return sighting.v >= self.bounce_v - self.settings.rebounce_px
 
     def left_picture(self, sighting: Sighting) -> bool:
         s, edge = self.settings, self.settings.edge_px
