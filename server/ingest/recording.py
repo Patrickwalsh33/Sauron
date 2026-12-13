@@ -6,7 +6,7 @@ from collections.abc import Iterator
 
 from lib.contracts import FrameHeader, FrameMessage
 
-HEADER_FIELDS = [field.name for field in dataclasses.fields(FrameHeader)]
+HEADER_FIELDS = [field.name for field in dataclasses.fields(FrameHeader)]  # older ones lack some
 
 
 def replay(session: pathlib.Path) -> Iterator[FrameMessage]:
@@ -33,7 +33,7 @@ def _read_recording(jsonl: pathlib.Path) -> Iterator[tuple[int, FrameMessage]]:
             payload = h264.read(saved["size"])
             if saved["sensor_timestamp_ns"] is None:  # Pi frame with no metadata: skip it
                 continue
-            header = FrameHeader.from_dict({k: saved[k] for k in HEADER_FIELDS})
+            header = FrameHeader.from_dict({k: saved[k] for k in HEADER_FIELDS if k in saved})
             yield saved.get("arrival", header.sensor_timestamp_ns), FrameMessage(header, payload)
 
 
