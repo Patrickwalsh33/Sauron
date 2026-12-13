@@ -132,6 +132,7 @@ class ServeMachine:
     pending: tuple | None = None  # (contact Sighting, evidence) waiting for post_hit_s
     struck_frame: int | None = None
     t0_ns: int | None = None
+    jumped_to: tuple | None = None  # (frame, u, v): a sighting too far from the last, unconfirmed
 
     # --- feeding ---------------------------------------------------------------------------
 
@@ -178,6 +179,8 @@ class ServeMachine:
         s = self.settings
         self.frame = frame
         seen = previous = None
+        if uv is not None and self.is_jump(frame, uv):
+            uv = None  # another candidate, not the ball moving: treated as not seen
         if uv is not None:
             previous = self.recent[-1] if self.recent else None
             seen = Sighting(frame, t_ns, float(uv[0]), float(uv[1]))
@@ -249,9 +252,12 @@ class ServeMachine:
                 missed = any(each.missed > 0 for each in [*before, seen])
                 self.bounced_at(lowest, inferred=missed, v=lowest.v)
                 return None
+            # Every sighting a strike is judged from comes after the settle: at the bounce the
+            # ball's own curve looked like a hit, 43-109 ms after it (2026-12-13).
+            judged_from = min([*before, previous], key=lambda each: each.frame)
             settled = (
                 self.state == State.DROPPED
-                or seen.frame - self.bounce.frame > s.bounce_settle_frames
+                or judged_from.frame - self.bounce.frame > s.bounce_settle_frames
             )
             if self.state == State.BOUNCED and settled:
                 if (
@@ -323,6 +329,28 @@ class ServeMachine:
         return hit
 
     # --- tests on the recent sightings -----------------------------------------------------
+
+    def is_jump(self, frame: int, uv) -> bool:
+        """True if uv is further from the last sighting than the ball can move. Before the drop,
+        two such sightings that agree mean the ball is over there, and the watch starts over from
+        them; in flight they are only ignored, so a second spot (a lamp) can't end a serve."""
+        s = self.settings
+        last = self.recent[-1] if self.recent else None
+        if last is None:
+            return False
+        frames = max(frame - last.frame, 1)
+        if math.dist((last.u, last.v), uv) <= s.max_step_px * frames:
+            self.jumped_to = None
+            return False
+        jumped, self.jumped_to = self.jumped_to, (frame, float(uv[0]), float(uv[1]))
+        if jumped is not None and self.state in (State.IDLE, State.HELD):
+            since = max(frame - jumped[0], 1)
+            if math.dist(jumped[1:], uv) <= s.max_step_px * since:
+                self.recent.clear()  # the ball is over there: what came before was elsewhere
+                self.cancel()
+                self.jumped_to = None
+                return False
+        return True
 
     def is_dropping(self) -> bool:
         """The last drop_frames sightings fall faster than drop_min_px_s, speeding up."""
@@ -432,8 +460,14 @@ class ServeMachine:
         reach = s.refine_frames + 2 * s.kick_min_points
         path = [each for each in self.after_bounce() if abs(each.frame - contact.frame) <= reach]
         after = sum(each.frame > contact.frame for each in path)
-        if after < s.kick_min_points or len(path) - after < s.kick_min_points:
-            return contact, evidence  # too few sightings to fit: trust the trigger
+        if len(path) - after < s.kick_min_points:
+            # Too soon after the bounce to fit the flight in: the bounce's own curve, called a hit
+            # 43-109 ms after it on 4 of 7 serves (2026-12-13). Keep watching.
+            self.state = State.BOUNCED
+            self.pending = None
+            return None
+        if after < s.kick_min_points:
+            return contact, evidence  # the ball left soon after: nothing to fit, trust the trigger
         kick = find_kick(
             path,
             s.kick_min_points,

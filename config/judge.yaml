@@ -83,6 +83,8 @@ serve_machine:
   frames_per_s: 46.0
   image_width_px: 1296
   image_height_px: 972
+  max_step_px: 250          # the ball moves under ~200 px a frame (a hard hit ~170); further is the
+                            # detector jumping between candidates, read as a hit (2026-12-13)
   max_gap_frames: 5         # velocity is taken across at most this many missed frames (live sees ~1 in 3)
   held_max_px_s: 140        # held: slower than this...
   held_min_frames: 8        # ...for this many sightings

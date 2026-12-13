@@ -168,6 +168,18 @@ class ServeMachineTest(unittest.TestCase):
         # Live's contact is a frame or two off (~70 px at this speed); judging pins it.
         self.assert_contact_at_hit(run(sim, every=3), sim, frames=3, px=80)
 
+    def test_zipping_between_two_candidates_is_not_a_serve(self):
+        sim = Sim().hold(40)
+        lamp = (1096.0, 395.0)  # the detector flicks to a lamp and back, as after Ready
+        sim.frames = [lamp if i % 3 == 1 else each for i, each in enumerate(sim.frames)]
+        self.assertEqual(run(sim), [])
+
+    def test_a_flick_to_another_spot_mid_serve_is_ignored(self):
+        sim = Sim().hold(20).bounce_then_rise_to(728).hit(-1150, -1610)
+        for i in (24, 31, len(sim.frames) - 12):
+            sim.frames[i] = (1096.0, 395.0)
+        self.assert_contact_at_hit(run(sim), sim)
+
     def test_a_dribble_is_not_a_serve(self):
         sim = Sim().hold(20).bounce_then_rise_to(760)
         sim.du = sim.dv = 0.0

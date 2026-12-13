@@ -24,8 +24,10 @@ class MovingBall:
         self.path = [(100.0, 100.0 + 20.0 * call) for call in range(1, moving_calls + 1)]
         if is_hit and moving_calls:
             bottom = self.path[-1][1]
-            self.path += [(100.0, bottom - 40.0 * step) for step in (1, 2, 3)]  # bounced up
-            self.path += [(100.0 + 120.0 * step, bottom - 120.0) for step in (1, 2, 3)]  # hit
+            # bounced up, slowing, for long enough to fit its flight before the hit
+            rise = [bottom - 40.0 * step + 2.0 * step * step for step in range(1, 9)]
+            self.path += [(100.0, v) for v in rise]
+            self.path += [(100.0 + 120.0 * step, rise[-1]) for step in (1, 2, 3, 4, 5)]  # hit
 
     def latest(self, side):
         if side != "left" or self.calls >= len(self.path):
@@ -62,7 +64,7 @@ class LiveJudgeTest(unittest.TestCase):
             self.assertEqual(len(judged), 1)
             serve, session, existed = judged[0]
             self.assertTrue(existed)  # the video is there while the serve is judged
-            self.assertEqual(len(serve.moving), 15)  # the first sighting has nothing to move from
+            self.assertEqual(len(serve.moving), 22)  # the first sighting has nothing to move from
             self.assertFalse(session.exists())  # then binned: only the verdict stays
 
     def test_a_ball_moved_but_never_hit_is_not_judged(self):

@@ -34,6 +34,11 @@ def strike_time_ns(detections: list[BallDetection2D], config: JudgeConfig) -> in
     return watch_serve(detections, config.serve_machine).contact_ns()
 
 
+# A racket can't meet the ball this low: a "hit" here is a bounce read as one (0.07 m, called
+# LEGAL, 2026-12-13), so its height goes to the umpire.
+MIN_CONTACT_HEIGHT_M = 0.2
+
+
 def hit_decision(
     seen: ServeSeen,
     jump: VelocityJump | None,
@@ -106,6 +111,9 @@ def run_serve(
     log_jump(serve_id, jump, seen_hit_ns)
     agree_ns = round(config.serve_machine.contact_agree_s * NANOSECONDS_PER_SECOND)
     hit, contact = hit_decision(seen, jump, seen_hit_ns, agree_ns, at_seen_hit)
+    if contact is not None and contact.height_m < MIN_CONTACT_HEIGHT_M:
+        reason = f"UNCERTAIN the hit is at {contact.height_m:.2f} m, floor height: a bounce?"
+        hit, contact = HitDecision(hit.is_hit, [*hit.reasons, reason]), None
     body_at_contact = None
     if contact is not None:
         body_at_contact = skeleton_at(skeletons, contact.t_ns, max_frame_gap_ns)

@@ -188,6 +188,7 @@ class ServeMachineSettings(JsonRecord):
     image_width_px: int
     image_height_px: int
     max_gap_frames: int
+    max_step_px: float
     held_max_px_s: float
     held_min_frames: int
     held_lost_frames: int
