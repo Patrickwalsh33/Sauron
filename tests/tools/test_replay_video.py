@@ -17,7 +17,7 @@ from tools.replay.verdict_card import FPS, HELVETICA
 from tools.replay.video import (
     GAP_LABEL_FONT,
     camera_shot,
-    focus_point,
+    framing,
     render_frame,
     replay_time_s,
     video_timing,
@@ -92,18 +92,28 @@ class TimingTest(unittest.TestCase):
 class CameraTest(unittest.TestCase):
     def test_net_is_on_the_right_from_either_end(self):
         for replay in (replay_of(), rotated_to_far_half(replay_of())):
-            focus, timing = focus_point(replay), video_timing(replay)
-            shot = camera_shot(replay, timing, focus, timing.verdict_s)
+            frame, timing = framing(replay), video_timing(replay)
+            focus = frame.target
+            shot = camera_shot(replay, timing, frame, timing.verdict_s)
             toward_net = np.array([0.0, np.sign(replay.court.net.y_m - focus[1]), 0.0])
             self.assertGreater(shot.project(focus + toward_net)[0], shot.project(focus)[0])
 
     def test_contact_stays_well_inside_the_frame_once_zoomed_in(self):
         for replay in (replay_of(), rotated_to_far_half(replay_of())):
-            focus, timing = focus_point(replay), video_timing(replay)
-            shot = camera_shot(replay, timing, focus, timing.verdict_s)
+            timing = video_timing(replay)
+            shot = camera_shot(replay, timing, framing(replay), timing.verdict_s)
             right_px, down_px = shot.project(replay.contact.position)
             self.assertTrue(WIDTH * 0.2 < right_px < WIDTH * 0.8)
             self.assertTrue(HEIGHT * 0.2 < down_px < HEIGHT * 0.8)
+
+    def test_the_whole_body_at_the_strike_is_in_frame(self):
+        for replay in (replay_of(), rotated_to_far_half(replay_of())):
+            timing = video_timing(replay)
+            shot = camera_shot(replay, timing, framing(replay), timing.verdict_s)
+            joints = replay.body[replay.contact.index]
+            pixels = shot.project(list(joints.values()))
+            self.assertTrue((pixels[:, 0] > 0).all() and (pixels[:, 0] < WIDTH).all())
+            self.assertTrue((pixels[:, 1] > 0).all() and (pixels[:, 1] < HEIGHT).all())
 
 
 @unittest.skipUnless(HAS_FONTS, "the card uses macOS system fonts")

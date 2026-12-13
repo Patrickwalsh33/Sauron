@@ -147,6 +147,20 @@ class ReplayTest(unittest.TestCase):
         replay = build_replay(record, COURT, STEP_NS, MAX_GAP_NS)
         self.assertEqual(replay.times_s[0], 0.0)
         self.assertAlmostEqual(replay.times_s[replay.contact.index], replay.contact.time_s)
-        np.testing.assert_allclose(replay.contact.position, record.contact.position)
+        moved = replay.contact.position - record.contact.position
+        self.assertGreater(np.linalg.norm(moved), 0.0)  # placed on the drawn court like the rest
         self.assertEqual(len(replay.ball), len(replay.times_s))
         self.assertEqual(len(replay.body), len(replay.times_s))
+
+    def test_the_server_stands_behind_the_service_line_and_the_ball_leaves_for_the_net(self):
+        _, record = run()
+        replay = build_replay(record, COURT, STEP_NS, MAX_GAP_NS)
+        hips = [
+            np.mean([joints[Joint.LEFT_HIP], joints[Joint.RIGHT_HIP]], axis=0)
+            for joints in replay.body
+            if joints and Joint.LEFT_HIP in joints and Joint.RIGHT_HIP in joints
+        ]
+        self.assertTrue(0 < np.mean(hips, axis=0)[1] < COURT.service_line_y_m)
+        seen = [point for point in replay.ball if point is not None]
+        self.assertAlmostEqual(min(point[2] for point in seen), 0.033, delta=0.005)  # on the floor
+        self.assertGreater(seen[-1][1], seen[0][1])  # towards the net

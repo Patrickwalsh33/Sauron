@@ -6,7 +6,7 @@ import numpy as np
 
 from lib.ballistics import NANOSECONDS_PER_SECOND
 from lib.config import HitRuleSettings
-from lib.contracts import CameraId, Joint, Skeleton3D
+from lib.contracts import CameraId, Joint, SegmentKind, Skeleton3D
 from server.contact.flight_rules import free_flight_rule, height_rule
 from server.contact.flight_rules import has_lost_frames as has_lost_frames
 from server.contact.rule_results import HitDecision, RuleResult, RuleStatus
@@ -34,6 +34,14 @@ def no_hit_result() -> RuleResult:
         "no strike after a bounce: no post-bounce flight ends with the ball leaving its path "
         "sharply (missed swing, catch or lost track)",
     )
+
+
+def break_before_post_bounce(track: TrackSplit, index: int) -> TrackBreak | None:
+    """Return the break that started the post-bounce flight at index, going back over the
+    scraps it was seen in (consecutive post-bounce flights)."""
+    while index > 0 and track.segments[index - 1].segment.kind is SegmentKind.POST_BOUNCE:
+        index -= 1
+    return track.breaks[index - 1] if index > 0 else None
 
 
 def bounce_rule(bounce: TrackBreak | None) -> RuleResult:
@@ -135,7 +143,7 @@ def hit_rule_results(
     index = strike.post_bounce_index
     post_bounce_end_ns = track.segments[index].segment.t_end_ns
     return [
-        bounce_rule(track.breaks[index - 1]),
+        bounce_rule(break_before_post_bounce(track, index)),
         free_flight_rule(
             post_bounce_end_ns, strike.first_detection_after_ns, settings, frame_times_ns
         ),

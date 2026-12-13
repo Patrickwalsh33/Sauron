@@ -18,6 +18,12 @@ from lib.geometry import project
 from server.fuse.ballistic_fit import BallFit, fit_ballistic_segment, has_enough_views
 
 Z_AXIS = 2
+# A break with the ball carrying on along the last real flight's curve is bad sightings, not a
+# new flight: this soon after, and its velocity this close to that curve's. A real flight has at
+# least this many sightings; fewer is a scrap of bad sightings fitted on its own.
+SAME_FLIGHT_MIN_INLIERS = 12
+SAME_FLIGHT_GAP_NS = 150_000_000
+SAME_FLIGHT_SPEED_CHANGE_M_PER_S = 3.0
 
 
 class BreakKind(StrEnum):
@@ -148,6 +154,28 @@ def classify_break(
     return TrackBreak(kind=kind, t_ns=t_ns, position=position)
 
 
+def is_same_flight(earlier: BallFit, later: BallFit) -> bool:
+    """True when the later flight carries straight on from the earlier curve's path."""
+    start_ns = later.segment.t_start_ns
+    if start_ns - earlier.segment.t_end_ns > SAME_FLIGHT_GAP_NS:
+        return False
+    change = velocity_at(later.segment, start_ns) - velocity_at(earlier.segment, start_ns)
+    return float(np.linalg.norm(change)) <= SAME_FLIGHT_SPEED_CHANGE_M_PER_S
+
+
+def flight_kind(segments: list[BallFit], fit: BallFit, track_break: TrackBreak) -> SegmentKind:
+    """Label a new flight by the break before it. An unexplained break keeps the earlier label
+    after the bounce (until a hit or bounce: the post-bounce ball is often seen in scraps), or
+    when the ball carries straight on along the last real flight."""
+    kind = FLIGHT_KIND_AFTER_BREAK[track_break.kind]
+    if track_break.kind is not BreakKind.OTHER:
+        return kind
+    if segments[-1].segment.kind is SegmentKind.POST_BOUNCE:
+        return SegmentKind.POST_BOUNCE
+    real = [each for each in segments if len(each.inliers) >= SAME_FLIGHT_MIN_INLIERS]
+    return real[-1].segment.kind if real and is_same_flight(real[-1], fit) else kind
+
+
 def split_track(
     detections: list[BallDetection2D],
     projections: dict[CameraId, np.ndarray],
@@ -171,7 +199,7 @@ def split_track(
         if segments:
             track_break = classify_break(segments[-1].segment, fit.segment, split_settings)
             breaks.append(track_break)
-            kind = FLIGHT_KIND_AFTER_BREAK[track_break.kind]
+            kind = flight_kind(segments, fit, track_break)
             fit = replace(fit, segment=replace(fit.segment, kind=kind))
         segments.append(fit)
     return TrackSplit(segments=segments, breaks=breaks, unfitted_detections=unfitted + remaining)

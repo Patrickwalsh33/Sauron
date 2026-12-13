@@ -109,18 +109,21 @@ def strike_speed_m_per_s(
 ) -> float | None:
     """Return how sharply the ball's motion changed at the end of the flight at index.
 
-    From two sightings in one camera when there are any; otherwise from the outgoing flight,
-    when both cameras saw enough of it to fit. None when neither is available.
+    The larger of two measures: two sightings in one camera, and the outgoing flight when both
+    cameras saw enough of it to fit. The first sightings sit on the racket, still leaving the
+    path slowly, so they alone can miss a real strike. None when neither is available.
     """
     post_bounce = track.segments[index]
     later = detections_after(track, post_bounce.segment.t_end_ns)
     if not later:
         return None
-    separation_speed = separation_speed_m_per_s(post_bounce, later, projections, settings)
-    if separation_speed is not None:
-        return separation_speed
     outgoing = outgoing_flight(track, index)
-    return None if outgoing is None else speed_gain_m_per_s(post_bounce, outgoing)
+    speeds = [
+        separation_speed_m_per_s(post_bounce, later, projections, settings),
+        None if outgoing is None else speed_gain_m_per_s(post_bounce, outgoing),
+    ]
+    measured = [speed for speed in speeds if speed is not None]
+    return max(measured) if measured else None
 
 
 def find_strike(
@@ -129,7 +132,10 @@ def find_strike(
     settings: HitRuleSettings,
     max_bounce_height_m: float,
 ) -> Strike | None:
-    """Return the first post-bounce flight that ends in a strike, or None if none does."""
+    """Return the post-bounce flight that ends in the sharpest strike, or None if none does.
+    The sharpest, not the first: after the bounce the ball is often seen in scraps, and a few bad
+    sightings mid-flight also bend the path a little."""
+    strikes = []
     for index, fit in enumerate(track.segments):
         is_post_bounce = fit.segment.kind is SegmentKind.POST_BOUNCE
         if not is_post_bounce or ends_on_the_floor(track, index, max_bounce_height_m):
@@ -139,5 +145,5 @@ def find_strike(
             first_after_ns = detections_after(track, fit.segment.t_end_ns)[0].t_ns
             t_ns = (fit.segment.t_end_ns + first_after_ns) // 2
             hit_break = TrackBreak(BreakKind.HIT, t_ns, position_at(fit.segment, t_ns))
-            return Strike(index, hit_break, first_after_ns, speed)
-    return None
+            strikes.append(Strike(index, hit_break, first_after_ns, speed))
+    return max(strikes, key=lambda strike: strike.speed_change_m_per_s, default=None)

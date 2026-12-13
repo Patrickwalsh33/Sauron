@@ -105,6 +105,21 @@ class RunServeTest(unittest.TestCase):
         self.assertEqual(record.verdict.result, VerdictResult.NOT_A_SERVE)
         self.assertIsNone(record.contact)
 
+    def test_a_hit_seen_live_but_lost_by_one_camera_goes_to_the_umpire(self):
+        serve = make_synthetic_serve(ServeScenario(), WIDE_LENS)
+        hit_ns = serve.segments[-1].t_start_ns
+        # one camera loses the ball from the drop to the hit: the 3D track has no strike
+        detections = [
+            detection
+            for camera_id, found in serve.detections.items()
+            for detection in found
+            if camera_id is min(serve.detections) or detection.t_ns > hit_ns
+        ]
+        record = run_serve("serve-001", detections, [], projections(), CONFIG, None, hit_ns)
+        self.assertEqual(record.verdict.result, VerdictResult.UNCERTAIN, record.verdict.reasons)
+        lost = run_serve("serve-001", detections, [], projections(), CONFIG)
+        self.assertEqual(lost.verdict.result, VerdictResult.NOT_A_SERVE)
+
     def test_keeps_every_stage_output(self):
         _, record = run()
         self.assertGreater(len(record.detections), 0)

@@ -2,6 +2,7 @@
 frame rate, exposure and ping, and one JPEG of the picture that every screen watching shares."""
 
 import collections
+import logging
 import pathlib
 import threading
 import time
@@ -12,6 +13,8 @@ from server.ingest import control
 from server.ingest.ingest import frames_from, ingest, live
 from server.ingest.receiver import subscribe
 from server.ingest.recording import SessionRecorder
+
+log = logging.getLogger(__name__)
 
 SIDES = ("left", "right")
 FPS_WINDOW = 46  # frames behind the measured frame rate: about the last second
@@ -64,7 +67,11 @@ def fresh(messages):
         if skipping and (late or not is_keyframe(message.payload)):
             continue
         if late and not skipping:
-            print(f"{message.header.camera_id}: {behind_ms(message.header)} ms behind, skipping")
+            log.warning(
+                "%s: %s ms behind, skipping to a fresh keyframe",
+                message.header.camera_id,
+                behind_ms(message.header),
+            )
             skipping = True
             continue
         skipping = False

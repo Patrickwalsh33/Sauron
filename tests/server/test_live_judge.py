@@ -16,17 +16,22 @@ FRAME_NS = 21_739_130
 
 
 class MovingBall:
-    """Stands in for live WASB: the left camera sees a ball moving 20 px every call."""
+    """Stands in for live WASB: left sees a ball dropped, then bounced and hit (if asked)."""
 
-    def __init__(self, moving_calls: int):
+    def __init__(self, moving_calls: int, is_hit: bool = True):
         self.watched_at = {}
         self.calls, self.moving_calls = 0, moving_calls
+        self.path = [(100.0, 100.0 + 20.0 * call) for call in range(1, moving_calls + 1)]
+        if is_hit and moving_calls:
+            bottom = self.path[-1][1]
+            self.path += [(100.0, bottom - 10.0 * step) for step in (1, 2, 3)]  # rising slowly
+            self.path += [(100.0 + 120.0 * step, bottom - 30.0) for step in (1, 2, 3)]  # hit
 
     def latest(self, side):
-        if side != "left" or self.calls >= self.moving_calls:
+        if side != "left" or self.calls >= len(self.path):
             return None
+        uv = self.path[self.calls]
         self.calls += 1
-        uv = (100.0 + 20.0 * self.calls, 300.0)
         sighting = BallDetection2D(CameraId.SIDE_LEFT, self.calls * FRAME_NS, uv, 0.95, None)
         return Trail((sighting,), sighting.t_ns)
 
@@ -57,8 +62,20 @@ class LiveJudgeTest(unittest.TestCase):
             self.assertEqual(len(judged), 1)
             serve, session, existed = judged[0]
             self.assertTrue(existed)  # the video is there while the serve is judged
-            self.assertEqual(len(serve.moving), 9)  # the first sighting has nothing to move from
+            self.assertEqual(len(serve.moving), 15)  # the first sighting has nothing to move from
             self.assertFalse(session.exists())  # then binned: only the verdict stays
+
+    def test_a_ball_moved_but_never_hit_is_not_judged(self):
+        with tempfile.TemporaryDirectory() as folder:
+            judged = []
+            judge = live_judge(pathlib.Path(folder), MovingBall(10, is_hit=False), judged)
+            judge.arm()
+            time.sleep(1.5)  # longer than quiet_s: the moving ball is forgotten
+            self.assertTrue(judge.is_armed)  # still watching for the serve
+            judge.disarm()
+            wait_until_disarmed(judge)
+            time.sleep(0.05)  # let the watch thread write its files
+            self.assertEqual(judged, [])
 
     def test_cancel_judges_nothing_and_keeps_no_video(self):
         with tempfile.TemporaryDirectory() as folder:

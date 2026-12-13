@@ -6,6 +6,7 @@ found by server/detect/live_ball.py, ?pose draws the player's skeleton; ?ball&po
 
 import argparse
 import json
+import logging
 import mimetypes
 import pathlib
 import re
@@ -26,6 +27,8 @@ from server.publish.live_judge import LiveJudge, session_judge_maker
 from server.publish.live_pose import pose_overlay
 from server.publish.store import SERVE_FILE
 from server.publish.verdicts import Verdicts as Verdicts
+
+log = logging.getLogger(__name__)
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 UI = ROOT / "ui"  # the umpire screens, served as they are
@@ -88,6 +91,9 @@ class UmpireHandler(BaseHTTPRequestHandler):
         if path == "/watching":
             if not isinstance(body.get("watching"), bool):
                 return self.send_error(400, "watching must be true or false")
+            log.info(
+                "umpire: %s", "Ready (watching for a serve)" if body["watching"] else "Ready off"
+            )
             if body["watching"]:
                 self.live_judge.arm()
             else:
@@ -144,6 +150,7 @@ class UmpireHandler(BaseHTTPRequestHandler):
         try:
             draw = self.overlay(side, views)
         except (OSError, ImportError, RuntimeError) as error:  # a model or its weights missing
+            log.error("%s overlay cannot start: %s", side, error)
             return self.send_error(503, str(error))
         self.send_response(200)
         self.send_header("Content-Type", "multipart/x-mixed-replace; boundary=frame")
@@ -169,6 +176,7 @@ class UmpireHandler(BaseHTTPRequestHandler):
         try:
             body = clip_mp4(folder, side).read_bytes()
         except (OSError, KeyError, ValueError) as error:  # no frames, or a camera not set up
+            log.warning("%s: no %s clip: %s", serve_id, side, error)
             return self.send_error(404, str(error))
         return self.send_video(body)
 
@@ -184,11 +192,15 @@ class UmpireHandler(BaseHTTPRequestHandler):
         command = [sys.executable, str(ROOT / "main.py"), "replay-video", str(folder)]
         with render_lock:
             if not (folder / "replay.mp4").is_file():
+                log.info("%s: rendering the 3D replay", serve_id)
+                started_s = time.monotonic()
                 done = subprocess.run(command, cwd=ROOT, capture_output=True, text=True)
                 if done.returncode:
+                    log.error("%s: 3D replay failed:\n%s", serve_id, done.stderr.strip()[-2000:])
                     missing = "No module named 'PIL'" in done.stderr or "render-ball" in done.stderr
                     why = done.stderr.strip().splitlines()[-1] if done.stderr.strip() else "failed"
                     return self.send_error(503 if missing else 500, f"3D replay: {why}")
+                log.info("%s: 3D replay rendered in %.0f s", serve_id, time.monotonic() - started_s)
         return self.send_json({"ready": True})
 
     def send_video(self, body: bytes):
@@ -305,8 +317,10 @@ def main():
     )
     args = p.parse_args()
     server = serve(args.serves, args.port, calibration=Calibration(args.cameras))
-    print(f"umpire screen on http://<this machine>:{server.server_address[1]}  (Ctrl-C to stop)")
-    print(f"watching {args.serves}/*/{SERVE_FILE}")
+    log.info(
+        "umpire screen on http://<this machine>:%d  (Ctrl-C to stop)", server.server_address[1]
+    )
+    log.info("watching %s/*/%s", args.serves, SERVE_FILE)
     try:
         while True:
             time.sleep(1)

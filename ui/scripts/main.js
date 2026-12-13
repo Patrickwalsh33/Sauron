@@ -10,7 +10,7 @@ import { setupProgress } from "./checks.js";
 import { finalCall } from "./call.js";
 import { sendUmpireCall, watchServer } from "./feed.js";
 import { SOURCES, fetchJson, requestRender, setCameraMode, setWatching } from "./sources.js";
-import { dismissServe, loadDismissed, loadOverlays, loadServeNumber, loadServes, recordServe, saveOverlays, setUmpireCall } from "./store.js";
+import { dismissServe, loadDismissed, loadOverlays, loadReplaySpeed, loadServeNumber, loadServes, recordServe, saveOverlays, saveReplaySpeed, setUmpireCall } from "./store.js";
 import { drawModels } from "./models.js";
 import { fitStage } from "./stage.js";
 
@@ -29,7 +29,7 @@ function currentState() {
   const [route, side, serveId] = location.hash.slice(1).split("/").map(decodeURIComponent);
   return {
     route: Object.hasOwn(PAGES, route) ? route : "welcome", side: side || "left", serveId,
-    isLinked: app.link === "connected", isWatching: app.watching !== false, watchStage: app.watchStage, sightings: app.sightings, judged: app.judged, toJudge: app.toJudge, dismissed: loadDismissed(), serves: loadServes(), serveNumber: loadServeNumber(), overlays: loadOverlays(),
+    isLinked: app.link === "connected", isWatching: app.watching !== false, watchStage: app.watchStage, sightings: app.sightings, judged: app.judged, toJudge: app.toJudge, dismissed: loadDismissed(), serves: loadServes(), serveNumber: loadServeNumber(), overlays: loadOverlays(), replaySpeed: loadReplaySpeed(),
     status: app.status, serverPingMs: app.serverPingMs, calibration: app.calibration, progress: setupProgress(app.status, app.calibration), renders: app.renders,
     nowS: Date.now() / 1000,
   };
@@ -44,6 +44,7 @@ function draw() {
   PAGES[state.route].setup?.(page, state);
   menu.innerHTML = appMenu(MENU_ROUTE[state.route] ?? state.route);
   watchFeeds(page);
+  umpire.setReplaySpeed(page, state.replaySpeed);
   keepPlaying(playing);
   drawModels(page).finally(() => startStreams(page));
 }
@@ -137,6 +138,7 @@ page.addEventListener("click", (event) => {
   if (action === "reconnect") connect();
   if (action === "pause" || action === "resume") changeWatching(action === "resume");
   if (action === "overlay") switchOverlay(state.overlays, target.dataset.overlay, target.dataset.on === "true");
+  if (action === "replay-speed") { saveReplaySpeed(Number(target.dataset.speed)); umpire.setReplaySpeed(page, Number(target.dataset.speed)); }
   if (action === "start-game") startGame(); // the link itself goes on to the call screen
   if ((action === "dismiss" || action === "next-serve") && serve) putAwayVerdict(serve, action === "next-serve");
 });

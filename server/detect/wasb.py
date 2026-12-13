@@ -1,5 +1,10 @@
 """Stage 4 ball, WASB: a network that looks at 3 frames in a row and marks the ball in each.
 
+Only the middle frame's mark is kept: the fine-tuned network blurs the 3 together, so it marks
+the first frame up to a frame's travel ahead of the ball and the last one behind it. Live, that
+is one true sighting every 3rd frame (65 ms at 46 fps); the judge slides the 3 frames on one at a
+time instead, for a true sighting on every frame at 3 times the cost.
+
 Each frame is scaled (aspect kept, padded) to 512x288, the network gives one heatmap per frame,
 and the ball is the weighted centre of the strongest blob above the score threshold.
 """
@@ -15,6 +20,7 @@ from lib.contracts import BallDetection2D, CameraId, Frame
 from server.detect.wasb_network import FRAMES_IN, WasbNetwork
 
 FINETUNED_WEIGHTS = CONFIG_DIR.parent / "data" / "models" / "wasb_finetuned.pth.tar"
+MIDDLE = 1  # the one of the 3 heatmaps that marks the ball where it is
 MIN_SCORE = 0.9  # heatmap peak below this is not a ball; the fine-tuned model is cleanest here
 INPUT_WIDTH_PX = 512
 INPUT_HEIGHT_PX = 288
@@ -111,8 +117,11 @@ def window_starts(frame_count: int) -> list[int]:
 class WasbBallDetector:
     """BallDetector using the WASB network; each camera's frames are taken 3 at a time."""
 
-    def __init__(self, network: WasbNetwork, min_score: float, device: str):
+    def __init__(
+        self, network: WasbNetwork, min_score: float, device: str, is_every_frame: bool = False
+    ):
         self.network = network
+        self.is_every_frame = is_every_frame  # slide on one frame at a time, not 3
         self.min_score = min_score
         self.device = device
         self.dtype = next(network.parameters()).dtype  # float16 when the network was halved
@@ -129,14 +138,13 @@ class WasbBallDetector:
         height_px, width_px = frames[0].image.shape[:2]
         transform = input_transform(width_px, height_px)
         detections: list[BallDetection2D | None] = [None] * len(frames)
-        for start in window_starts(len(frames)):
+        starts = range(len(frames) - 2) if self.is_every_frame else window_starts(len(frames))
+        for start in starts:
             group = frames[start : start + FRAMES_IN]
-            for offset, heatmap in enumerate(self.heatmaps([f.image for f in group], transform)):
-                detection = detection_from_heatmap(
-                    group[offset], heatmap, transform, self.min_score
-                )
-                if detection is not None:
-                    detections[start + offset] = detection
+            heatmap = self.heatmaps([each.image for each in group], transform)[MIDDLE]
+            detections[start + MIDDLE] = detection_from_heatmap(
+                group[MIDDLE], heatmap, transform, self.min_score
+            )
         return detections
 
     def detect(self, frames: list[Frame]) -> list[BallDetection2D | None]:
@@ -152,11 +160,11 @@ class WasbBallDetector:
         return detections
 
 
-def finetuned_detector(device: str) -> WasbBallDetector:
+def finetuned_detector(device: str, is_every_frame: bool = False) -> WasbBallDetector:
     """WASB with the weights fine-tuned on our clips; half precision on a GPU (2x faster)."""
     if not FINETUNED_WEIGHTS.exists():  # data/ is not in git: each machine downloads them once
         raise FileNotFoundError(f"WASB weights not found at {FINETUNED_WEIGHTS}")
     network = load_wasb_network(str(FINETUNED_WEIGHTS), device)
     if device != "cpu":  # scores move < 0.03
         network = network.half()
-    return WasbBallDetector(network, MIN_SCORE, device)
+    return WasbBallDetector(network, MIN_SCORE, device, is_every_frame)
