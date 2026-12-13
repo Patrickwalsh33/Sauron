@@ -74,6 +74,11 @@ class TrailTest(unittest.TestCase):
             [each.t_ns // 1_000_000 for each in trail], [40, 780]
         )  # 0 ms is over 0.75 s old; 40 ms not added twice
 
+    def test_a_camera_whose_clock_restarted_starts_a_new_trail(self):
+        trail = grown([], [sighting(5000, 100.0)], now_ns=5_000_000_000)
+        trail = grown(trail, [sighting(10, 140.0)], now_ns=10_000_000)  # its Pi rebooted
+        self.assertEqual([each.t_ns // 1_000_000 for each in trail], [10])
+
     def test_a_fast_ball_is_red_a_slow_one_blue(self):
         self.assertEqual(speed_colour(10_000.0), (0, 0, 255))
         self.assertEqual(speed_colour(0.0), (255, 0, 0))
