@@ -115,10 +115,6 @@ class LiveServeSettings(JsonRecord):
     min_start_sightings: int
     quiet_s: float
     max_serve_s: float
-    bounce_drop_px: float  # the bounce: the ball fell at least this far, then turned up
-    hit_min_px_s: float  # the hit: the ball at least this fast (raw pixels a second)...
-    hit_speedup: float  # ...and this many times faster than just before (a bounce comes off slower)
-    hit_max_turn_deg: float  # the two sightings after the hit head the same way (not a false jump)
     seconds_before_hit: float  # judged from here (the drop and bounce)...
     seconds_after_hit: float  # ...to here; the serve ends this long after the hit
 
@@ -184,6 +180,49 @@ class VelocityJumpSettings(JsonRecord):
 
 
 @dataclass(frozen=True)
+class ServeMachineSettings(JsonRecord):
+    """Stage 6: the serve's sequence (held, dropped, bounced, struck) in one camera's picture.
+    Pixels are the camera's own; frames are counted at frames_per_s."""
+
+    frames_per_s: float
+    image_width_px: int
+    image_height_px: int
+    max_gap_frames: int
+    held_max_px_s: float
+    held_min_frames: int
+    held_lost_frames: int
+    held_timeout_s: float
+    drop_frames: int
+    drop_min_px_s: float
+    drop_speedup_tolerance_px_s: float
+    dropped_timeout_s: float
+    bounce_lost_frames: int
+    bounce_min_down_px_s: float
+    bounce_min_up_px_s: float
+    bounce_settle_frames: int
+    rebound_frames: int
+    caught_min_frames: int
+    caught_max_fall_px_s2: float
+    bounced_timeout_s: float
+    lost_frames: int
+    strike_min_px_s: float
+    strike_speedup: float
+    strike_speed_floor_px_s: float
+    strike_turn_deg: float
+    strike_jump_px: float
+    reversal_min_down_px_s: float
+    rebounce_px: float
+    edge_px: float
+    kick_min_px_s: float
+    kick_min_fit_gain: float
+    kick_min_points: int
+    refine_frames: int
+    post_hit_s: float
+    contact_agree_s: float
+    height_window_s: float
+
+
+@dataclass(frozen=True)
 class VerdictSettings(JsonRecord):
     """Stage 7: the uncertainty band and the foot-on-ground check."""
 
@@ -211,6 +250,7 @@ class JudgeConfig(JsonRecord):
     pose: PoseSettings
     skeleton: SkeletonSettings
     velocity_jump: VelocityJumpSettings
+    serve_machine: ServeMachineSettings
     verdict: VerdictSettings
     storage: StorageSettings
 

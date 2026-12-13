@@ -135,8 +135,11 @@ def gravity_fit(times_ns: np.ndarray, positions_m: np.ndarray) -> GravityCurve:
     return GravityCurve(int(times_ns[0]), start_m, velocity_m_per_s, squared_error)
 
 
-def best_split(path: BallPath, settings: VelocityJumpSettings) -> Split | None:
-    """Return the split where two gravity curves fit the path best; None if too short to split."""
+def best_split(
+    path: BallPath, settings: VelocityJumpSettings, near_ns: int | None = None, window_ns: int = 0
+) -> Split | None:
+    """Return the split where two gravity curves fit the path best; None if too short to split.
+    With near_ns, only splits within window_ns of it are tried."""
     edge = settings.min_points_each_side
     if len(path.times_ns) < 2 * edge:
         return None
@@ -149,7 +152,10 @@ def best_split(path: BallPath, settings: VelocityJumpSettings) -> Split | None:
             0.0,
         )
         for index in range(edge - 1, len(path.times_ns) - edge + 1)
+        if near_ns is None or abs(int(path.times_ns[index]) - near_ns) <= window_ns
     ]
+    if not splits:
+        return None
     best = min(splits, key=lambda split: split.before.squared_error + split.after.squared_error)
     two_curves = best.before.squared_error + best.after.squared_error
     return replace(best, fit_gain=one_curve / max(two_curves, 1e-12))
@@ -171,14 +177,25 @@ def find_velocity_jump(
     detections: Sequence[BallDetection2D],
     projections: Mapping[CameraId, np.ndarray],
     settings: VelocityJumpSettings,
+    bounce_ns: int | None = None,
+    near_ns: int | None = None,
+    window_ns: int = 0,
 ) -> VelocityJump | None:
-    """Return the hit after the bounce, or None without a bounce or a sharp enough jump."""
+    """Return the hit after the bounce, or None without a bounce or a sharp enough jump.
+
+    bounce_ns and near_ns come from the serve state machine (in the pictures): the path is taken
+    from the bounce it saw, and the split looked for within window_ns of its contact, so the
+    bounce itself can't be taken for the hit. Without them, the lowest point is the bounce.
+    """
     path = ball_path(detections, projections, settings)
-    bounce = bounce_index(path, settings)
+    if bounce_ns is None:
+        bounce = bounce_index(path, settings)
+    else:
+        bounce = int(np.searchsorted(path.times_ns, bounce_ns))
     if bounce is None:
         return None
     after_bounce = BallPath(path.times_ns[bounce:], path.positions_m[bounce:])
-    split = best_split(after_bounce, settings)
+    split = best_split(after_bounce, settings, near_ns, window_ns)
     if split is None:
         return None
     t_ns = meeting_ns(split, after_bounce)

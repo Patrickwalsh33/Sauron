@@ -1,108 +1,68 @@
-"""Checks the live serve trigger: a moving ball starts a serve, quiet ends it, a still one never."""
+"""The live serve trigger: the serve state machines find the hit; nothing else is judged."""
 
 import unittest
 
-from lib.config import LiveServeSettings
+from lib.config import load_judge_config
 from lib.contracts import BallDetection2D, CameraId
 from server.segment.live_serve import LiveServe
+from server.segment.serve_machine import State
+from tests.server.test_serve_machine import NS_PER_FRAME, Sim
 
-SETTINGS = LiveServeSettings(
-    min_move_px=6.0,
-    min_start_sightings=3,
-    quiet_s=1.0,
-    max_serve_s=6.0,
-    bounce_drop_px=150.0,
-    hit_min_px_s=1500.0,
-    hit_speedup=2.0,
-    hit_max_turn_deg=30.0,
-    seconds_before_hit=1.2,
-    seconds_after_hit=0.3,
-)
+CONFIG = load_judge_config()
 LEFT, RIGHT = CameraId("side_left"), CameraId("side_right")
-FRAME_NS = 21_739_130  # 46 fps
 
 
-def sighting(camera_id, frame_number, u, v=300.0):
-    """Return a ball found at (u, v) in one camera's frame."""
-    return BallDetection2D(camera_id, frame_number * FRAME_NS, (u, v), 0.95, None)
-
-
-def ball_moving(camera_id, frame_numbers):
-    """Return sightings of a ball moving 20 px a frame."""
-    return [sighting(camera_id, number, 100.0 + 20.0 * number) for number in frame_numbers]
+def feed(sim, camera_id=LEFT, every=3):
+    """Feed a simulated path as live sees it (one frame in three); return the serve and the
+    time of the last sighting."""
+    serve = LiveServe(CONFIG.live_serve, CONFIG.serve_machine)
+    now_s = 0.0
+    for i, frame in enumerate(sim.frames):
+        if frame is not None and i % every == 0:
+            now_s = i * NS_PER_FRAME / 1e9
+            serve.add(BallDetection2D(camera_id, i * NS_PER_FRAME, frame, 0.9, None), now_s)
+    return serve, now_s
 
 
 class LiveServeTest(unittest.TestCase):
+    def test_a_serve_ends_soon_after_the_hit_and_the_window_is_around_it(self):
+        sim = Sim().hold(30).bounce_then_rise_to(728).hit(-1150, -1610, frames=15)
+        serve, last_s = feed(sim)
+        later_s = last_s + 1.0  # the ball has left the picture: the hit is decided
+        serve.is_over(later_s)
+        self.assertIsNotNone(serve.hit)
+        self.assertLessEqual(abs(serve.hit.t_ns / NS_PER_FRAME - sim.hit_frame), 3)
+        self.assertEqual(serve.ball_state(), State.STRUCK)
+        self.assertTrue(serve.is_over(later_s + CONFIG.live_serve.seconds_after_hit + 0.01))
+        start_ns, end_ns = serve.window({LEFT: 0, RIGHT: 1_000_000})[RIGHT]
+        self.assertEqual(end_ns - start_ns, 1_500_000_000)
+        self.assertEqual(start_ns, serve.hit.t_ns - 1_200_000_000 - 1_000_000)  # right's clock
+
+    def test_a_ball_dropped_and_rolling_away_is_never_judged(self):
+        sim = Sim().hold(30)
+        sim.du = -345
+        serve, last_s = feed(sim.roll(80))
+        self.assertFalse(serve.is_over(last_s + 5.0))
+        self.assertIsNone(serve.hit)
+
+    def test_the_state_follows_the_ball(self):
+        sim = Sim().hold(30)
+        serve, _ = feed(sim)
+        self.assertEqual(serve.ball_state(), State.HELD)
+        sim.fly_until(lambda each: each.v > 800)
+        serve, _ = feed(sim)
+        self.assertEqual(serve.ball_state(), State.DROPPED)
+
     def test_a_ball_lying_still_never_starts_a_serve(self):
-        serve = LiveServe(SETTINGS)
+        serve = LiveServe(CONFIG.live_serve, CONFIG.serve_machine)
         for number in range(50):
-            serve.add(sighting(LEFT, number, 400.0 + number % 2), now_s=number * 0.02)
+            found = BallDetection2D(
+                LEFT, number * NS_PER_FRAME, (400.0 + number % 2, 300.0), 0.9, None
+            )
+            serve.add(found, now_s=number * 0.02)
         self.assertFalse(serve.is_over(now_s=100.0))
-
-    def test_a_ball_moved_and_stopped_with_no_hit_is_forgotten_not_judged(self):
-        serve = LiveServe(SETTINGS)
-        for number, found in enumerate(ball_moving(LEFT, range(10))):
-            serve.add(found, now_s=number * 0.1)
-        self.assertIsNotNone(serve.started_at_s)
-        self.assertFalse(serve.is_over(now_s=1.95))  # quiet for a second: carried, not served
-        self.assertEqual(serve.moving, [])
-        self.assertIsNone(serve.started_at_s)
-
-    def test_a_ball_that_keeps_moving_with_no_hit_is_never_judged(self):
-        serve = LiveServe(SETTINGS)
-        for number, found in enumerate(ball_moving(LEFT, range(100))):
-            serve.add(found, now_s=number * 0.1)
-            self.assertFalse(serve.is_over(now_s=number * 0.1))
-
-    def test_the_same_frame_twice_is_not_movement(self):
-        serve = LiveServe(SETTINGS)
-        serve.add(sighting(LEFT, 3, 100.0), now_s=0.0)
-        serve.add(sighting(LEFT, 3, 100.0), now_s=0.1)
         self.assertEqual(serve.moving, [])
 
 
-def path(camera_id, points):
-    """Sightings at (frame number, u, v)."""
-    return [sighting(camera_id, number, u, v) for number, u, v in points]
-
-
-class HitTest(unittest.TestCase):
-    def feed(self, sightings):
-        serve = LiveServe(SETTINGS)
-        for each in sightings:
-            serve.add(each, each.t_ns / 1e9)
-        return serve
-
-    def test_a_hit_ends_the_serve_soon_after_and_the_window_is_around_it(self):
-        # Dropped (60 px a frame down), bounced at frame 6, rising slowly, then hit at frame 12.
-        drop = [(n, 400.0, 200.0 + 60 * n) for n in range(6)] + [(6, 400.0, 530.0)]
-        slow = [(7 + n, 400.0 + 10 * n, 520.0 - 5 * n) for n in range(6)]
-        hit = [(13, 570.0, 490.0), (14, 690.0, 485.0)]
-        serve = self.feed(path(LEFT, drop + slow + hit))
-        self.assertEqual(serve.hit.t_ns, 12 * FRAME_NS)  # the last sighting before the hit
-        hit_at_s = 14 * FRAME_NS / 1e9
-        self.assertFalse(serve.is_over(hit_at_s + 0.1))
-        self.assertTrue(serve.is_over(hit_at_s + 0.31))  # no waiting for the ball to stop
-        start_ns, end_ns = serve.window({LEFT: 0, RIGHT: 0})[LEFT]
-        self.assertEqual(
-            (start_ns, end_ns), (12 * FRAME_NS - 1_200_000_000, 12 * FRAME_NS + 300_000_000)
-        )
-        right_start_ns, _ = serve.window({LEFT: 0, RIGHT: 1_000_000})[RIGHT]
-        self.assertEqual(right_start_ns, start_ns - 1_000_000)  # on the right camera's own clock
-
-    def test_a_bounce_is_not_a_hit(self):
-        # Falling fast (60 px a frame), bouncing, rising slower (40 px a frame).
-        fall = [(n, 300.0, 100.0 + 60 * n) for n in range(6)]
-        rise = [(6, 300.0, 360.0), (7, 300.0, 320.0), (8, 300.0, 280.0)]
-        self.assertIsNone(self.feed(path(LEFT, fall + rise)).hit)
-
-    def test_a_tossed_ball_speeding_up_as_it_falls_is_not_a_hit(self):
-        # Tossed up, slowing to the top, then falling faster and faster: no bounce yet.
-        up = [(n, 400.0, 500.0 - 40 * n + 2 * n * n) for n in range(10)]
-        down = [(10 + n, 400.0, up[-1][2] + 5 * (n + 1) ** 2) for n in range(8)]
-        self.assertIsNone(self.feed(path(LEFT, up + down)).hit)
-
-    def test_false_sightings_jumping_about_are_not_a_hit(self):
-        slow = [(n, 400.0 + 10 * n, 500.0) for n in range(6)]
-        jumps = [(6, 900.0, 200.0), (7, 300.0, 800.0)]
-        self.assertIsNone(self.feed(path(LEFT, slow + jumps)).hit)
+if __name__ == "__main__":
+    unittest.main()

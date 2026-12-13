@@ -29,7 +29,7 @@ function currentState() {
   const [route, side, serveId] = location.hash.slice(1).split("/").map(decodeURIComponent);
   return {
     route: Object.hasOwn(PAGES, route) ? route : "welcome", side: side || "left", serveId,
-    isLinked: app.link === "connected", isWatching: app.watching !== false, watchStage: app.watchStage, sightings: app.sightings, judged: app.judged, toJudge: app.toJudge, dismissed: loadDismissed(), serves: loadServes(), serveNumber: loadServeNumber(), overlays: loadOverlays(), replaySpeed: loadReplaySpeed(),
+    isLinked: app.link === "connected", isWatching: app.watching !== false, watchStage: app.watchStage, sightings: app.sightings, ball: app.ball, judged: app.judged, toJudge: app.toJudge, dismissed: loadDismissed(), serves: loadServes(), serveNumber: loadServeNumber(), overlays: loadOverlays(), replaySpeed: loadReplaySpeed(),
     status: app.status, serverPingMs: app.serverPingMs, calibration: app.calibration, progress: setupProgress(app.status, app.calibration), renders: app.renders,
     nowS: Date.now() / 1000,
   };
@@ -174,7 +174,7 @@ async function refreshReadings() {
   const [[status, serverPingMs], calibration, recording] = await Promise.all([timedStatus, fetchJson(SOURCES.calibration), fetchJson(SOURCES.watching)]);
   const watching = recording?.watching ?? null; // null until the server says: today it always records
   const changed = JSON.stringify([status, calibration]) !== JSON.stringify([app.status, app.calibration]);
-  const progress = { watchStage: recording?.stage ?? null, sightings: recording?.sightings ?? 0, judged: recording?.judged ?? 0, toJudge: recording?.to_judge ?? 0 };
+  const progress = { watchStage: recording?.stage ?? null, sightings: recording?.sightings ?? 0, ball: recording?.ball ?? null, judged: recording?.judged ?? 0, toJudge: recording?.to_judge ?? 0 };
   const watchingChanged = watching !== app.watching || Object.entries(progress).some(([key, value]) => app[key] !== value);
   const camerasChanged = JSON.stringify(status?.cameras && Object.keys(status.cameras).map((side) => status.cameras[side]?.fps > 0))
     !== JSON.stringify(app.status?.cameras && Object.keys(app.status.cameras).map((side) => app.status.cameras[side]?.fps > 0));

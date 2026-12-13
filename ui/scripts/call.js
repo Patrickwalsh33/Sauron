@@ -117,6 +117,17 @@ export function verdictOnScreen(latest, dismissedId, nowS) {
   return nowS - (latest.saved_s ?? nowS) < VERDICT_FRESH_S ? latest : null;
 }
 
+const BALL_STEPS = [["held", "Held"], ["dropped", "Dropped"], ["bounced", "Bounced"], ["struck", "Hit"]];
+
+/**
+ * The serve so far, from the server's state machine (ball: idle, held, dropped, bounced or struck):
+ * each step with "done", "now" or "todo". A drop seen without the hold still marks the hold done.
+ */
+export function ballSteps(ball) {
+  const at = BALL_STEPS.findIndex(([state]) => state === ball);
+  return BALL_STEPS.map(([state, label], index) => ({ state, label, step: index < at ? "done" : index === at ? "now" : "todo" }));
+}
+
 /**
  * The umpire screen's moment while no verdict card is up, from what the server reports.
  * kind: "off" (no link), "paused" (press Ready), "watching", "moving" (ball in play) or "judging".

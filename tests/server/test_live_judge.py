@@ -24,8 +24,8 @@ class MovingBall:
         self.path = [(100.0, 100.0 + 20.0 * call) for call in range(1, moving_calls + 1)]
         if is_hit and moving_calls:
             bottom = self.path[-1][1]
-            self.path += [(100.0, bottom - 10.0 * step) for step in (1, 2, 3)]  # rising slowly
-            self.path += [(100.0 + 120.0 * step, bottom - 30.0) for step in (1, 2, 3)]  # hit
+            self.path += [(100.0, bottom - 40.0 * step) for step in (1, 2, 3)]  # bounced up
+            self.path += [(100.0 + 120.0 * step, bottom - 120.0) for step in (1, 2, 3)]  # hit
 
     def latest(self, side):
         if side != "left" or self.calls >= len(self.path):
