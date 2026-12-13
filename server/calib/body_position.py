@@ -4,8 +4,8 @@ The same body joint seen by both cameras at the same moment is one matching poin
 of them give the right camera's rotation and direction from the left (the essential matrix). The
 person's height gives the scale; their upright body gives "up"; their feet (or hips, when
 the feet are out of view) give the floor.
-World frame: Z up from the floor, origin on the floor where the person walked, X along the line
-from the left camera towards the right one.
+World frame: Z up from the floor, origin on the floor where the person walked, Y from there towards
+the middle of the two cameras, X to the walker's right as they face the cameras.
 """
 
 from dataclasses import dataclass
@@ -225,9 +225,11 @@ def floor_axes(shoulders_m, lows_m, right_centre_m, low_height_m):
     floor_level = np.median(lows_m @ up) - low_height_m
     middle = np.median(lows_m, axis=0)
     origin = middle - (middle @ up - floor_level) * up
-    across = right_centre_m - (right_centre_m @ up) * up
-    across /= np.linalg.norm(across)
-    return np.array([across, np.cross(up, across), up]), origin
+    # Y towards the cameras, not along the line between them, so a camera set further back shows.
+    towards_cameras = right_centre_m / 2 - origin  # the left camera is at 0 in its own space
+    towards_cameras -= (towards_cameras @ up) * up
+    towards_cameras /= np.linalg.norm(towards_cameras)
+    return np.array([np.cross(towards_cameras, up), towards_cameras, up]), origin
 
 
 def reprojection_error_px(left_rays, points, focal_px) -> float:
