@@ -63,3 +63,16 @@ class WasbDetectorTest(unittest.TestCase):
         transform = input_transform(1296, 972)
         corners = np.array([[0, 0, 1], [1296, 972, 1]], dtype=float)
         np.testing.assert_allclose(corners @ transform.T, [[64, 0], [448, 288]], atol=1e-3)
+
+    def test_neural_engine_finds_what_torch_finds(self):
+        from server.detect import wasb
+
+        if not (wasb.has_neural_engine() and wasb.FINETUNED_WEIGHTS.exists()):
+            self.skipTest("no Neural Engine or no WASB weights here")
+        images = [
+            np.random.default_rng(n).integers(0, 255, (972, 1296, 3), np.uint8) for n in range(3)
+        ]
+        transform = input_transform(1296, 972)
+        on_cpu = wasb.finetuned_detector("cpu").heatmaps(images, transform)
+        on_engine = wasb.finetuned_detector("neural_engine").heatmaps(images, transform)
+        self.assertLess(float(np.abs(on_engine - on_cpu).max()), 0.02)

@@ -89,12 +89,17 @@ def draw_ball(picture, trail: Trail, scale):
 def start(feeds: CameraFeeds) -> LiveDetector:
     """WASB watching every camera, one network per camera thread."""
     # torch is an optional extra, so it loads only when a screen asks for the ball.
-    from server.detect.wasb import FINETUNED_WEIGHTS, fastest_torch_device, finetuned_detector
+    from server.detect.wasb import (
+        FINETUNED_WEIGHTS,
+        fastest_torch_device,
+        finetuned_detector,
+        has_neural_engine,
+    )
     from server.detect.wasb_network import FRAMES_IN
 
     if not FINETUNED_WEIGHTS.exists():  # fail on the first request, before any thread starts
         raise FileNotFoundError(f"WASB weights not found at {FINETUNED_WEIGHTS}")
-    device = fastest_torch_device()
+    device = "neural_engine" if has_neural_engine() else fastest_torch_device()
 
     def make_finder(side):
         """This camera's WASB: the frames since its last run -> the camera's Trail, or None."""
