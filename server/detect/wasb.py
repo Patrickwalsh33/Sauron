@@ -17,6 +17,7 @@ import torch
 
 from lib.config import CONFIG_DIR
 from lib.contracts import BallDetection2D, CameraId, Frame
+from server.detect.still_spots import StillSpots
 from server.detect.wasb_network import FRAMES_IN, WasbNetwork
 
 FINETUNED_WEIGHTS = CONFIG_DIR.parent / "data" / "models" / "wasb_finetuned.pth.tar"
@@ -50,19 +51,19 @@ def network_input(images: list[np.ndarray], transform: np.ndarray) -> torch.Tens
     return torch.from_numpy(np.concatenate(channels)).float().unsqueeze(0)
 
 
-def ball_in_heatmap(heatmap: np.ndarray, min_score: float):
-    """Return (u, v, score) of the strongest blob above min_score in heatmap pixels, or None."""
+def ball_blobs(heatmap: np.ndarray, min_score: float) -> list[tuple[float, float, float]]:
+    """Return (u, v, peak score) of every blob above min_score in heatmap pixels, strongest
+    (largest summed score) first."""
     is_ball = (heatmap > min_score).astype(np.uint8)
     count, labels = cv2.connectedComponents(is_ball)
-    if count < 2:
-        return None
-    blob_scores = [heatmap[labels == label].sum() for label in range(1, count)]
-    best = int(np.argmax(blob_scores)) + 1
-    rows, columns = np.nonzero(labels == best)
-    weights = heatmap[rows, columns]
-    u = float(np.sum(columns * weights) / weights.sum())
-    v = float(np.sum(rows * weights) / weights.sum())
-    return u, v, float(weights.max())
+    blobs = []
+    for label in range(1, count):
+        rows, columns = np.nonzero(labels == label)
+        weights = heatmap[rows, columns]
+        u = float(np.sum(columns * weights) / weights.sum())
+        v = float(np.sum(rows * weights) / weights.sum())
+        blobs.append((weights.sum(), u, v, float(weights.max())))
+    return [(u, v, peak) for _, u, v, peak in sorted(blobs, reverse=True)]
 
 
 def to_image_uv(uv: tuple[float, float], transform: np.ndarray) -> tuple[float, float]:
@@ -72,8 +73,13 @@ def to_image_uv(uv: tuple[float, float], transform: np.ndarray) -> tuple[float, 
     return float(u), float(v)
 
 
-def detection_from_heatmap(frame, heatmap, transform, min_score) -> BallDetection2D | None:
-    found = ball_in_heatmap(heatmap, min_score)
+def detection_from_heatmap(
+    frame, heatmap, transform, min_score, still_spots: StillSpots
+) -> BallDetection2D | None:
+    """Return the strongest blob that is not a spot that never moves, or None."""
+    blobs = ball_blobs(heatmap, min_score)
+    moving = still_spots.moving_spots(frame.header.camera_id, [(u, v) for u, v, _ in blobs])
+    found = next(((u, v, peak) for u, v, peak in blobs if (u, v) in moving), None)
     if found is None:
         return None
     u, v, confidence = found
@@ -125,6 +131,7 @@ class WasbBallDetector:
         self.min_score = min_score
         self.device = device
         self.dtype = next(network.parameters()).dtype  # float16 when the network was halved
+        self.still_spots = StillSpots()
 
     def heatmaps(self, images: list[np.ndarray], transform: np.ndarray) -> np.ndarray:
         """Return the 3 ball heatmaps (0-1) for 3 consecutive images."""
@@ -143,7 +150,7 @@ class WasbBallDetector:
             group = frames[start : start + FRAMES_IN]
             heatmap = self.heatmaps([each.image for each in group], transform)[MIDDLE]
             detections[start + MIDDLE] = detection_from_heatmap(
-                group[MIDDLE], heatmap, transform, self.min_score
+                group[MIDDLE], heatmap, transform, self.min_score, self.still_spots
             )
         return detections
 
