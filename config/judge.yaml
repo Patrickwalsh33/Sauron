@@ -23,7 +23,7 @@ live_serve:
   # The hit ends the serve at once (the ball leaves the picture; no waiting for it to stop), and
   # only the stretch around it is judged. No hit: forgotten after quiet_s / max_serve_s, not judged.
   bounce_drop_px: 150.0   # the bounce: fell this far, then turned up; waist to floor is ~300 px
-  hit_min_px_s: 1500.0
+  hit_min_px_s: 800.0     # a soft serve leaves the bounce at ~1000 px/s
   hit_speedup: 2.0
   hit_max_turn_deg: 30.0
   seconds_before_hit: 1.2
