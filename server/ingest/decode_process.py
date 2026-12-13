@@ -11,6 +11,7 @@ queue holds fewer items than the ring has slots, so a slot is never rewritten be
 """
 
 import multiprocessing
+import sys
 import threading
 from collections.abc import Callable
 from multiprocessing import shared_memory
@@ -21,6 +22,14 @@ from lib.contracts import Frame, FrameHeader, FrameMessage
 
 RING_SLOTS = 16
 QUEUE_ITEMS = RING_SLOTS // 2  # messages and pictures waiting for the server; fewer than slots
+
+
+def new_ring(size: int) -> shared_memory.SharedMemory:
+    """A shared-memory block the server's side owns. Python 3.13+ can leave it out of this
+    process's resource tracker, which would remove it when the process ends; older can't."""
+    if sys.version_info >= (3, 13):
+        return shared_memory.SharedMemory(create=True, size=size, track=False)
+    return shared_memory.SharedMemory(create=True, size=size)
 
 
 def decode_forever(source: str, out) -> None:
@@ -40,7 +49,7 @@ def decode_forever(source: str, out) -> None:
         if frame.image.shape != shape:  # first picture, or the camera changed size
             shape = frame.image.shape
             size = RING_SLOTS * frame.image.nbytes
-            ring = shared_memory.SharedMemory(create=True, size=size, track=False)
+            ring = new_ring(size)
             out.put(("ring", ring.name, shape))
         slots = np.ndarray((RING_SLOTS, *shape), np.uint8, buffer=ring.buf)
         slots[slot] = frame.image
