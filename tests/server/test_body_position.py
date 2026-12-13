@@ -82,9 +82,10 @@ def pixels(camera: CameraConfig, points_m: np.ndarray) -> np.ndarray:
 
 LEFT = camera_at(CameraId.SIDE_LEFT, [-0.6, -2.2, 0.8], [0, 0, 0.9])
 RIGHT = camera_at(CameraId.SIDE_RIGHT, [0.6, -2.2, 0.8], [0, 0, 0.9])
+RIGHT_FURTHER_BACK = camera_at(CameraId.SIDE_RIGHT, [0.6, -2.6, 0.8], [0, 0, 0.9])
 
 
-def walk() -> list[BodyPair]:
+def walk(right: CameraConfig = RIGHT) -> list[BodyPair]:
     """A person walking slowly round a 1 m square in front of both cameras."""
     rng = np.random.default_rng(7)
     pairs, scores = [], np.ones(17)
@@ -93,7 +94,7 @@ def walk() -> list[BodyPair]:
         body = body_at(feet, step / 7)
         noise = rng.normal(0, 1.0, (2, 17, 2))  # skeleton-model jitter, pixels
         pairs.append(
-            BodyPair(pixels(LEFT, body) + noise[0], scores, pixels(RIGHT, body) + noise[1], scores)
+            BodyPair(pixels(LEFT, body) + noise[0], scores, pixels(right, body) + noise[1], scores)
         )
     return pairs
 
@@ -106,6 +107,14 @@ class SolvePositionsTest(unittest.TestCase):
         self.assertAlmostEqual(right[2], 0.8, delta=0.04)
         self.assertAlmostEqual(np.linalg.norm(right - left), 1.2, delta=0.04)
         self.assertLess(result.error_px, 2.0)
+
+    def test_a_camera_further_back_is_further_from_the_walker(self):
+        result = solve_positions(walk(RIGHT_FURTHER_BACK), LEFT, RIGHT_FURTHER_BACK, HEIGHT_M)
+        left, right = result.left.centre_m, result.right.centre_m
+        self.assertAlmostEqual(right[1] - left[1], 0.4, delta=0.05)  # Y runs walker to cameras
+        # The walker faces the cameras (along -y here), so this LEFT camera (-x) is on their right.
+        self.assertAlmostEqual(left[0] - right[0], 1.2, delta=0.05)  # X: walker's left to right
+        self.assertAlmostEqual(np.linalg.det(result.left.rotation), 1.0, delta=1e-6)  # not mirrored
 
     def test_a_point_on_the_floor_stays_on_the_floor(self):
         result = solve_positions(walk(), LEFT, RIGHT, HEIGHT_M)
