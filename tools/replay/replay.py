@@ -5,7 +5,7 @@ its interpolation (skeleton_at), and times are seconds from the first ball time.
 """
 
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 import numpy as np
@@ -16,9 +16,14 @@ from lib.contracts import BallSegment3D, Joint, Skeleton3D, Verdict
 from server.fuse.skeleton import skeleton_at
 from server.publish.store import NANOSECONDS_PER_SECOND, ServeRecord, load_serve
 from tools.replay.court_geometry import CourtGeometry, court_geometry
+from tools.replay.full_body import completed_body
+from tools.replay.placement import court_placement
 
 # 2 ms keeps the ball smooth while the video slows into the contact.
 SAMPLE_STEP_S = 0.002
+
+
+MOST_UNSURE_START_M = 0.15
 
 
 @dataclass(frozen=True, eq=False)
@@ -52,6 +57,13 @@ def replay_times_ns(record: ServeRecord, step_ns: int) -> list[int]:
     if record.contact is not None:
         times_ns.add(record.contact.t_ns)
     return sorted(times_ns)
+
+
+def is_sure(segment: BallSegment3D) -> bool:
+    """Whether a flight's start is known to within MOST_UNSURE_START_M: a flight seen mostly by
+    one camera has an unsure depth and would be drawn in the wrong place."""
+    start_variances = np.diag(np.asarray(segment.covariance))[:3]
+    return bool(np.sqrt(start_variances.max()) <= MOST_UNSURE_START_M)
 
 
 def ball_track(
@@ -94,15 +106,24 @@ def build_replay(
     step_ns: int,
     max_frame_gap_ns: int,
 ) -> Replay:
-    """Return everything the video needs to replay one serve."""
+    """Return everything the video needs to replay one serve, placed on the drawn court."""
     times_ns = replay_times_ns(record, step_ns)
     start_ns = times_ns[0] if times_ns else 0
+    ball = ball_track([each for each in record.segments if is_sure(each)], times_ns)
+    body = body_track(record.skeletons, times_ns, max_frame_gap_ns)
+    contact = replay_contact(record, times_ns)
+    placement = court_placement(ball, body, court.service_line_y_m)
+    if contact is not None:
+        contact = replace(contact, position=placement.place(contact.position))
     return Replay(
         serve_id=record.serve_id,
         times_s=[(t_ns - start_ns) / NANOSECONDS_PER_SECOND for t_ns in times_ns],
-        ball=ball_track(record.segments, times_ns),
-        body=body_track(record.skeletons, times_ns, max_frame_gap_ns),
-        contact=replay_contact(record, times_ns),
+        ball=[placement.place(point) for point in ball],
+        body=[
+            None if joints is None else {joint: placement.place(at) for joint, at in joints.items()}
+            for joints in map(completed_body, body)
+        ],
+        contact=contact,
         verdict=record.verdict,
         court=court_geometry(court),
     )

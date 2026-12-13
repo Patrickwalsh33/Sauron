@@ -1,8 +1,8 @@
 """Replay clips a browser can play: one camera's video of a judged serve as H.264 MP4.
 
 Drawn on: the ball the judge found in each frame, as the live screen's speed-coloured trail;
-the verdict and its reason; and a one-second hold on the contact frame. Half speed, so a serve
-can be followed by eye. Made on first request and kept next to serve.json.
+the verdict and its reason; and a one-second hold on the contact frame. Real speed: the replay
+page plays it slower or faster. Made on first request and kept next to serve.json.
 """
 
 import json
@@ -25,7 +25,6 @@ from server.sync.arrival import arrival_offsets_ns
 
 OFFSETS_FILE = "offsets_ns.json"  # each camera's clock offset the judge used, saved with the serve
 CAMERA_FPS = 46
-SPEED = 0.5
 WHITE, RED, GREEN = (255, 255, 255), (60, 60, 230), (90, 200, 90)
 lock = threading.Lock()  # ponytail: one clip made at a time; a second asker waits, then reuses it
 
@@ -91,12 +90,12 @@ def make_clip(serve_folder: pathlib.Path, camera_id: CameraId, path: pathlib.Pat
         if container is None:  # PyAV's libx264: OpenCV has no H.264 encoder on Linux
             # faststart: the index goes first, so the browser can start playing at once
             container = av.open(str(partial), "w", options={"movflags": "+faststart"})
-            stream = container.add_stream("libx264", rate=round(CAMERA_FPS * SPEED))
+            stream = container.add_stream("libx264", rate=round(CAMERA_FPS))
             stream.width, stream.height = picture.shape[1], picture.shape[0]
             stream.pix_fmt = "yuv420p"
             stream.options = {"preset": "veryfast"}
         video_frame = av.VideoFrame.from_ndarray(picture, format="bgr24")
-        for _ in range(round(CAMERA_FPS * SPEED) if is_contact else 1):  # hold contact 1 s
+        for _ in range(round(CAMERA_FPS) if is_contact else 1):  # hold contact 1 s
             container.mux(stream.encode(video_frame))
         held = held or is_contact
     if container is None:
@@ -107,16 +106,13 @@ def make_clip(serve_folder: pathlib.Path, camera_id: CameraId, path: pathlib.Pat
 
 
 def label(picture, words, reason, banner):
-    """The verdict along the bottom, '½ speed' top left, and `banner` (if any) top centre."""
+    """The verdict along the bottom, and `banner` (if any) top centre."""
     height, width = picture.shape[:2]
     colour = GREEN if words == "LEGAL" else RED if words == "FAULT" else WHITE
     cv2.rectangle(picture, (0, height - 44), (width, height), (0, 0, 0), -1)
     text = f"{words}  {reason}" if reason else words
     cv2.putText(
         picture, text, (14, height - 15), cv2.FONT_HERSHEY_SIMPLEX, 0.7, colour, 2, cv2.LINE_AA
-    )
-    cv2.putText(
-        picture, "1/2 speed", (14, 30), cv2.FONT_HERSHEY_SIMPLEX, 0.7, WHITE, 2, cv2.LINE_AA
     )
     if banner:
         cv2.putText(

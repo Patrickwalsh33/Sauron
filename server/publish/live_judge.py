@@ -18,7 +18,7 @@ from lib.config import JudgeConfig, load_camera_configs
 from server.detect.live import LiveDetector
 from server.ingest.feeds import SIDES, CameraFeeds
 from server.ingest.ingest import frames_from, replay
-from server.publish.clips import OFFSETS_FILE
+from server.publish.clips import OFFSETS_FILE, clip_mp4
 from server.publish.store import save_replay_clip, save_serve
 from server.segment.live_serve import LiveServe
 from server.session_frames import arrival_offsets_ns, serve_clips
@@ -105,6 +105,7 @@ class LiveJudge:
         """Feed live sightings to `serve`; True once it is over, False if Ready was cancelled."""
         ball = self.start_ball()
         fed_ns = dict.fromkeys(SIDES, -1)  # each camera's newest sighting fed to the serve
+        was_bounced = was_hit = False
         while self.is_armed:
             now_s = time.monotonic()
             for side in SIDES:
@@ -114,6 +115,11 @@ class LiveJudge:
                     if sighting.t_ns > fed_ns[side]:
                         serve.add(sighting, now_s)
                         fed_ns[side] = sighting.t_ns
+            if serve.has_bounced and not was_bounced:
+                print("live: bounce seen", flush=True)
+            if serve.hit is not None and not was_hit:
+                print("live: hit seen", flush=True)
+            was_bounced, was_hit = serve.has_bounced, serve.hit is not None
             self.stage = "ball moving" if serve.moving else "watching"
             if serve.is_over(now_s):
                 return True
@@ -132,7 +138,7 @@ class LiveJudge:
         # that is decoded, not everything recorded since Ready.
         save_replay_clip(folder, self.serves / serve_id / "replay", window)
         clip = next(serve_clips(frames_from(self.serves / serve_id / "replay"), [window]))
-        focus_ns = serve.hit_ns(offsets_ns)
+        focus_ns = serve.hit.t_ns + offsets_ns[serve.hit.camera_id]
         self.judged = (0, len(clip))
 
         def on_progress(done, total):
@@ -142,10 +148,21 @@ class LiveJudge:
         offsets = {str(camera_id): offset for camera_id, offset in offsets_ns.items()}
         (self.serves / serve_id / OFFSETS_FILE).write_text(json.dumps(offsets))  # for the clips
         save_serve(record, self.serves / serve_id)  # last: the screens show it once it exists
+        # Both camera clips now, while the umpire reads the verdict, so Replay opens at once.
+        threading.Thread(target=make_clips, args=(self.serves / serve_id,), daemon=True).start()
         took_s = time.monotonic() - started_s
         seen = "hit seen" if focus_ns is not None else "no hit seen"
         found = f"{len(clip)} frames, {seen}, {took_s:.1f} s"
         print(f"{serve_id}: {record.verdict.result} ({found})", flush=True)
+
+
+def make_clips(serve_folder: pathlib.Path) -> None:
+    """Make each camera's replay clip of a judged serve, so it is ready before anyone asks."""
+    for side in SIDES:
+        try:
+            clip_mp4(serve_folder, side)
+        except (OSError, KeyError, ValueError):  # a camera with no frames: Replay says so itself
+            traceback.print_exc()
 
 
 def save_sightings(serve: LiveServe, folder: pathlib.Path) -> None:

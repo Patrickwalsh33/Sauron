@@ -8,10 +8,25 @@ import numpy as np
 from lib.contracts import CameraId, Frame, FrameHeader
 
 try:
+    import torch
+
     from server.detect.wasb import WasbBallDetector, input_transform
     from server.detect.wasb_network import WasbNetwork
 except ModuleNotFoundError:  # torch is an optional extra
-    WasbBallDetector = None
+    WasbBallDetector = torch = None
+
+
+class BallEverywhere(torch.nn.Module if torch else object):
+    """Stand-in network: a ball in the same place in all 3 heatmaps."""
+
+    def __init__(self):
+        super().__init__()
+        self.weight = torch.nn.Parameter(torch.zeros(1))
+
+    def forward(self, inputs):
+        logits = torch.full((inputs.shape[0], 3, 288, 512), -10.0)
+        logits[:, :, 140:148, 250:258] = 10.0
+        return logits
 
 
 @unittest.skipIf(WasbBallDetector is None, "torch not installed")
@@ -28,6 +43,21 @@ class WasbDetectorTest(unittest.TestCase):
         ]
         detections = detector.detect(frames)
         self.assertEqual(len(detections), len(frames))
+
+    def test_only_the_middle_frame_of_each_3_is_marked(self):
+        detector = WasbBallDetector(BallEverywhere(), min_score=0.5, device="cpu")
+        frames = [
+            Frame(
+                header=FrameHeader(CameraId.SIDE_LEFT, number, number * 21_712_000, 1993, 21712),
+                image=np.zeros((972, 1296, 3), np.uint8),
+            )
+            for number in range(6)
+        ]
+        found = [detection is not None for detection in detector.detect(frames)]
+        self.assertEqual(found, [False, True, False, False, True, False])
+        detector.is_every_frame = True  # the judge: every frame but the first and last
+        found = [detection is not None for detection in detector.detect(frames)]
+        self.assertEqual(found, [False, True, True, True, True, False])
 
     def test_whole_4_by_3_picture_fills_the_input_height_centred(self):
         transform = input_transform(1296, 972)

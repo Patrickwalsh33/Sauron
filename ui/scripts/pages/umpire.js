@@ -78,14 +78,25 @@ function replayView(state, serve) {
   const words = describeCall({ serve, isLinked: true, serveNumber: serve.serveNumber });
   const tabs = [["both", "Both cameras"], ["3d", "3D"]].map(([name, label]) => `<a class="${name === view ? "on" : ""}" href="#replay/${name}/${id}">${label}</a>`).join("");
   const tiles = view === "both"
-    ? SIDES.map((side) => `<div class="ump-tile ${side}">${replayClip(SOURCES.cameraClip(serve.serve_id, side), `${sideName(side)} · replay · ½ speed`, `<i class="loading-ring"></i>Making the ${side} clip`)}</div>`).join("")
+    ? SIDES.map((side) => `<div class="ump-tile ${side}">${replayClip(SOURCES.cameraClip(serve.serve_id, side), `${sideName(side)} · replay`, `<i class="loading-ring"></i>Making the ${side} clip`)}</div>`).join("")
     : `<div class="ump-tile wide">${rebuild(state, serve)}</div>`;
   return `${tiles}<section class="ump-strip replay"><div class="ump-now"><h1>Replay</h1><p>Serve ${serve.number} · ${words.word} · ${escapeHtml(words.reason)}</p></div>
-    <nav class="ump-tabs">${tabs}</nav><a class="ump-go" href="#call">‹ Back to live</a></section>`;
+    <nav class="ump-tabs speed">${speedButtons(state.replaySpeed)}</nav><nav class="ump-tabs">${tabs}</nav><a class="ump-go" href="#call">‹ Back to live</a></section>`;
+}
+
+export const REPLAY_SPEEDS = [0.5, 1, 2];
+
+/** The replay speed choices; the umpire's last choice is lit. */
+const speedButtons = (current) => REPLAY_SPEEDS.map((speed) => `<a class="${speed === current ? "on" : ""}" data-action="replay-speed" data-speed="${speed}">${speed}×</a>`).join("");
+
+/** Play every replay clip on the page at `speed` (1 is real speed), and light that speed's button. */
+export function setReplaySpeed(root, speed) {
+  for (const video of root.querySelectorAll("video[data-replay]")) video.defaultPlaybackRate = video.playbackRate = speed;
+  for (const button of root.querySelectorAll("[data-action='replay-speed']")) button.classList.toggle("on", Number(button.dataset.speed) === speed);
 }
 
 /** A recorded clip that plays by itself, round and round. */
-const replayClip = (source, label, waitingFor) => `<figure class="feed"><video src="${source}" autoplay muted loop playsinline data-media></video>
+const replayClip = (source, label, waitingFor) => `<figure class="feed"><video src="${source}" autoplay muted loop playsinline data-media data-replay></video>
   <p class="waiting">${waitingFor}</p><span class="tag"><i class="dot"></i>${label}</span></figure>`;
 
 /** The 3D rebuild: built on request (about a minute), then played like a clip. */

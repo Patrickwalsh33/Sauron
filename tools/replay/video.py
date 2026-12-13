@@ -50,9 +50,16 @@ from tools.replay.verdict_card import (
 VIDEO_FILE = "replay.mp4"
 PLAY_FROM_S = 0.5  # a beat on the wide shot before the ball moves
 SLOW_REPLAY_S = 0.3  # replay seconds before the freeze, eased out over three times as long
-CAMERA_AFTER_FREEZE_S, WAIST_AFTER_FREEZE_S, VERDICT_AFTER_FREEZE_S = 2.3, 1.5, 4.4
-VERDICT_HOLD_S = 4.7
+CAMERA_AFTER_FREEZE_S, WAIST_AFTER_FREEZE_S, VERDICT_AFTER_FREEZE_S = 1.6, 1.0, 2.6
+VERDICT_HOLD_S = 2.0  # the screen shows the verdict too: the card only needs a beat
 WAIST_HALF_LENGTH_M = 2.5
+OPENING_SCALE = 60  # px per metre: the server's half of the court fills the opening shot
+WIDEST_SCALE, CLOSEST_SCALE = 140, 520  # px per metre the strike is framed between
+FILL = 0.7  # share of the frame the strike fills, leaving room for the labels and the ball
+FRAMED_BALL_S = 0.3  # the ball this long either side of the strike is kept in frame
+# shortcut: holds one picture, fine as each video renders in its own process.
+LAST_COURT_PICTURE: dict = {}
+END_TURN_RAD = 0.12  # a touch off side-on, so the body shows some depth
 GAP_LABEL_FONT = Path("/System/Library/Fonts/Supplemental/DIN Condensed Bold.ttf")
 LABEL_OUTLINE = (38, 40, 42)  # RGB
 STRUCK_TEXT = "Struck here"
@@ -123,14 +130,48 @@ def ball_position(replay: Replay, index: int):
     return seen[-1] if seen else None
 
 
-def focus_point(replay: Replay) -> np.ndarray:
-    """Return where the camera settles: between contact and waist, else the last ball seen."""
-    contact, waist = replay.contact, replay.verdict.waist_height_m
-    if contact is not None:
-        height = contact.position[2] if waist is None else (contact.position[2] + waist) / 2
-        return np.array([*contact.position[:2], height])
-    seen = [point for point in replay.ball if point is not None]
-    return np.asarray(seen[-1]) if seen else np.array([0.0, replay.court.length_m / 2, 1.0])
+@dataclass(frozen=True)
+class Framing:
+    """Where the camera ends up: the middle of the strike, and the zoom that fits it in frame."""
+
+    target: np.ndarray
+    scale_px_per_m: float
+
+
+def strike_points(replay: Replay) -> list[np.ndarray]:
+    """The body where the camera stops, the waist, and the ball just before and after it."""
+    index = replay.contact.index if replay.contact is not None else len(replay.times_s) - 1
+    stop_s = replay.times_s[index] if replay.times_s else 0.0
+    points = [
+        point
+        for point, time_s in zip(replay.ball, replay.times_s, strict=True)
+        if point is not None and abs(time_s - stop_s) <= FRAMED_BALL_S
+    ]
+    if replay.contact is not None:
+        points.append(replay.contact.position)
+        if replay.verdict.waist_height_m is not None:
+            points.append(np.array([*replay.contact.position[:2], replay.verdict.waist_height_m]))
+    body = next((joints for joints in reversed(replay.body[: index + 1]) if joints), None)
+    return points + list((body or {}).values())
+
+
+def framing(replay: Replay) -> Framing:
+    """Fit the strike, side-on, in the middle of the frame with room around it."""
+    points = strike_points(replay)
+    if not points:
+        return Framing(np.array([0.0, replay.court.length_m / 2, 1.0]), CLOSEST_SCALE)
+    target = (np.min(points, axis=0) + np.max(points, axis=0)) / 2
+    side_on = Shot(end_angle_rad(replay, target), 0.0, 1.0, target)
+    offsets = np.asarray(points) - target
+    across_m = 2 * np.abs(offsets @ side_on.across).max() + 0.1
+    up_m = 2 * np.abs(offsets @ side_on.up).max() + 0.1
+    scale = min(FILL * WIDTH / across_m, FILL * HEIGHT / up_m)
+    return Framing(target, float(np.clip(scale, WIDEST_SCALE, CLOSEST_SCALE)))
+
+
+def end_angle_rad(replay: Replay, target) -> float:
+    """Side-on, net on the right: from the far half the same view runs from the other side."""
+    return (0.0 if target[1] <= replay.court.net.y_m else np.pi) + END_TURN_RAD
 
 
 def ramp(seconds, start, end, start_s, end_s) -> float:
@@ -138,18 +179,23 @@ def ramp(seconds, start, end, start_s, end_s) -> float:
     return start + (end - start) * ease((seconds - start_s) / (end_s - start_s))
 
 
-def camera_shot(replay: Replay, timing: Timing, focus, seconds: float) -> Shot:
-    """Orbit from high over the server's end down to side-on at waist height, zooming in.
+def camera_shot(replay: Replay, timing: Timing, framing: Framing, seconds: float) -> Shot:
+    """Orbit from high over the server's half down to side-on, zooming in to fit the strike.
 
-    The scale grows on a log curve while the focus glides to the frame centre at the same pace.
+    The scale grows on a log curve while the target glides from the half's middle at the same pace.
     """
-    end_s = timing.camera_end_s
-    scale = np.exp(ramp(seconds, np.log(34), np.log(520), 0.2, end_s))
-    court_middle = np.array([0.0, replay.court.length_m / 2, 1.0])
-    target = focus + (court_middle - focus) * 34 / scale
-    # From the far half the same move runs from the other side, so the net stays on the right.
-    side_rad = 0.0 if focus[1] <= replay.court.net.y_m else np.pi
-    angle = side_rad + ramp(seconds, -0.75, 0.12, 0.0, end_s + 0.4) + 0.012 * seconds
+    end_s, end_scale = timing.camera_end_s, framing.scale_px_per_m
+    scale = np.exp(ramp(seconds, np.log(OPENING_SCALE), np.log(end_scale), 0.2, end_s))
+    half_y = replay.court.length_m / 4
+    if framing.target[1] > replay.court.net.y_m:
+        half_y = replay.court.length_m - half_y
+    opening = np.array([0.0, half_y, 1.0])
+    still_to_go = (1 / scale - 1 / end_scale) / (1 / OPENING_SCALE - 1 / end_scale)
+    target = framing.target + (opening - framing.target) * still_to_go
+    end_angle = end_angle_rad(replay, framing.target)
+    # A slow drift into the stop, then still: the court is drawn once for the rest of the video.
+    drift = 0.012 * min(seconds - end_s - 0.4, 0.0)
+    angle = end_angle + ramp(seconds, -0.87, 0.0, 0.0, end_s + 0.4) + drift
     return Shot(angle, ramp(seconds, 0.85, 0.0, 0.3, end_s - 0.2), scale, target)
 
 
@@ -249,19 +295,31 @@ def draw_struck_marker(frame, replay: Replay, centre_px, radius_px: int, since_s
     blend_onto(frame, colour, alpha * shown, anchor[0], anchor[1] - alpha.shape[0] // 2)
 
 
+def closeness(shot: Shot) -> float:
+    """0 on the opening shot, 1 once well zoomed in: how thick the body is drawn."""
+    return float(np.clip((shot.scale_px_per_m - OPENING_SCALE) / 300, 0, 1))
+
+
+def court_picture(court, shot: Shot) -> np.ndarray:
+    """The lawn and court from this shot; kept while the camera is still (most of the video)."""
+    key = (id(court), shot.angle_rad, shot.tilt_rad, shot.scale_px_per_m, *shot.target)
+    if LAST_COURT_PICTURE.get("key") != key:
+        frame = np.full((HEIGHT, WIDTH, 3), PAPER, np.uint8)
+        draw_lawn(frame, shot)
+        draw_court(frame, court, shot)
+        LAST_COURT_PICTURE.update(key=key, frame=frame)
+    return LAST_COURT_PICTURE["frame"].copy()
+
+
 def render_frame(replay: Replay, timing: Timing, sprites: BallSprites, seconds: float):
     """Return the BGR video frame at this video second."""
     time_s = replay_time_s(timing, seconds)
     index = sample_index(replay, time_s)
-    shot = camera_shot(replay, timing, focus_point(replay), seconds)
-    frame = np.full((HEIGHT, WIDTH, 3), PAPER, np.uint8)
-    draw_lawn(frame, shot)
-    draw_court(frame, replay.court, shot)
+    shot = camera_shot(replay, timing, framing(replay), seconds)
+    frame = court_picture(replay.court, shot)
     ball = None
     if index is not None:
-        draw_player(
-            frame, replay.body[index], shot, np.clip((shot.scale_px_per_m - 34) / 300, 0, 1)
-        )
+        draw_player(frame, replay.body[index], shot, closeness(shot))
         draw_trail(frame, replay.ball[: index + 1], shot)
         ball = ball_position(replay, index)
     labels = []
