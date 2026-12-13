@@ -60,6 +60,9 @@ class FrameHeader(JsonRecord):
     sensor_timestamp_ns: int
     exposure_us: int
     frame_duration_us: int
+    # The Pi's CLOCK_REALTIME minus CLOCK_MONOTONIC when sent. chrony keeps the Pis' realtime
+    # clocks together, so sensor_timestamp_ns + clock_offset_ns is a clock both cameras share.
+    clock_offset_ns: int | None = None
 
 
 @dataclass(frozen=True)

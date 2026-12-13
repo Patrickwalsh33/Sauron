@@ -3,6 +3,7 @@ import json
 import pathlib
 import queue
 import threading
+import time
 
 from lib.contracts import CameraId, FrameHeader
 from lib.transport import pack
@@ -93,6 +94,8 @@ class FrameRecorder(Output):
                 sensor_timestamp_ns=sensor_ts,
                 exposure_us=exposure_us,
                 frame_duration_us=duration_us,
+                clock_offset_ns=time.clock_gettime_ns(time.CLOCK_REALTIME)
+                - time.clock_gettime_ns(time.CLOCK_MONOTONIC),
             )
             self.publisher.send_multipart(pack(header, payload))
             self.published += 1
