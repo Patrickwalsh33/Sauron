@@ -11,13 +11,12 @@ import numpy as np
 
 from lib.config import JudgeConfig
 from lib.contracts import BallDetection2D, CameraId, Skeleton3D
-from server.contact.contact import find_contact
-from server.contact.hit_rules import assess_strike, find_strike
 from server.contact.rule_results import HitDecision
+from server.contact.velocity_jump import VelocityJump, contact_at_jump, find_velocity_jump
 from server.fuse.skeleton import skeleton_at
 from server.fuse.track_split import split_track
 from server.fuse.waist import waist_height_m
-from server.judge.decision_log import log_contact, log_strike, log_track
+from server.judge.decision_log import log_contact, log_jump, log_track
 from server.judge.judge import foot_on_ground, judge_serve
 from server.publish.store import NANOSECONDS_PER_SECOND, ServeRecord
 
@@ -27,18 +26,22 @@ log = logging.getLogger(__name__)
 def strike_time_ns(
     detections: list[BallDetection2D], projections: dict[CameraId, np.ndarray], config: JudgeConfig
 ) -> int | None:
-    """When the ball track shows a racket strike after a bounce, on the shared clock; else None."""
-    track = split_track(detections, projections, config.ball_fit, config.track_split)
-    bounce_height_m = config.track_split.max_bounce_height_m
-    strike = find_strike(track, projections, config.hit_rules, bounce_height_m)
-    return None if strike is None else strike.hit_break.t_ns
+    """When the ball's velocity jumps after a bounce (the hit), on the shared clock; else None."""
+    jump = find_velocity_jump(detections, projections, config.velocity_jump)
+    return None if jump is None else jump.t_ns
 
 
-def hit_seen_only_in_pictures() -> HitDecision:
-    """A hit the live trigger saw (bounce, then strike) that the 3D ball track missed: one camera
-    lost the ball around the bounce, so the hit is real but its height goes to the umpire."""
-    reason = "PASS bounce then strike seen in the cameras; not seen by both, so not measured in 3D"
-    return HitDecision(True, None, None, None, None, [reason])
+def hit_decision(jump: VelocityJump | None, seen_hit_ns: int | None) -> HitDecision:
+    """Return whether there was a hit: the velocity jump in 3D, else the hit the live trigger saw
+    in the pictures (one camera lost the ball, so its height goes to the umpire)."""
+    if jump is not None:
+        reason = f"PASS the ball's velocity jumped {jump.jump_m_per_s:.1f} m/s after the bounce"
+        return HitDecision(True, [reason])
+    if seen_hit_ns is not None:
+        reason = "PASS bounce then hit seen in the cameras; not seen by both, so not measured in 3D"
+        return HitDecision(True, [reason])
+    reason = "FAIL no hit: no sharp velocity jump after a bounce"
+    return HitDecision(False, [reason])
 
 
 def run_serve(
@@ -47,35 +50,19 @@ def run_serve(
     skeletons: Sequence[Skeleton3D],
     projections: dict[CameraId, np.ndarray],
     config: JudgeConfig,
-    frame_times_ns: Sequence[int] | None = None,
     seen_hit_ns: int | None = None,
 ) -> ServeRecord:
     """Return every stage's output for one serve, ending in its verdict.
 
-    frame_times_ns are the decoded frames' times, so lost frames at the hit aren't called a carry.
     seen_hit_ns is the hit the live trigger saw in the camera pictures (a bounce, then a strike).
     """
     max_frame_gap_ns = round(config.skeleton.max_frame_gap_s * NANOSECONDS_PER_SECOND)
     track = split_track(detections, projections, config.ball_fit, config.track_split)
     log_track(serve_id, track)
-    bounce_height_m = config.track_split.max_bounce_height_m
-    strike = find_strike(track, projections, config.hit_rules, bounce_height_m)
-    log_strike(serve_id, strike, seen_hit_ns)
-    body_at_hit = None
-    if strike is not None:
-        body_at_hit = skeleton_at(skeletons, strike.hit_break.t_ns, max_frame_gap_ns)
-    hit = assess_strike(track, strike, projections, config.hit_rules, body_at_hit, frame_times_ns)
-    if strike is None and seen_hit_ns is not None:
-        log.warning(
-            "%s: the live trigger saw a hit the 3D track missed: height to the umpire", serve_id
-        )
-        hit = hit_seen_only_in_pictures()
-    contact = None
-    if hit.is_hit and hit.post_bounce is not None:
-        min_frames = config.hit_rules.min_outgoing_frames_for_intersection
-        contact = find_contact(
-            hit.post_bounce, hit.outgoing, hit.first_detection_after_hit_ns, min_frames
-        )
+    jump = find_velocity_jump(detections, projections, config.velocity_jump)
+    log_jump(serve_id, jump, seen_hit_ns)
+    hit = hit_decision(jump, seen_hit_ns)
+    contact = None if jump is None else contact_at_jump(jump)
     body_at_contact = None
     if contact is not None:
         body_at_contact = skeleton_at(skeletons, contact.t_ns, max_frame_gap_ns)

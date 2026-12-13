@@ -6,15 +6,15 @@ import numpy as np
 
 from lib.config import VerdictSettings
 from lib.contracts import Contact, ContactMethod, Joint, Skeleton3D, VerdictResult
-from server.contact.hit_rules import HitDecision
+from server.contact.rule_results import HitDecision
 from server.judge.judge import foot_on_ground, judge_serve
 
 SETTINGS = VerdictSettings(uncertainty_multiplier_k=2.0, max_ankle_height_on_ground_m=0.15)
 WAIST_HEIGHT_M = 1.00
 HEIGHT_SIGMA_M = 0.005
 SERVE_ID = "serve-001"
-HIT = HitDecision(True, None, None, None, None, ["PASS bounce behind the service line"])
-NO_HIT = HitDecision(False, None, None, None, None, ["FAIL no flight leaves toward the net"])
+HIT = HitDecision(True, ["PASS bounce behind the service line"])
+NO_HIT = HitDecision(False, ["FAIL no flight leaves toward the net"])
 
 
 def contact_at(height_m: float, height_sigma_m: float = HEIGHT_SIGMA_M) -> Contact:
@@ -63,7 +63,7 @@ class FourOutcomesTest(unittest.TestCase):
             with self.subTest(height_m=height_m):
                 self.assertEqual(judge(contact_at(height_m)).result, VerdictResult.UNCERTAIN)
 
-    def test_not_a_serve_when_the_hit_rules_failed(self):
+    def test_not_a_serve_without_a_hit(self):
         verdict = judge(contact_at(0.8), hit=NO_HIT)
         self.assertEqual(verdict.result, VerdictResult.NOT_A_SERVE)
         self.assertEqual(verdict.reasons, NO_HIT.reasons)

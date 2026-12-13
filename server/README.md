@@ -17,7 +17,7 @@ python main.py run data/sessions/<session> --no-pose
 
 It finds the serves (stage 3), then for each one detects the ball and the body (stage 4), fits the flights and skeleton, applies the hit rules, finds the contact and judges it (stages 5-7), and writes `data/serves/<session>_serveNNN/serve.json` plus a `replay/` clip (stage 8). [Session runner](run_session.py)
 
-The serve is judged at contact from both cameras: the post-bounce flight is fitted from both, and the hit only needs the first two sightings after it in either camera, so the ball can leave the frame straight after (#20). When both cameras also fit the outgoing flight, the contact comes from where the two flights meet; otherwise from the frame window on the post-bounce flight. [Hit rules](contact/hit_rules.py) · [Contact](contact/contact.py)
+The hit is where the ball's velocity jumps after the bounce: both cameras' sightings are put in 3D, and the path after the bounce is split where two gravity curves fit far better than one. The contact is where those two curves meet, and its height is compared with the waist. If the live trigger saw a hit that the 3D path missed (one camera lost the ball), the call goes to the umpire. [Velocity jump](contact/velocity_jump.py)
 
 One gap before it judges real recordings: server-recorded sessions carry no Pi clock sample, so the cameras are lined up from arrival order (tens of ms, too coarse for the 3D fit).
 

@@ -71,21 +71,14 @@ skeleton:
   # 53% of standing height, waist 60%, shoulders 82% (server/fuse/waist-definition.md).
   waist_share_of_hip_to_shoulder: 0.25
 
-hit_rules:
-  min_break_height_m: 0.3
-  # A racket hit swaps flights within about one frame (21.7 ms at 46 fps); a carried ball takes longer.
-  max_gap_between_flights_s: 0.035
-  # After a racket hit the ball flies free; gaining more speed toward the net means a hand carry.
-  max_speed_gain_after_hit_m_per_s: 3.0
-  # A racket sends the ball off its post-bounce path at once: measured between a camera's first
-  # two sightings after the path ends. Synthetic serves, stock lens: 9-19 m/s serves give
-  # 8.6-21 m/s, hand throws under 6.8, catches under 6. Tune on real clips (#39).
-  min_strike_speed_change_m_per_s: 5.0
-  # Sightings used for that are the ones within this long of the first one after the path.
-  strike_window_s: 0.1
-  min_wrist_distance_m: 0.4
-  max_wrist_distance_m: 0.7
-  min_outgoing_frames_for_intersection: 3
+velocity_jump:
+  # The hit is where the ball's velocity jumps after the bounce, found in 3D from both cameras.
+  max_pair_gap_s: 0.025     # pair a sighting with the other camera's sightings either side of it
+  max_pair_miss_px: 15.0    # farther from either pixel: the cameras saw two different things
+  min_fall_m: 0.3           # the drop before the bounce
+  min_points_each_side: 4   # sightings on each side of the hit, so each curve is a real fit
+  min_jump_m_per_s: 4.0     # a racket changes the ball's velocity by 5-9 m/s; noise by under 1
+  min_fit_gain: 3.0         # two gravity curves must fit at least this much better than one
 
 verdict:
   uncertainty_multiplier_k: 2.0

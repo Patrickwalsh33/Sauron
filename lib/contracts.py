@@ -42,6 +42,7 @@ class SegmentKind(StrEnum):
 class ContactMethod(StrEnum):
     PATH_INTERSECTION = "path_intersection"
     FRAME_WINDOW = "frame_window"
+    VELOCITY_JUMP = "velocity_jump"
 
 
 class VerdictResult(StrEnum):

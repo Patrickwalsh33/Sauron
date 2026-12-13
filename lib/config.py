@@ -172,17 +172,15 @@ class SkeletonSettings(JsonRecord):
 
 
 @dataclass(frozen=True)
-class HitRuleSettings(JsonRecord):
-    """Stage 6: limits a segment break must meet to count as the racket hitting the ball."""
+class VelocityJumpSettings(JsonRecord):
+    """Stage 6: the hit as the ball's velocity jumping after the bounce."""
 
-    min_break_height_m: float
-    max_gap_between_flights_s: float
-    max_speed_gain_after_hit_m_per_s: float
-    min_strike_speed_change_m_per_s: float
-    strike_window_s: float
-    min_wrist_distance_m: float
-    max_wrist_distance_m: float
-    min_outgoing_frames_for_intersection: int
+    max_pair_gap_s: float
+    max_pair_miss_px: float
+    min_fall_m: float
+    min_points_each_side: int
+    min_jump_m_per_s: float
+    min_fit_gain: float
 
 
 @dataclass(frozen=True)
@@ -212,7 +210,7 @@ class JudgeConfig(JsonRecord):
     track_split: TrackSplitSettings
     pose: PoseSettings
     skeleton: SkeletonSettings
-    hit_rules: HitRuleSettings
+    velocity_jump: VelocityJumpSettings
     verdict: VerdictSettings
     storage: StorageSettings
 

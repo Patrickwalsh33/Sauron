@@ -6,7 +6,7 @@ import logging
 from lib.ballistics import position_at
 from lib.contracts import Contact
 from server.contact.rule_results import HitDecision
-from server.contact.strike import Strike
+from server.contact.velocity_jump import VelocityJump
 from server.fuse.track_split import Z_AXIS, TrackSplit
 
 log = logging.getLogger(__name__)
@@ -36,19 +36,18 @@ def log_track(serve_id: str, track: TrackSplit) -> None:
     )
 
 
-def log_strike(serve_id: str, strike: Strike | None, seen_hit_ns: int | None) -> None:
-    """Log the strike the 3D track shows, or that it shows none."""
+def log_jump(serve_id: str, jump: VelocityJump | None, seen_hit_ns: int | None) -> None:
+    """Log the hit the ball's velocity jump shows, or that there is none."""
     seen = "seen live" if seen_hit_ns is not None else "not seen live"
-    if strike is None:
-        log.info("%s: no strike in the 3D track (hit %s)", serve_id, seen)
+    if jump is None:
+        log.info("%s: no velocity jump after a bounce in 3D (hit %s)", serve_id, seen)
         return
-    speed = strike.speed_change_m_per_s
-    height_m = strike.hit_break.position[Z_AXIS]
     log.info(
-        "%s: strike at %.2f m, ball left its path at %.1f m/s (hit %s)",
+        "%s: hit at %.2f m: velocity jumped %.1f m/s, two curves fit %.0fx better (hit %s)",
         serve_id,
-        height_m,
-        speed,
+        jump.position_m[Z_AXIS],
+        jump.jump_m_per_s,
+        jump.fit_gain,
         seen,
     )
 
@@ -62,7 +61,7 @@ def log_contact(
     if not hit.is_hit:
         return
     if contact is None:
-        log.info("%s: contact not measured (no 3D flights around the hit)", serve_id)
+        log.info("%s: contact not measured (the hit was not seen in 3D)", serve_id)
         return
     log.info(
         "%s: contact %.3f ± %.3f m by %s; body at contact: %s (%d skeleton frames)",

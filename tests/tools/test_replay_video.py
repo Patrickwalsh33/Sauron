@@ -40,7 +40,7 @@ def yellow_ball_turns(count=8) -> list[Image.Image]:
 
 
 SPRITES = ball_sprites(yellow_ball_turns())
-NO_CONTACT = replace(ServeScenario(), finish=Finish.CATCH_AND_THROW)
+NO_CONTACT = replace(ServeScenario(), finish=Finish.MISSED_SWING)
 
 
 def replay_of(scenario=None):
