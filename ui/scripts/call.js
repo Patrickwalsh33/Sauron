@@ -18,6 +18,7 @@ export const heightAboveWaist = (verdict) => -verdict.margin_m;
 
 /** "9.2 cm above the waist" or "10.8 cm below the waist". */
 export function waistText(verdict) {
+  if (verdict.margin_m == null) return "No height measured";
   const above = heightAboveWaist(verdict);
   return `${centimetres(above)} cm ${above > 0 ? "above" : "below"} the waist`;
 }
@@ -106,4 +107,27 @@ export function watchingText({ watchStage, sightings }) {
   if (watchStage === "judging") return "Judging the serve…";
   if (watchStage === "ball moving") return `Ball moving · ${sightings} sighting${sightings === 1 ? "" : "s"}`;
   return "Watching for the serve";
+}
+
+const VERDICT_FRESH_S = 30 * 60; // a verdict older than this is not put back up on a newly opened screen
+
+/** The verdict card's serve: the latest, until the umpire presses Dismiss or Next serve. */
+export function verdictOnScreen(latest, dismissedId, nowS) {
+  if (!latest || latest.serve_id === dismissedId) return null;
+  return nowS - (latest.saved_s ?? nowS) < VERDICT_FRESH_S ? latest : null;
+}
+
+/**
+ * The umpire screen's moment while no verdict card is up, from what the server reports.
+ * kind: "off" (no link), "paused" (press Ready), "watching", "moving" (ball in play) or "judging".
+ * fraction is how far judging has got (0-1), null when unknown.
+ */
+export function umpireMoment({ isLinked, isWatching, watchStage = null, sightings = 0, judged = 0, toJudge = 0 }) {
+  if (!isLinked) return { kind: "off", word: "Not connected", detail: "Serves are not being judged · call them yourself" };
+  if (!isWatching) return { kind: "paused", word: "Press Ready", detail: "Sauron judges the next serve, then waits for Ready again" };
+  if (watchStage === "judging") {
+    return { kind: "judging", word: "Judging", detail: toJudge ? `${judged} of ${toJudge} frames` : "Getting the serve's frames", fraction: toJudge ? judged / toJudge : null };
+  }
+  if (watchStage === "ball moving") return { kind: "moving", word: "Ball in play", detail: `${sightings} sighting${sightings === 1 ? "" : "s"} · the call comes at the hit` };
+  return { kind: "watching", word: "Watching", detail: "Serve when ready · both cameras are on the ball" };
 }

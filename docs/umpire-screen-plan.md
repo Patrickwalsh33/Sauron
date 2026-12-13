@@ -1,6 +1,6 @@
 # Umpire screen plan: one screen, cameras in the middle
 
-Agreed 2026-12-12; to build after judging is made faster.
+Agreed and built 2026-12-12 (scripts/pages/umpire.js, styles/umpire.css).
 
 ## Layout
 
