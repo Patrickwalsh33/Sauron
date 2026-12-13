@@ -112,10 +112,11 @@ async function changeWatching(isWatching) {
   showSavedNote(`The server did not answer · Sauron is still ${isWatching ? "not watching" : "watching for the serve"}`);
 }
 
-/** Pin every camera's exposure for judging; say so on the call screen if one did not switch. */
+/** Auto exposure for judging too: the pinned game exposure left a dim room too dark to find the
+ * ball (2026-12-13). Auto stays within one frame (~21 ms), so a fast ball may blur. */
 async function startGame() {
-  const notSwitched = await setCameraMode("game");
-  if (notSwitched) showSavedNote(`Game exposure not set: ${notSwitched} · the ball may blur`);
+  const notSwitched = await setCameraMode("calibrate");
+  if (notSwitched) showSavedNote(`Auto exposure not set: ${notSwitched} · the picture may be dark`);
 }
 
 function downloadCsv(serves) {
