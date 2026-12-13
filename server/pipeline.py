@@ -4,6 +4,7 @@ Stage 4 (ball detection and pose) and stage 5's skeleton triangulation run befor
 camera; stage 8 saves what this returns.
 """
 
+import logging
 from collections.abc import Sequence
 
 import numpy as np
@@ -16,8 +17,11 @@ from server.contact.rule_results import HitDecision
 from server.fuse.skeleton import skeleton_at
 from server.fuse.track_split import split_track
 from server.fuse.waist import waist_height_m
+from server.judge.decision_log import log_contact, log_strike, log_track
 from server.judge.judge import foot_on_ground, judge_serve
 from server.publish.store import NANOSECONDS_PER_SECOND, ServeRecord
+
+log = logging.getLogger(__name__)
 
 
 def strike_time_ns(
@@ -53,13 +57,18 @@ def run_serve(
     """
     max_frame_gap_ns = round(config.skeleton.max_frame_gap_s * NANOSECONDS_PER_SECOND)
     track = split_track(detections, projections, config.ball_fit, config.track_split)
+    log_track(serve_id, track)
     bounce_height_m = config.track_split.max_bounce_height_m
     strike = find_strike(track, projections, config.hit_rules, bounce_height_m)
+    log_strike(serve_id, strike, seen_hit_ns)
     body_at_hit = None
     if strike is not None:
         body_at_hit = skeleton_at(skeletons, strike.hit_break.t_ns, max_frame_gap_ns)
     hit = assess_strike(track, strike, projections, config.hit_rules, body_at_hit, frame_times_ns)
     if strike is None and seen_hit_ns is not None:
+        log.warning(
+            "%s: the live trigger saw a hit the 3D track missed: height to the umpire", serve_id
+        )
         hit = hit_seen_only_in_pictures()
     contact = None
     if hit.is_hit and hit.post_bounce is not None:
@@ -70,6 +79,7 @@ def run_serve(
     body_at_contact = None
     if contact is not None:
         body_at_contact = skeleton_at(skeletons, contact.t_ns, max_frame_gap_ns)
+    log_contact(serve_id, hit, contact, body_at_contact is not None, len(skeletons))
     waist_m, is_foot_on_ground = None, None
     if body_at_contact is not None:
         waist_m = waist_height_m(body_at_contact, config.skeleton.waist_share_of_hip_to_shoulder)
