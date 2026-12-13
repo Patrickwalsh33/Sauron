@@ -12,11 +12,14 @@ around the hit, on each camera's own sensor clock, then goes to the judge.
 """
 
 import collections
+import logging
 import math
 from collections.abc import Mapping
 
 from lib.config import LiveServeSettings
 from lib.contracts import BallDetection2D, CameraId
+
+log = logging.getLogger(__name__)
 
 NANOSECONDS_PER_SECOND = 1_000_000_000
 HIT_MAX_GAP_S = 0.25  # sightings further apart than this say nothing about a hit
@@ -49,6 +52,10 @@ class LiveServe:
         recent = self.recent_by_camera[sighting.camera_id]
         recent.append(sighting)
         if len(recent) >= 3 and self.is_bounce(sighting.camera_id, *list(recent)[-3:]):
+            if not self.has_bounced:
+                log.info(
+                    "live: bounce seen by %s at v %.0f px", sighting.camera_id, recent[-2].uv[1]
+                )
             self.has_bounced = True
             self.slowest_since_bounce[sighting.camera_id] = math.inf
         if sighting.camera_id in self.slowest_since_bounce and len(recent) >= 2:
@@ -62,6 +69,12 @@ class LiveServe:
             and self.is_hit(*list(recent)[-3:])
         ):
             self.hit, self.hit_at_s = recent[-3], now_s
+            log.info(
+                "live: hit seen by %s: left at %.0f px/s, slowest since the bounce %.0f px/s",
+                sighting.camera_id,
+                speed_px_s(recent[-3], recent[-2]),
+                self.slowest_since_bounce.get(sighting.camera_id, 0.0),
+            )
         if math.dist(previous.uv, sighting.uv) < self.settings.min_move_px:
             return
         if self.started_at_s is None and self.is_quiet(now_s):
@@ -70,6 +83,7 @@ class LiveServe:
         self.last_moving_at_s = now_s
         if self.started_at_s is None and len(self.moving) >= self.settings.min_start_sightings:
             self.started_at_s = now_s
+            log.info("live: ball moving (%d sightings)", len(self.moving))
 
     def is_bounce(self, camera_id: CameraId, before, at, after) -> bool:
         """True if the ball fell at least bounce_drop_px to `at` in the last BOUNCE_FALL_S and
@@ -121,6 +135,11 @@ class LiveServe:
         if self.started_at_s is not None and (
             self.is_quiet(now_s) or now_s - self.started_at_s >= self.settings.max_serve_s
         ):
+            log.info(
+                "live: ball forgotten, no hit after %.1f s (bounce seen: %s)",
+                now_s - self.started_at_s,
+                self.has_bounced,
+            )
             self.moving.clear()
             self.started_at_s, self.has_bounced = None, False
             self.slowest_since_bounce.clear()

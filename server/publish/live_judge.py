@@ -6,11 +6,11 @@ judged (or Ready is cancelled). The verdict and its replay clip stay in data/ser
 
 import functools
 import json
+import logging
 import pathlib
 import shutil
 import threading
 import time
-import traceback
 from collections.abc import Callable
 from datetime import datetime
 
@@ -22,6 +22,8 @@ from server.publish.clips import OFFSETS_FILE, clip_mp4
 from server.publish.store import save_replay_clip, save_serve
 from server.segment.live_serve import LiveServe
 from server.session_frames import arrival_offsets_ns, serve_clips
+
+log = logging.getLogger(__name__)
 
 POLL_S = 0.01  # WASB finds a ball every ~85 ms per camera; look more often than that
 SIGHTINGS_FILE = "moving_ball.json"  # not .jsonl: replay reads every .jsonl as a camera
@@ -96,7 +98,7 @@ class LiveJudge:
                 finally:
                     ball.paused = False
         except Exception:  # a failed judgement must not leave Ready stuck on
-            traceback.print_exc()
+            log.exception("judging failed")
         finally:
             shutil.rmtree(folder, ignore_errors=True)  # only the verdict and replay clip stay
             self.is_armed, self.stage = False, "off"
@@ -105,7 +107,6 @@ class LiveJudge:
         """Feed live sightings to `serve`; True once it is over, False if Ready was cancelled."""
         ball = self.start_ball()
         fed_ns = dict.fromkeys(SIDES, -1)  # each camera's newest sighting fed to the serve
-        was_bounced = was_hit = False
         while self.is_armed:
             now_s = time.monotonic()
             for side in SIDES:
@@ -115,11 +116,6 @@ class LiveJudge:
                     if sighting.t_ns > fed_ns[side]:
                         serve.add(sighting, now_s)
                         fed_ns[side] = sighting.t_ns
-            if serve.has_bounced and not was_bounced:
-                print("live: bounce seen", flush=True)
-            if serve.hit is not None and not was_hit:
-                print("live: hit seen", flush=True)
-            was_bounced, was_hit = serve.has_bounced, serve.hit is not None
             self.stage = "ball moving" if serve.moving else "watching"
             if serve.is_over(now_s):
                 return True
@@ -134,6 +130,7 @@ class LiveJudge:
         window = serve.window(offsets_ns)
         serve_id = folder.name
         started_s = time.monotonic()
+        log.info("%s: judging (cameras %s)", serve_id, ", ".join(map(str, camera_ids)))
         # The replay clip first: it holds just the window (from the keyframe before), so only
         # that is decoded, not everything recorded since Ready.
         save_replay_clip(folder, self.serves / serve_id / "replay", window)
@@ -153,7 +150,9 @@ class LiveJudge:
         took_s = time.monotonic() - started_s
         seen = "hit seen" if focus_ns is not None else "no hit seen"
         found = f"{len(clip)} frames, {seen}, {took_s:.1f} s"
-        print(f"{serve_id}: {record.verdict.result} ({found})", flush=True)
+        log.info("%s: %s (%s)", serve_id, record.verdict.result, found)
+        for reason in record.verdict.reasons:
+            log.info("%s:   %s", serve_id, reason)
 
 
 def make_clips(serve_folder: pathlib.Path) -> None:
@@ -162,7 +161,7 @@ def make_clips(serve_folder: pathlib.Path) -> None:
         try:
             clip_mp4(serve_folder, side)
         except (OSError, KeyError, ValueError):  # a camera with no frames: Replay says so itself
-            traceback.print_exc()
+            log.warning("%s: no %s replay clip", serve_folder.name, side, exc_info=True)
 
 
 def save_sightings(serve: LiveServe, folder: pathlib.Path) -> None:

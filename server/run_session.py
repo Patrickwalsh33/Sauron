@@ -7,6 +7,7 @@ stage 5 skeleton, stages 5-7 (server.pipeline), and stage 8 saves serve.json and
 """
 
 import argparse
+import logging
 import pathlib
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
@@ -44,6 +45,8 @@ from server.session_frames import (
 from server.session_frames import undistorted_keypoints as undistorted_keypoints
 from server.sync.sync import projections
 
+log = logging.getLogger(__name__)
+
 Window = dict[CameraId, tuple[int, int]]
 # The skeleton is found only this close to the hit (seen live, or else found in the ball track):
 # only the body at contact counts, and the skeleton model is the slowest stage. The ball model
@@ -61,6 +64,15 @@ def replay_window(window: Window, config: JudgeConfig) -> Window:
         camera_id: replay_window_ns(start_ns + before_ns, end_ns - after_ns, config.storage)
         for camera_id, (start_ns, end_ns) in window.items()
     }
+
+
+def log_sightings(serve_id: str, clip, detections, pose_frames: int) -> None:
+    """Log how many frames each camera sent and in how many the ball was found."""
+    for camera_id in sorted({frame.header.camera_id for frame in clip}):
+        frames = sum(frame.header.camera_id == camera_id for frame in clip)
+        found = sum(detection.camera_id == camera_id for detection in detections)
+        log.info("%s: %s ball found in %d of %d frames", serve_id, camera_id, found, frames)
+    log.info("%s: %d frames near the hit for the skeleton", serve_id, pose_frames)
 
 
 @dataclass
@@ -108,6 +120,7 @@ class SessionJudge:
         if focus_ns is None:
             focus_ns = strike_time_ns(detections, camera_projections, self.config)
         pose_frames = self.frames_near(clip, focus_ns)
+        log_sightings(serve_id, clip, detections, len(pose_frames))
         total = len(clip) + (len(pose_frames) if self.pose_models else 0)
         skeletons = []
         if self.pose_models:
@@ -119,6 +132,7 @@ class SessionJudge:
                     keypoints[camera_id] += each
                 on_progress(len(clip) + min(start + PROGRESS_FRAMES, len(pose_frames)), total)
             skeletons = serve_skeletons(keypoints, camera_projections, self.config)
+        log.info("%s: %d skeleton frames triangulated", serve_id, len(skeletons))
         frame_times = sorted(shared_time_ns(frame, self.offsets_ns) for frame in clip)
         return run_serve(
             serve_id,

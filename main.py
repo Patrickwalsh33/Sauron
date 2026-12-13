@@ -2,6 +2,7 @@
 
 import sys
 
+from lib.logs import setup_logging
 from server import run_session
 from server.calib import lens
 from server.ingest import ingest
@@ -53,6 +54,7 @@ def main() -> None:
     command_name = sys.argv[1]
     # Each command parses sys.argv itself, so drop the command name before handing over.
     sys.argv = [f"main.py {command_name}", *sys.argv[2:]]
+    setup_logging()
     COMMANDS[command_name]()
 
 
