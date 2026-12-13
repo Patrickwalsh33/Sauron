@@ -33,10 +33,18 @@ class Trail:
 
 
 def grown(trail: list[BallDetection2D], found, now_ns: int) -> list[BallDetection2D]:
-    """`trail` plus the new sightings in `found` (None where no ball), minus those over TRAIL_S."""
+    """`trail` plus the new sightings in `found` (None where no ball), minus those over TRAIL_S.
+
+    A sighting after now_ns is from before the camera's clock restarted (its Pi rebooted): kept,
+    every new sighting looked older than it and was dropped, and drawing it failed (2026-12-13).
+    """
+
+    def recent(sightings):
+        return [each for each in sightings if 0 <= now_ns - each.t_ns <= TRAIL_S * NS_PER_S]
+
+    trail = recent(trail)
     last_ns = trail[-1].t_ns if trail else -1
-    trail = trail + [each for each in found if each is not None and each.t_ns > last_ns]
-    return [each for each in trail if now_ns - each.t_ns <= TRAIL_S * NS_PER_S]
+    return recent(trail + [each for each in found if each is not None and each.t_ns > last_ns])
 
 
 def speed_colour(px_per_s: float) -> tuple[int, int, int]:
@@ -89,12 +97,17 @@ def draw_ball(picture, trail: Trail, scale):
 def start(feeds: CameraFeeds) -> LiveDetector:
     """WASB watching every camera, one network per camera thread."""
     # torch is an optional extra, so it loads only when a screen asks for the ball.
-    from server.detect.wasb import FINETUNED_WEIGHTS, fastest_torch_device, finetuned_detector
+    from server.detect.wasb import (
+        FINETUNED_WEIGHTS,
+        fastest_torch_device,
+        finetuned_detector,
+        has_neural_engine,
+    )
     from server.detect.wasb_network import FRAMES_IN
 
     if not FINETUNED_WEIGHTS.exists():  # fail on the first request, before any thread starts
         raise FileNotFoundError(f"WASB weights not found at {FINETUNED_WEIGHTS}")
-    device = fastest_torch_device()
+    device = "neural_engine" if has_neural_engine() else fastest_torch_device()
 
     def make_finder(side):
         """This camera's WASB: the frames since its last run -> the camera's Trail, or None."""

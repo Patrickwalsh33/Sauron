@@ -9,9 +9,8 @@ import time
 
 import cv2
 
-from server.ingest import control
-from server.ingest.ingest import frames_from, ingest, live
-from server.ingest.receiver import subscribe
+from server.ingest import control, decode_process
+from server.ingest.ingest import frames_from
 from server.ingest.recording import SessionRecorder
 
 log = logging.getLogger(__name__)
@@ -107,21 +106,19 @@ class CameraFeeds:
             threading.Thread(target=self.ping, args=(stream,), daemon=True).start()
 
     def receive(self, source: str):
-        """Keep the newest decoded frame of the camera behind `source`, forever."""
+        """Keep the newest decoded frame of the camera behind `source`, forever: a live Pi is
+        received and decoded in a process of its own (decode_process), a recording here."""
         if "://" in source:
-            frames = ingest(self.recorded(fresh(live(subscribe([source])))))
-        else:
-            frames = looped(source)
-        for frame in frames:
+            decode_process.start(source, self.put, self.record)
+            return
+        for frame in looped(source):
             self.put(frame)
 
-    def recorded(self, messages):
-        """Pass each raw message on, writing it to the session being recorded, if any."""
-        for message in messages:
-            with self.recorder_lock:
-                if self.recorder is not None:
-                    self.recorder.write(message)
-            yield message
+    def record(self, message):
+        """Write a raw message to the session being recorded, if any."""
+        with self.recorder_lock:
+            if self.recorder is not None:
+                self.recorder.write(message)
 
     def start_recording(self, folder: pathlib.Path):
         """Record both cameras' raw video into folder until stop_recording."""

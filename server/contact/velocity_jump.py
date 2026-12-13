@@ -135,8 +135,11 @@ def gravity_fit(times_ns: np.ndarray, positions_m: np.ndarray) -> GravityCurve:
     return GravityCurve(int(times_ns[0]), start_m, velocity_m_per_s, squared_error)
 
 
-def best_split(path: BallPath, settings: VelocityJumpSettings) -> Split | None:
-    """Return the split where two gravity curves fit the path best; None if too short to split."""
+def best_split(
+    path: BallPath, settings: VelocityJumpSettings, near_ns: int | None = None, window_ns: int = 0
+) -> Split | None:
+    """Return the split where two gravity curves fit the path best; None if too short to split.
+    With near_ns, only splits within window_ns of it are tried."""
     edge = settings.min_points_each_side
     if len(path.times_ns) < 2 * edge:
         return None
@@ -149,7 +152,10 @@ def best_split(path: BallPath, settings: VelocityJumpSettings) -> Split | None:
             0.0,
         )
         for index in range(edge - 1, len(path.times_ns) - edge + 1)
+        if near_ns is None or abs(int(path.times_ns[index]) - near_ns) <= window_ns
     ]
+    if not splits:
+        return None
     best = min(splits, key=lambda split: split.before.squared_error + split.after.squared_error)
     two_curves = best.before.squared_error + best.after.squared_error
     return replace(best, fit_gain=one_curve / max(two_curves, 1e-12))
@@ -171,14 +177,25 @@ def find_velocity_jump(
     detections: Sequence[BallDetection2D],
     projections: Mapping[CameraId, np.ndarray],
     settings: VelocityJumpSettings,
+    bounce_ns: int | None = None,
+    near_ns: int | None = None,
+    window_ns: int = 0,
 ) -> VelocityJump | None:
-    """Return the hit after the bounce, or None without a bounce or a sharp enough jump."""
+    """Return the hit after the bounce, or None without a bounce or a sharp enough jump.
+
+    bounce_ns and near_ns come from the serve state machine (in the pictures): the path is taken
+    from the bounce it saw, and the split looked for within window_ns of its contact, so the
+    bounce itself can't be taken for the hit. Without them, the lowest point is the bounce.
+    """
     path = ball_path(detections, projections, settings)
-    bounce = bounce_index(path, settings)
+    if bounce_ns is None:
+        bounce = bounce_index(path, settings)
+    else:
+        bounce = int(np.searchsorted(path.times_ns, bounce_ns))
     if bounce is None:
         return None
     after_bounce = BallPath(path.times_ns[bounce:], path.positions_m[bounce:])
-    split = best_split(after_bounce, settings)
+    split = best_split(after_bounce, settings, near_ns, window_ns)
     if split is None:
         return None
     t_ns = meeting_ns(split, after_bounce)
@@ -200,4 +217,46 @@ def contact_at_jump(jump: VelocityJump) -> Contact:
         height_m=float(jump.position_m[Z_AXIS]),
         height_sigma_m=jump.position_sigma_m,
         method=ContactMethod.VELOCITY_JUMP,
+    )
+
+
+FRAME_NS = 21_712_000  # one frame at 46 fps
+SEEN_HIT_MAX_GAP_NS = 3 * FRAME_NS  # the ball is blurred at the hit: a frame or two may lack it
+TRIANGULATION_SIGMA_M = 0.02  # the cameras' sight lines meet within ~5 cm (2026-12-13)
+
+
+def contact_at_seen_hit(
+    detections: Sequence[BallDetection2D],
+    projections: Mapping[CameraId, np.ndarray],
+    t_ns: int,
+    settings: VelocityJumpSettings,
+) -> Contact | None:
+    """Return the ball triangulated where the serve state machines put the hit, or None if a
+    camera lacks it then. The measure when 3D shows no clear velocity jump (2026-12-13: both
+    cameras saw the serve in time, but the 3D path was too flat to show one). Its sigma is half
+    how far the height moves a frame either side of the hit, plus the triangulation's."""
+    by_camera = {camera_id: [] for camera_id in sorted(projections)}
+    for detection in sorted(detections, key=lambda each: each.t_ns):
+        by_camera.setdefault(detection.camera_id, []).append(detection)
+    camera_ids = sorted(projections)[:2]
+    cameras = [projections[camera_id] for camera_id in camera_ids]
+    points = []
+    for offset_ns in (-FRAME_NS, 0, FRAME_NS):
+        pixels = [
+            pixel_at(by_camera[camera_id], t_ns + offset_ns, SEEN_HIT_MAX_GAP_NS)
+            for camera_id in camera_ids
+        ]
+        if any(pixel is None for pixel in pixels):
+            return None
+        point_m = triangulate(cameras, [tuple(pixel) for pixel in pixels])
+        if max_miss_px(cameras, point_m, pixels) > settings.max_pair_miss_px:
+            return None  # the cameras saw two different things
+        points.append(point_m)
+    heights = [float(point[Z_AXIS]) for point in points]
+    return Contact(
+        t_ns=t_ns,
+        position=points[1],
+        height_m=heights[1],
+        height_sigma_m=(max(heights) - min(heights)) / 2 + TRIANGULATION_SIGMA_M,
+        method=ContactMethod.SEEN_HIT,
     )

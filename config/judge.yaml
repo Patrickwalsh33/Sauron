@@ -20,14 +20,10 @@ live_serve:
   min_start_sightings: 3   # a lone false sighting must not start a serve
   quiet_s: 1.0
   max_serve_s: 6.0
-  # The hit ends the serve at once (the ball leaves the picture; no waiting for it to stop), and
-  # only the stretch around it is judged. No hit: forgotten after quiet_s / max_serve_s, not judged.
-  bounce_drop_px: 150.0   # the bounce: fell this far, then turned up; waist to floor is ~300 px
-  hit_min_px_s: 800.0     # a soft serve leaves the bounce at ~1000 px/s
-  hit_speedup: 2.0
-  hit_max_turn_deg: 30.0
+  # The hit (serve_machine below) ends the serve at once, and only the stretch around it is
+  # judged. No hit: nothing is judged.
   seconds_before_hit: 1.2
-  seconds_after_hit: 0.3
+  seconds_after_hit: 0.6   # margin: a trigger at the bounce cut out the real hit at 0.3
 
 ball_detection:
   # OpenCV HSV, hue 0-179. A first guess at ball yellow; tune on the dev clips (#17).
@@ -79,6 +75,49 @@ velocity_jump:
   min_points_each_side: 4   # sightings on each side of the hit, so each curve is a real fit
   min_jump_m_per_s: 4.0     # a racket changes the ball's velocity by 5-9 m/s; noise by under 1
   min_fit_gain: 3.0         # two gravity curves must fit at least this much better than one
+
+serve_machine:
+  # The serve's sequence in each camera's picture: held, dropped, bounced, struck (see
+  # server/segment/serve_machine.py). Ported from the hackathon's pi/fsm.py; its pixel values
+  # scaled x2.3 for our 1296 x 972 cameras (waist to floor ~300 px, not ~130). Tune with rejudge.
+  frames_per_s: 46.0
+  image_width_px: 1296
+  image_height_px: 972
+  max_step_px: 250          # the ball moves under ~200 px a frame (a hard hit ~170); further is the
+                            # detector jumping between candidates, read as a hit (2026-12-13)
+  max_gap_frames: 5         # velocity is taken across at most this many missed frames (live sees ~1 in 3)
+  held_max_px_s: 140        # held: slower than this...
+  held_min_frames: 8        # ...for this many sightings
+  held_lost_frames: 23      # held cancels if the ball is unseen this long (a hand hides it)
+  held_timeout_s: 10.0
+  drop_frames: 3            # dropped: this many sightings falling faster than...
+  drop_min_px_s: 180        # ...this, and speeding up (within the tolerance)
+  drop_speedup_tolerance_px_s: 90
+  dropped_timeout_s: 1.2
+  bounce_lost_frames: 20    # a falling ball may vanish this long at the floor (in shadow)
+  bounce_min_down_px_s: 350 # bounced: was falling at least this fast...
+  bounce_min_up_px_s: 140   # ...and now rises at least this fast
+  bounce_settle_frames: 2   # no strike for this many frames after the bounce
+  rebound_frames: 3         # a ball first seen rising fast counts as bounced (the drop was missed)
+  caught_min_frames: 8      # slow this long after a bounce: caught (a dribble), back to held
+  caught_max_fall_px_s2: 500  # ...and not falling under gravity (the top of a bounce is slow too)
+  bounced_timeout_s: 1.5
+  lost_frames: 8            # dropped or bounced cancel after this many frames without the ball
+  strike_min_px_s: 580      # struck: at least this fast after the contact...
+  strike_speedup: 2.0       # ...and this many times faster than just before
+  strike_speed_floor_px_s: 280  # (just before counts as at least this)
+  strike_turn_deg: 60       # or turned this much at speed
+  strike_jump_px: 70        # or seen again this far from where it was heading after a gap
+  reversal_min_down_px_s: 230  # or fell at least this fast after the bounce, then turned up (hit on the way down)
+  rebounce_px: 70           # a turn this close to the first bounce's height is another bounce
+  edge_px: 35               # lost this close to the picture's edge after a bounce: hit out of the picture
+  kick_min_px_s: 580        # a soft hit: two gravity curves fit the path, velocity changes by this...
+  kick_min_fit_gain: 3.0    # ...and fit this many times better than one curve
+  kick_min_points: 4        # ...each at least this many sightings
+  refine_frames: 4          # the fit may move a triggered contact at most this many frames
+  post_hit_s: 0.25          # struck: sightings this long after the contact confirm it
+  contact_agree_s: 0.07     # both cameras' contacts further apart than this: the umpire decides
+  height_window_s: 0.15     # 3D looks for the velocity jump this close to the contact found here
 
 verdict:
   uncertainty_multiplier_k: 2.0

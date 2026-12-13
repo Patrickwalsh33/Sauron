@@ -51,3 +51,10 @@ test("a replay plays both cameras' clips in the tiles, and the 3D one on request
   const ready = render({ ...base, route: "replay", side: "3d", serveId: "live_1", serves: [fault], renders: { live_1: "ready" } });
   assert.ok(ready.includes('src="/serves/live_1/replay.mp4"'));
 });
+
+test("the ball's steps light up as the serve goes on", async () => {
+  const { ballSteps } = await import("../scripts/call.js");
+  assert.deepEqual(ballSteps("bounced").map((each) => each.step), ["done", "done", "now", "todo"]);
+  assert.deepEqual(ballSteps("idle").map((each) => each.step), ["todo", "todo", "todo", "todo"]);
+  assert.equal(ballSteps("struck").at(-1).label, "Hit");
+});

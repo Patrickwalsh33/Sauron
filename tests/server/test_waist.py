@@ -64,3 +64,20 @@ class WaistFromTriangulatedSkeletonTest(unittest.TestCase):
             with self.subTest(t_ns=skeleton.t_ns):
                 waist_m = waist_height_m(skeleton, SHARE_OF_HIP_TO_SHOULDER)
                 self.assertAlmostEqual(waist_m, expected_waist_m, delta=MAX_WAIST_ERROR_M)
+
+    def test_the_clip_waist_survives_a_hidden_joint_in_each_frame(self):
+        from server.fuse.waist import clip_waist_height_m
+
+        frames = [skeleton_without(Joint.RIGHT_SHOULDER), skeleton_without(Joint.LEFT_HIP)]
+        frames.append(skeleton_without(Joint.RIGHT_HIP))
+        waist_m = clip_waist_height_m(frames, SHARE_OF_HIP_TO_SHOULDER)
+        self.assertAlmostEqual(waist_m, 0.96 + 0.25 * 0.52, delta=MAX_WAIST_ERROR_M)
+
+    def test_no_clip_waist_without_a_hip(self):
+        from server.fuse.waist import clip_waist_height_m
+
+        frames = [skeleton_without(Joint.LEFT_HIP), skeleton_without(Joint.RIGHT_HIP)]
+        hipless = [
+            Skeleton3D(0, {j: p for j, p in f.joints.items() if "hip" not in j}) for f in frames
+        ]
+        self.assertIsNone(clip_waist_height_m(hipless, SHARE_OF_HIP_TO_SHOULDER))
