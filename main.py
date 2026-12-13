@@ -2,6 +2,7 @@
 
 import sys
 
+from lib.logs import setup_logging
 from server import run_session
 from server.calib import lens
 from server.ingest import ingest
@@ -10,7 +11,18 @@ from server.segment import segment
 from server.sync import sync
 from tools import label_ball
 from tools.calib import height, pose
-from tools.replay import render_ball, video
+
+
+def render_ball():
+    from tools.replay.render_ball import main as render  # needs Pillow (the replay extra)
+
+    render()
+
+
+def replay_video():
+    from tools.replay.video import main as render  # needs Pillow (the replay extra)
+
+    render()
 
 
 def synthetic_serve():
@@ -30,8 +42,8 @@ COMMANDS = {
     "calibrate-lens": lens.main,
     "calibrate-pose": pose.main,
     "height-check": height.main,
-    "render-ball": render_ball.main,
-    "replay-video": video.main,
+    "render-ball": render_ball,
+    "replay-video": replay_video,
 }
 
 
@@ -42,6 +54,7 @@ def main() -> None:
     command_name = sys.argv[1]
     # Each command parses sys.argv itself, so drop the command name before handing over.
     sys.argv = [f"main.py {command_name}", *sys.argv[2:]]
+    setup_logging()
     COMMANDS[command_name]()
 
 

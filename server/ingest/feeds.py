@@ -2,6 +2,7 @@
 frame rate, exposure and ping, and one JPEG of the picture that every screen watching shares."""
 
 import collections
+import logging
 import pathlib
 import threading
 import time
@@ -13,6 +14,8 @@ from server.ingest.ingest import frames_from, ingest, live
 from server.ingest.receiver import subscribe
 from server.ingest.recording import SessionRecorder
 
+log = logging.getLogger(__name__)
+
 SIDES = ("left", "right")
 FPS_WINDOW = 46  # frames behind the measured frame rate: about the last second
 CONNECTED_S = 2.0  # a camera silent for longer than this counts as disconnected
@@ -20,6 +23,7 @@ STREAM_WIDTH = 960
 JPEG_QUALITY = 80
 RECENT_FRAMES = 12  # 0.26 s: a live detector looks at every frame since its last run, if it can
 PING_EVERY_S = 2.0  # as often as the screens ask for /status
+BEHIND_LIMIT_MS = 500  # a camera further behind than this skips to its next keyframe
 
 
 def small(image):
@@ -35,6 +39,43 @@ def small(image):
 def to_jpeg(image):
     """The picture as JPEG bytes."""
     return cv2.imencode(".jpg", image, [cv2.IMWRITE_JPEG_QUALITY, JPEG_QUALITY])[1].tobytes()
+
+
+def behind_ms(header):
+    """How long ago the frame was taken, by the Pi's chrony-synced clock; None without it."""
+    if header.clock_offset_ns is None:
+        return None
+    return round((time.time_ns() - header.sensor_timestamp_ns - header.clock_offset_ns) / 1e6)
+
+
+def is_keyframe(payload: bytes) -> bool:
+    """True when the H.264 frame opens with its stream's setup (SPS), as each Pi keyframe does."""
+    start = payload.find(b"\x00\x00\x01")
+    return start >= 0 and len(payload) > start + 3 and payload[start + 3] & 0x1F == 7
+
+
+def fresh(messages):
+    """Pass messages on, but once one is BEHIND_LIMIT_MS old drop all until a keyframe that isn't.
+
+    Wi-Fi and socket buffers can hold far more than the 3 s the ZeroMQ queues cap, so a server
+    that once fell behind showed ever older pictures (20 s behind seen 2026-12-13). Whole
+    groups are dropped because a P-frame can't be decoded without the ones before it.
+    """
+    skipping = False
+    for message in messages:
+        late = (behind_ms(message.header) or 0) > BEHIND_LIMIT_MS
+        if skipping and (late or not is_keyframe(message.payload)):
+            continue
+        if late and not skipping:
+            log.warning(
+                "%s: %s ms behind, skipping to a fresh keyframe",
+                message.header.camera_id,
+                behind_ms(message.header),
+            )
+            skipping = True
+            continue
+        skipping = False
+        yield message
 
 
 def looped(jsonl):
@@ -67,9 +108,10 @@ class CameraFeeds:
 
     def receive(self, source: str):
         """Keep the newest decoded frame of the camera behind `source`, forever."""
-        frames = (
-            ingest(self.recorded(live(subscribe([source])))) if "://" in source else looped(source)
-        )
+        if "://" in source:
+            frames = ingest(self.recorded(fresh(live(subscribe([source])))))
+        else:
+            frames = looped(source)
         for frame in frames:
             self.put(frame)
 
@@ -162,6 +204,7 @@ class CameraFeeds:
                 "fps": round(fps, 1) if fps else None,
                 "exposure_ms": round(latest[0].header.exposure_us / 1000, 2) if latest else None,
                 "ping_ms": self.ping_ms.get(side),
+                "behind_ms": behind_ms(latest[0].header) if latest else None,
             }
         return {"cameras": cameras, "cameras_apart_ms": None, "serve_area_in_view": None}
 

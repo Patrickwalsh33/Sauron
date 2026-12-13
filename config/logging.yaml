@@ -1,0 +1,17 @@
+# Where the server's log goes: read by lib/logs.py when main.py starts any command.
+targets:
+  file:
+    enabled: true
+    path: data/logs/sauron.log  # under data/, so it stays local
+    level: DEBUG
+    format: "%(asctime)s %(levelname)-7s %(name)s: %(message)s"
+  console:
+    enabled: true
+    level: INFO
+    format: "%(asctime)s %(levelname)-7s %(message)s"
+    colours:  # per level; leave a level out for plain text
+      DEBUG: blue
+      INFO: green
+      WARNING: yellow
+      ERROR: red
+      CRITICAL: red

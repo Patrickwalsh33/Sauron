@@ -4,8 +4,9 @@ import unittest
 from dataclasses import replace
 
 from lib.camera import planned_cameras
-from lib.config import BallFitSettings, TrackSplitSettings
+from lib.config import BallFitSettings, TrackSplitSettings, load_judge_config
 from lib.contracts import CameraId, SegmentKind
+from server.contact.strike import find_strike
 from server.fuse.track_split import BreakKind, split_track
 from tests.generators.synthetic_serve import (
     CaptureSettings,
@@ -22,6 +23,7 @@ SPLIT_SETTINGS = TrackSplitSettings(
     min_hit_speed_gain_m_per_s=8.0,
 )
 WIDE_LENS_FOCAL_LENGTH_PX = 525.0
+HIT_RULES = load_judge_config().hit_rules
 WIDE_LENS = CaptureSettings(focal_length_px=WIDE_LENS_FOCAL_LENGTH_PX)
 FRAME_PERIOD_NS = 1e9 / CaptureSettings().frame_rate_hz
 
@@ -126,6 +128,33 @@ class MissedSwingTest(unittest.TestCase):
                     [fit.segment.kind for fit in track.segments],
                     [SegmentKind.DROP, SegmentKind.POST_BOUNCE],
                 )
+
+
+class MissedFramesTest(unittest.TestCase):
+    def test_bad_sightings_mid_flight_after_the_bounce_keep_it_a_post_bounce_flight(self):
+        serve = make_synthetic_serve(ServeScenario(), replace(WIDE_LENS, pixel_noise_sd_px=0.0))
+        after_bounce = next(s for s in serve.segments if s.kind is SegmentKind.POST_BOUNCE)
+        middle_ns = (after_bounce.t_start_ns + after_bounce.t_end_ns) // 2
+        projections = {
+            camera_id: camera.projection_matrix
+            for camera_id, camera in planned_cameras(WIDE_LENS_FOCAL_LENGTH_PX).items()
+        }
+        detections = [
+            # 3 frames found 30 px off (a blurred ball, the racket): too far off to fit
+            replace(detection, uv=(detection.uv[0], detection.uv[1] - 30.0))
+            if abs(detection.t_ns - middle_ns) < 1.5 * FRAME_PERIOD_NS
+            else detection
+            for camera_detections in serve.detections.values()
+            for detection in camera_detections
+        ]
+
+        track = split_track(detections, projections, FIT_SETTINGS, SPLIT_SETTINGS)
+
+        kinds = [fit.segment.kind for fit in track.segments]
+        self.assertEqual(kinds[0], SegmentKind.DROP)
+        self.assertEqual(kinds[-2:], [SegmentKind.POST_BOUNCE, SegmentKind.OUTGOING])
+        strike = find_strike(track, projections, HIT_RULES, SPLIT_SETTINGS.max_bounce_height_m)
+        self.assertEqual(strike.post_bounce_index, len(kinds) - 2)  # struck at the real hit
 
 
 class OutlierTest(unittest.TestCase):

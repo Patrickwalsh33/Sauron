@@ -7,8 +7,9 @@ stage 5 skeleton, stages 5-7 (server.pipeline), and stage 8 saves serve.json and
 """
 
 import argparse
+import logging
 import pathlib
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 
 from lib.config import (
@@ -23,7 +24,7 @@ from lib.contracts import CameraId, Frame
 from server.detect.ball import BallDetector
 from server.detect.pose import PoseModel
 from server.ingest.ingest import frames_from, replay
-from server.pipeline import run_serve
+from server.pipeline import run_serve, strike_time_ns
 from server.publish.store import (
     NANOSECONDS_PER_SECOND,
     ServeRecord,
@@ -44,11 +45,15 @@ from server.session_frames import (
 from server.session_frames import undistorted_keypoints as undistorted_keypoints
 from server.sync.sync import projections
 
+log = logging.getLogger(__name__)
+
 Window = dict[CameraId, tuple[int, int]]
-# With the hit known (live judging) the skeleton is found only this close to it: only the body at
-# contact counts. The ball model still sees every frame: the path splits at 2 missed frames in a
-# row (track_split), so skipping frames would break every flight into scraps.
+# The skeleton is found only this close to the hit (seen live, or else found in the ball track):
+# only the body at contact counts, and the skeleton model is the slowest stage. The ball model
+# still sees every frame: the path splits at 2 missed frames in a row (track_split), so skipping
+# frames would break every flight into scraps.
 POSE_S = 0.5
+PROGRESS_FRAMES = 24  # judging reports progress this often
 
 
 def replay_window(window: Window, config: JudgeConfig) -> Window:
@@ -61,6 +66,15 @@ def replay_window(window: Window, config: JudgeConfig) -> Window:
     }
 
 
+def log_sightings(serve_id: str, clip, detections, pose_frames: int) -> None:
+    """Log how many frames each camera sent and in how many the ball was found."""
+    for camera_id in sorted({frame.header.camera_id for frame in clip}):
+        frames = sum(frame.header.camera_id == camera_id for frame in clip)
+        found = sum(detection.camera_id == camera_id for detection in detections)
+        log.info("%s: %s ball found in %d of %d frames", serve_id, camera_id, found, frames)
+    log.info("%s: %d frames near the hit for the skeleton", serve_id, pose_frames)
+
+
 @dataclass
 class SessionJudge:
     cameras: Mapping[CameraId, CameraConfig]
@@ -70,28 +84,55 @@ class SessionJudge:
     pose_models: Mapping[CameraId, PoseModel] | None
 
     def judge_clip(
-        self, serve_id: str, clip: Sequence[Frame], focus_ns: int | None = None
+        self,
+        serve_id: str,
+        clip: Sequence[Frame],
+        focus_ns: int | None = None,
+        on_progress: Callable[[int, int], None] = lambda done, total: None,
     ) -> ServeRecord:
-        """Judge one serve's frames; focus_ns (shared clock), the hit seen live, limits the pose."""
+        """Judge one serve's frames; the skeleton is found only within POSE_S of the hit.
+
+        focus_ns (shared clock) is the hit seen live; without it the hit is found in the ball
+        track, and with no hit there is no skeleton to find. on_progress(frames done, frames to
+        do) follows the ball model, then the skeleton.
+        """
         camera_projections = projections(dict(self.cameras))
-        pose_frames = list(clip)
-        if focus_ns is not None:
-            pose_ns = POSE_S * NANOSECONDS_PER_SECOND
-            pose_frames = [
-                frame
-                for frame in clip
-                if abs(shared_time_ns(frame, self.offsets_ns) - focus_ns) <= pose_ns
-            ]
-        raw_detections = self.detector.detect(list(clip))
+        total = len(clip)
+        # Each camera in PROGRESS_FRAMES pieces, so progress shows. Each piece takes a frame either
+        # side with it: WASB marks a frame from its neighbours, so a piece's ends would go unseen.
+        raw_detections: list = [None] * len(clip)
+        done = 0
+        for camera_id in sorted({frame.header.camera_id for frame in clip}):
+            indices = [i for i, frame in enumerate(clip) if frame.header.camera_id == camera_id]
+            for start in range(0, len(indices), PROGRESS_FRAMES):
+                piece = indices[max(start - 1, 0) : start + PROGRESS_FRAMES + 1]
+                for index, found in zip(
+                    piece, self.detector.detect([clip[i] for i in piece]), strict=True
+                ):
+                    if found is not None:
+                        raw_detections[index] = found
+                done += min(PROGRESS_FRAMES, len(indices) - start)
+                on_progress(done, total)
         detections = ball_detections_on_shared_clock(
             clip, raw_detections, self.cameras, self.offsets_ns
         )
+        seen_hit_ns = focus_ns
+        if focus_ns is None:
+            focus_ns = strike_time_ns(detections, camera_projections, self.config)
+        pose_frames = self.frames_near(clip, focus_ns)
+        log_sightings(serve_id, clip, detections, len(pose_frames))
+        total = len(clip) + (len(pose_frames) if self.pose_models else 0)
         skeletons = []
         if self.pose_models:
-            keypoints = keypoints_by_camera(
-                pose_frames, self.pose_models, self.cameras, self.offsets_ns
-            )
+            keypoints = {camera_id: [] for camera_id in self.pose_models}
+            for start in range(0, len(pose_frames), PROGRESS_FRAMES):
+                piece = pose_frames[start : start + PROGRESS_FRAMES]
+                found = keypoints_by_camera(piece, self.pose_models, self.cameras, self.offsets_ns)
+                for camera_id, each in found.items():
+                    keypoints[camera_id] += each
+                on_progress(len(clip) + min(start + PROGRESS_FRAMES, len(pose_frames)), total)
             skeletons = serve_skeletons(keypoints, camera_projections, self.config)
+        log.info("%s: %d skeleton frames triangulated", serve_id, len(skeletons))
         frame_times = sorted(shared_time_ns(frame, self.offsets_ns) for frame in clip)
         return run_serve(
             serve_id,
@@ -100,7 +141,19 @@ class SessionJudge:
             camera_projections,
             self.config,
             frame_times,
+            seen_hit_ns,
         )
+
+    def frames_near(self, clip: Sequence[Frame], focus_ns: int | None) -> list[Frame]:
+        """The clip's frames within POSE_S of focus_ns on the shared clock; none without one."""
+        if focus_ns is None:
+            return []
+        pose_ns = POSE_S * NANOSECONDS_PER_SECOND
+        return [
+            frame
+            for frame in clip
+            if abs(shared_time_ns(frame, self.offsets_ns) - focus_ns) <= pose_ns
+        ]
 
 
 def run_session(
@@ -132,10 +185,10 @@ def run_session(
 
 
 def load_ball_detector() -> BallDetector:
-    """Return WASB with our fine-tuned weights, on the fastest device here."""
+    """Return WASB with our fine-tuned weights, on the fastest device here, marking every frame."""
     from server.detect.wasb import fastest_torch_device, finetuned_detector  # needs torch
 
-    return finetuned_detector(fastest_torch_device())
+    return finetuned_detector(fastest_torch_device(), is_every_frame=True)
 
 
 def load_pose_models(

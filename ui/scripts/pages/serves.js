@@ -29,7 +29,7 @@ export function render(state) {
   const rows = serves.map((serve) => {
     const words = describeCall({ serve, isLinked: true, serveNumber: 1 });
     return `<tr class="${words.kind}"><td>${serve.number}</td><td><b>${words.word}</b></td><td>${escapeHtml(words.reason)}</td><td>${noteFor(serve)}</td>
-      <td><a href="#replay/left/${encodeURIComponent(serve.serve_id)}">Replay ▶</a></td></tr>`;
+      <td><a href="#replay/both/${encodeURIComponent(serve.serve_id)}">Replay ▶</a></td></tr>`;
   }).join("");
   const table = rows ? `<div class="log-scroll"><table class="log">${rows}</table></div>` : `<p class="empty-note">No serves yet. They appear here as Sauron calls them.</p>`;
   return `<main class="serves-page"><h1 class="heading">Serves<span class="full-stop">.</span></h1><p class="lead">${summary(state.serves)}</p>${table}

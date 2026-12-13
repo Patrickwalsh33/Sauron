@@ -22,6 +22,7 @@ from server.detect.ball import OpenCvBallDetector
 from server.detect.pose import COCO_17_JOINT_INDEX
 from server.publish.store import load_serve
 from server.run_session import (
+    SessionJudge,
     arrival_offsets_ns,
     ball_detections_on_shared_clock,
     run_session,
@@ -116,6 +117,27 @@ class SharedClockTest(unittest.TestCase):
 
         self.assertEqual(detection.t_ns, 1_000_000 + 500 + EXPOSURE_US * 1000 // 2)
         np.testing.assert_allclose(detection.uv, undistort(camera, [raw_detection.uv])[0])
+
+
+class SkeletonFramesTest(unittest.TestCase):
+    """The skeleton model is the slowest stage, so it only sees the frames around the hit."""
+
+    def judge(self):
+        return SessionJudge(planned_cameras(), {CameraId.SIDE_LEFT: 0}, CONFIG, None, None)
+
+    def test_only_frames_within_half_a_second_of_the_hit(self):
+        frame_ns = 21_739_000
+        clip = [blank_frame(CameraId.SIDE_LEFT, i, i * frame_ns) for i in range(460)]  # 10 s
+        hit_ns = 230 * frame_ns
+
+        near = self.judge().frames_near(clip, hit_ns)
+
+        self.assertTrue(45 <= len(near) <= 47)  # one second at 46 fps
+        self.assertTrue(all(abs(frame.header.sensor_timestamp_ns - hit_ns) < 6e8 for frame in near))
+
+    def test_no_hit_means_no_skeleton_frames(self):
+        clip = [blank_frame(CameraId.SIDE_LEFT, i, i * 21_739_000) for i in range(460)]
+        self.assertEqual(self.judge().frames_near(clip, None), [])
 
 
 class StandingServerPose:

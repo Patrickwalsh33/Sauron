@@ -7,7 +7,7 @@ export const escapeHtml = (text) => String(text).replace(/[&<>"']/g, (character)
 /** The way back: always first in the footer, always the same look. */
 export const backButton = (href, label = "Back") => `<a class="button back" href="${href}">‹ ${label}</a>`;
 
-const MENU = [["welcome", "⌂ Home"], ["setup", "Setup"], ["call", "Live call"], ["live", "Live view"], ["serves", "Serves"]];
+const MENU = [["welcome", "⌂ Home"], ["setup", "Setup"], ["call", "Umpire"], ["serves", "Serves"]];
 
 /** The app menu, drawn once by the shell at the top centre of every page; current is the menu route to mark. */
 export function appMenu(current) {
