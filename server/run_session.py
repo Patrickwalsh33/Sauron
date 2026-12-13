@@ -133,14 +133,12 @@ class SessionJudge:
                 on_progress(len(clip) + min(start + PROGRESS_FRAMES, len(pose_frames)), total)
             skeletons = serve_skeletons(keypoints, camera_projections, self.config)
         log.info("%s: %d skeleton frames triangulated", serve_id, len(skeletons))
-        frame_times = sorted(shared_time_ns(frame, self.offsets_ns) for frame in clip)
         return run_serve(
             serve_id,
             detections,
             skeletons,
             camera_projections,
             self.config,
-            frame_times,
             seen_hit_ns,
         )
 

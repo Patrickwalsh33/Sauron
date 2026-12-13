@@ -4,9 +4,8 @@ import unittest
 from dataclasses import replace
 
 from lib.camera import planned_cameras
-from lib.config import BallFitSettings, TrackSplitSettings, load_judge_config
+from lib.config import BallFitSettings, TrackSplitSettings
 from lib.contracts import CameraId, SegmentKind
-from server.contact.strike import find_strike
 from server.fuse.track_split import BreakKind, split_track
 from tests.generators.synthetic_serve import (
     CaptureSettings,
@@ -23,7 +22,6 @@ SPLIT_SETTINGS = TrackSplitSettings(
     min_hit_speed_gain_m_per_s=8.0,
 )
 WIDE_LENS_FOCAL_LENGTH_PX = 525.0
-HIT_RULES = load_judge_config().hit_rules
 WIDE_LENS = CaptureSettings(focal_length_px=WIDE_LENS_FOCAL_LENGTH_PX)
 FRAME_PERIOD_NS = 1e9 / CaptureSettings().frame_rate_hz
 
@@ -153,8 +151,6 @@ class MissedFramesTest(unittest.TestCase):
         kinds = [fit.segment.kind for fit in track.segments]
         self.assertEqual(kinds[0], SegmentKind.DROP)
         self.assertEqual(kinds[-2:], [SegmentKind.POST_BOUNCE, SegmentKind.OUTGOING])
-        strike = find_strike(track, projections, HIT_RULES, SPLIT_SETTINGS.max_bounce_height_m)
-        self.assertEqual(strike.post_bounce_index, len(kinds) - 2)  # struck at the real hit
 
 
 class OutlierTest(unittest.TestCase):

@@ -26,7 +26,7 @@ Sauron uses two camera views to judge a padel serve. Start with `server/pipeline
 ## Readability priorities
 
 1. **Session runner.** Keep the main sequence visible in one place. Move per-camera coordinate and timestamp conversion beside the code that prepares detections. Preserve the difference between camera time and shared time.
-2. **Hit rules.** Group strike detection separately from the rules that assess a candidate. Keep the verdict reasons, missing-evidence cases and rule order visible. Trace one candidate through both `find_strike()` and `check_hit()` before changing either.
+2. **Hit finding.** `server/contact/velocity_jump.py` finds the hit as the velocity jump after the bounce. Keep the bounce, the split and the contact (where the two curves meet) separate, and check changes on saved serves.
 3. **Capture and ingest.** Separate camera controls, recording and capture diagnostics in the client. On the server, separate stored-session I/O from video decoding. Verify timestamp pairing, dropped frames and keyframe recovery.
 4. **Calibration and publishing.** Follow one calibration request from HTTP to camera before splitting the live calibration code. Keep the routes, response data and failure cases visible together.
 5. **UI and tools.** Trace the operator and spectator pages independently. Check which browser requests have server handlers. Review local replay experiments separately from the application.
