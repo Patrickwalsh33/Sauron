@@ -10,9 +10,14 @@ from collections.abc import Sequence
 import numpy as np
 
 from lib.config import JudgeConfig
-from lib.contracts import BallDetection2D, CameraId, Skeleton3D
+from lib.contracts import BallDetection2D, CameraId, Contact, Skeleton3D
 from server.contact.rule_results import HitDecision
-from server.contact.velocity_jump import VelocityJump, contact_at_jump, find_velocity_jump
+from server.contact.velocity_jump import (
+    VelocityJump,
+    contact_at_jump,
+    contact_at_seen_hit,
+    find_velocity_jump,
+)
 from server.fuse.skeleton import skeleton_at
 from server.fuse.track_split import split_track
 from server.fuse.waist import waist_height_m
@@ -30,13 +35,18 @@ def strike_time_ns(detections: list[BallDetection2D], config: JudgeConfig) -> in
 
 
 def hit_decision(
-    seen: ServeSeen, jump: VelocityJump | None, seen_hit_ns: int | None, agree_ns: int
-) -> tuple[HitDecision, bool]:
-    """Return whether there was a serve, and whether its height can be measured.
+    seen: ServeSeen,
+    jump: VelocityJump | None,
+    seen_hit_ns: int | None,
+    agree_ns: int,
+    at_seen_hit: Contact | None = None,
+) -> tuple[HitDecision, Contact | None]:
+    """Return whether there was a serve, and the contact measured, if any.
 
     The serve state machine decides (held, dropped, bounced, struck in a camera's picture); the
-    3D velocity jump only measures. A hit the live trigger saw but the machines missed still
-    counts, with its height left to the umpire.
+    3D velocity jump measures, or failing it the ball where the machines saw the hit
+    (at_seen_hit). A hit the live trigger saw but the machines missed still counts, with its
+    height left to the umpire.
     """
     if seen.hits:
         cameras = ", ".join(
@@ -46,17 +56,20 @@ def hit_decision(
         if seen.disagreement_ns() > agree_ns:
             ms = seen.disagreement_ns() / 1e6
             reasons.append(f"UNCERTAIN the cameras put the hit {ms:.0f} ms apart")
-            return HitDecision(True, reasons), False
-        if jump is None:
-            reasons.append("UNCERTAIN no clear velocity jump in 3D at that moment")
-            return HitDecision(True, reasons), False
-        reasons.append(f"PASS the ball's velocity jumped {jump.jump_m_per_s:.1f} m/s there in 3D")
-        return HitDecision(True, reasons), True
+            return HitDecision(True, reasons), None
+        if jump is not None:
+            jumped = f"PASS the ball's velocity jumped {jump.jump_m_per_s:.1f} m/s there in 3D"
+            return HitDecision(True, [*reasons, jumped]), contact_at_jump(jump)
+        if at_seen_hit is not None:
+            reasons.append("PASS height measured where the cameras saw the hit (no 3D jump)")
+            return HitDecision(True, reasons), at_seen_hit
+        reasons.append("UNCERTAIN no clear velocity jump in 3D, and a camera lost the ball then")
+        return HitDecision(True, reasons), None
     if seen_hit_ns is not None:
         reason = "PASS bounce then hit seen live; not seen again in the clip, so not measured"
-        return HitDecision(True, [reason]), False
+        return HitDecision(True, [reason]), None
     furthest = ", ".join(f"{camera} got to {state}" for camera, state in seen.furthest.items())
-    return HitDecision(False, [f"FAIL no bounce then hit: {furthest or 'no ball seen'}"]), False
+    return HitDecision(False, [f"FAIL no bounce then hit: {furthest or 'no ball seen'}"]), None
 
 
 def run_serve(
@@ -75,7 +88,7 @@ def run_serve(
     track = split_track(detections, projections, config.ball_fit, config.track_split)
     log_track(serve_id, track)
     seen = watch_serve(detections, config.serve_machine, seen_hit_ns)
-    jump = None
+    jump, at_seen_hit = None, None
     if seen.hits:
         window_ns = round(config.serve_machine.height_window_s * NANOSECONDS_PER_SECOND)
         jump = find_velocity_jump(
@@ -86,10 +99,13 @@ def run_serve(
             near_ns=seen.contact_ns(),
             window_ns=window_ns + seen.disagreement_ns() // 2,
         )
+        if jump is None:
+            at_seen_hit = contact_at_seen_hit(
+                detections, projections, seen.contact_ns(), config.velocity_jump
+            )
     log_jump(serve_id, jump, seen_hit_ns)
     agree_ns = round(config.serve_machine.contact_agree_s * NANOSECONDS_PER_SECOND)
-    hit, is_measured = hit_decision(seen, jump, seen_hit_ns, agree_ns)
-    contact = contact_at_jump(jump) if is_measured else None
+    hit, contact = hit_decision(seen, jump, seen_hit_ns, agree_ns, at_seen_hit)
     body_at_contact = None
     if contact is not None:
         body_at_contact = skeleton_at(skeletons, contact.t_ns, max_frame_gap_ns)

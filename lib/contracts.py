@@ -43,6 +43,7 @@ class ContactMethod(StrEnum):
     PATH_INTERSECTION = "path_intersection"
     FRAME_WINDOW = "frame_window"
     VELOCITY_JUMP = "velocity_jump"
+    SEEN_HIT = "seen_hit"  # the ball where the serve state machines saw the hit
 
 
 class VerdictResult(StrEnum):
