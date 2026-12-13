@@ -145,13 +145,23 @@ class WasbBallDetector:
         height_px, width_px = frames[0].image.shape[:2]
         transform = input_transform(width_px, height_px)
         detections: list[BallDetection2D | None] = [None] * len(frames)
-        starts = range(len(frames) - 2) if self.is_every_frame else window_starts(len(frames))
-        for start in starts:
+        if self.is_every_frame:  # judging: each frame centred in its own 3, the most accurate
+            for start in range(len(frames) - 2):
+                group = frames[start : start + FRAMES_IN]
+                heatmap = self.heatmaps([each.image for each in group], transform)[MIDDLE]
+                detections[start + MIDDLE] = detection_from_heatmap(
+                    group[MIDDLE], heatmap, transform, self.min_score, self.still_spots
+                )
+            return detections
+        # Live: all 3 of each run. The outer two sit a few px off, but live needs the sightings:
+        # with only the middle one it got ~5 a second, too few to see a drop (2026-12-13).
+        for start in window_starts(len(frames)):
             group = frames[start : start + FRAMES_IN]
-            heatmap = self.heatmaps([each.image for each in group], transform)[MIDDLE]
-            detections[start + MIDDLE] = detection_from_heatmap(
-                group[MIDDLE], heatmap, transform, self.min_score, self.still_spots
-            )
+            heatmaps = self.heatmaps([each.image for each in group], transform)
+            for offset, (frame, heatmap) in enumerate(zip(group, heatmaps, strict=True)):
+                detections[start + offset] = detection_from_heatmap(
+                    frame, heatmap, transform, self.min_score, self.still_spots
+                )
         return detections
 
     def detect(self, frames: list[Frame]) -> list[BallDetection2D | None]:

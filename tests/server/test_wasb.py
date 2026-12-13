@@ -44,7 +44,7 @@ class WasbDetectorTest(unittest.TestCase):
         detections = detector.detect(frames)
         self.assertEqual(len(detections), len(frames))
 
-    def test_only_the_middle_frame_of_each_3_is_marked(self):
+    def test_live_marks_every_frame_and_judging_centres_each(self):
         detector = WasbBallDetector(BallEverywhere(), min_score=0.5, device="cpu")
         frames = [
             Frame(
@@ -54,7 +54,7 @@ class WasbDetectorTest(unittest.TestCase):
             for number in range(6)
         ]
         found = [detection is not None for detection in detector.detect(frames)]
-        self.assertEqual(found, [False, True, False, False, True, False])
+        self.assertEqual(found, [True] * 6)  # live: all 3 of each run
         detector.is_every_frame = True  # the judge: every frame but the first and last
         found = [detection is not None for detection in detector.detect(frames)]
         self.assertEqual(found, [False, True, True, True, True, False])

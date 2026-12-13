@@ -55,7 +55,19 @@ class LiveServe:
         self.last_by_camera[sighting.camera_id] = sighting
         self.added_at_s[sighting.camera_id] = now_s
         machine = self.machines.setdefault(sighting.camera_id, ServeMachine(self.machine_settings))
+        was = machine.state
         self.took(machine.update(sighting.t_ns, sighting.uv), sighting, now_s)
+        seen = machine.recent[-1] if machine.recent else None
+        log.debug(
+            "live: %s %s->%s at (%.0f, %.0f) speed %.0f down %.0f px/s, %d frames missed",
+            sighting.camera_id,
+            was,
+            machine.state,
+            *sighting.uv,
+            seen.speed if seen else 0,
+            seen.dv if seen else 0,
+            seen.missed if seen else 0,
+        )
         if previous is None or math.dist(previous.uv, sighting.uv) < self.settings.min_move_px:
             return
         if self.started_at_s is None and self.is_quiet(now_s):
