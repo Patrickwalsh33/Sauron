@@ -20,7 +20,7 @@ from server.contact.velocity_jump import (
 )
 from server.fuse.skeleton import skeleton_at
 from server.fuse.track_split import split_track
-from server.fuse.waist import waist_height_m
+from server.fuse.waist import clip_waist_height_m
 from server.judge.decision_log import log_contact, log_jump, log_track
 from server.judge.judge import foot_on_ground, judge_serve
 from server.publish.store import NANOSECONDS_PER_SECOND, ServeRecord
@@ -111,8 +111,9 @@ def run_serve(
         body_at_contact = skeleton_at(skeletons, contact.t_ns, max_frame_gap_ns)
     log_contact(serve_id, hit, contact, body_at_contact is not None, len(skeletons))
     waist_m, is_foot_on_ground = None, None
+    if contact is not None:
+        waist_m = clip_waist_height_m(skeletons, config.skeleton.waist_share_of_hip_to_shoulder)
     if body_at_contact is not None:
-        waist_m = waist_height_m(body_at_contact, config.skeleton.waist_share_of_hip_to_shoulder)
         is_foot_on_ground = foot_on_ground(
             body_at_contact, config.verdict.max_ankle_height_on_ground_m
         )
