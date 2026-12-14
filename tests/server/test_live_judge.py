@@ -5,12 +5,13 @@ import tempfile
 import threading
 import time
 import unittest
+from unittest import mock
 
 from lib.config import load_judge_config
 from lib.contracts import BallDetection2D, CameraId
 from server.detect.live_ball import Trail
 from server.ingest.feeds import CameraFeeds
-from server.publish.live_judge import LiveJudge
+from server.publish.live_judge import LiveJudge, session_judge_maker
 
 FRAME_NS = 21_739_130
 
@@ -24,8 +25,10 @@ class MovingBall:
         self.path = [(100.0, 100.0 + 20.0 * call) for call in range(1, moving_calls + 1)]
         if is_hit and moving_calls:
             bottom = self.path[-1][1]
-            self.path += [(100.0, bottom - 10.0 * step) for step in (1, 2, 3)]  # rising slowly
-            self.path += [(100.0 + 120.0 * step, bottom - 30.0) for step in (1, 2, 3)]  # hit
+            # bounced up, slowing, for long enough to fit its flight before the hit
+            rise = [bottom - 40.0 * step + 2.0 * step * step for step in range(1, 9)]
+            self.path += [(100.0, v) for v in rise]
+            self.path += [(100.0 + 120.0 * step, rise[-1]) for step in (1, 2, 3, 4, 5)]  # hit
 
     def latest(self, side):
         if side != "left" or self.calls >= len(self.path):
@@ -62,7 +65,7 @@ class LiveJudgeTest(unittest.TestCase):
             self.assertEqual(len(judged), 1)
             serve, session, existed = judged[0]
             self.assertTrue(existed)  # the video is there while the serve is judged
-            self.assertEqual(len(serve.moving), 15)  # the first sighting has nothing to move from
+            self.assertEqual(len(serve.moving), 22)  # the first sighting has nothing to move from
             self.assertFalse(session.exists())  # then binned: only the verdict stays
 
     def test_a_ball_moved_but_never_hit_is_not_judged(self):
@@ -87,3 +90,19 @@ class LiveJudgeTest(unittest.TestCase):
             time.sleep(0.05)  # let the watch thread write its files
             self.assertEqual(judged, [])
             self.assertEqual(list(pathlib.Path(folder).glob("live_*")), [])
+
+
+class CameraPositionsTest(unittest.TestCase):
+    def test_each_serve_is_judged_with_the_camera_positions_saved_now(self):
+        """The camera position page rewrites config/cameras while the umpire runs."""
+        on_disk = {"walk": 1}
+        with (
+            mock.patch("server.publish.live_judge.load_camera_configs", lambda: dict(on_disk)),
+            mock.patch("server.run_session.load_ball_detector"),
+            mock.patch("server.run_session.load_pose_models"),
+            mock.patch("server.run_session.SessionJudge", side_effect=lambda cameras, *_: cameras),
+        ):
+            make_judge = session_judge_maker(load_judge_config())
+            first_serve = make_judge({})
+            on_disk["walk"] = 2  # a body walk between serves
+            self.assertEqual([first_serve, make_judge({})], [{"walk": 1}, {"walk": 2}])

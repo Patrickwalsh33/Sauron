@@ -3,6 +3,7 @@
 // #live is the same), #replay/<both|3d>/<serve id> (a replay on the umpire screen) and #serves.
 import * as welcome from "./pages/welcome.js";
 import * as setup from "./pages/setup.js";
+import * as ballPage from "./pages/ball.js";
 import * as umpire from "./pages/umpire.js";
 import * as servesPage from "./pages/serves.js";
 import { appMenu, watchFeeds } from "./pages/parts.js";
@@ -14,13 +15,13 @@ import { dismissServe, loadDismissed, loadOverlays, loadReplaySpeed, loadServeNu
 import { drawModels } from "./models.js";
 import { fitStage } from "./stage.js";
 
-const PAGES = { welcome, setup, cameras: setup, lens: setup, position: setup, start: setup, call: umpire, live: umpire, replay: umpire, serves: servesPage };
+const PAGES = { welcome, setup, cameras: setup, lens: setup, ball: ballPage, position: setup, start: setup, call: umpire, live: umpire, replay: umpire, serves: servesPage };
 const UMPIRE_ROUTES = ["call", "live"]; // the live umpire screen; a replay is left alone so its clips keep playing
 const STATUS_REFRESH_MS = 2000;
 const WATCH_REFRESH_MS = 500;
 const page = document.querySelector("#page");
 const menu = document.querySelector("#menu");
-const MENU_ROUTE = { cameras: "setup", lens: "setup", position: "setup", start: "setup", live: "call", replay: "call" }; // setup steps light up Setup
+const MENU_ROUTE = { cameras: "setup", lens: "setup", ball: "setup", position: "setup", start: "setup", live: "call", replay: "call" }; // setup steps light up Setup
 
 const app = { link: "connecting", status: null, calibration: null, watching: null, renders: {} }; // renders: serve id → "building" | "ready" | "unavailable"
 
@@ -29,7 +30,7 @@ function currentState() {
   const [route, side, serveId] = location.hash.slice(1).split("/").map(decodeURIComponent);
   return {
     route: Object.hasOwn(PAGES, route) ? route : "welcome", side: side || "left", serveId,
-    isLinked: app.link === "connected", isWatching: app.watching !== false, watchStage: app.watchStage, sightings: app.sightings, judged: app.judged, toJudge: app.toJudge, dismissed: loadDismissed(), serves: loadServes(), serveNumber: loadServeNumber(), overlays: loadOverlays(), replaySpeed: loadReplaySpeed(),
+    isLinked: app.link === "connected", isWatching: app.watching !== false, watchStage: app.watchStage, sightings: app.sightings, ball: app.ball, judged: app.judged, toJudge: app.toJudge, dismissed: loadDismissed(), serves: loadServes(), serveNumber: loadServeNumber(), overlays: loadOverlays(), replaySpeed: loadReplaySpeed(),
     status: app.status, serverPingMs: app.serverPingMs, calibration: app.calibration, progress: setupProgress(app.status, app.calibration), renders: app.renders,
     nowS: Date.now() / 1000,
   };
@@ -112,10 +113,11 @@ async function changeWatching(isWatching) {
   showSavedNote(`The server did not answer · Sauron is still ${isWatching ? "not watching" : "watching for the serve"}`);
 }
 
-/** Pin every camera's exposure for judging; say so on the call screen if one did not switch. */
+/** Auto exposure for judging too: the pinned game exposure left a dim room too dark to find the
+ * ball (2026-12-13). Auto stays within one frame (~21 ms), so a fast ball may blur. */
 async function startGame() {
-  const notSwitched = await setCameraMode("game");
-  if (notSwitched) showSavedNote(`Game exposure not set: ${notSwitched} · the ball may blur`);
+  const notSwitched = await setCameraMode("calibrate");
+  if (notSwitched) showSavedNote(`Auto exposure not set: ${notSwitched} · the picture may be dark`);
 }
 
 function downloadCsv(serves) {
@@ -167,14 +169,14 @@ function receiveVerdict(message) {
 }
 
 /** Poll the endpoints that are not built yet; each page fills in as soon as one answers.
- * The lens page is left out: it updates its own strip, and a redraw would restart its live picture. */
+ * The lens and ball pages are left out: they update their own strips, and a redraw would restart the live picture. */
 async function refreshReadings() {
   const askedAt = performance.now();
   const timedStatus = fetchJson(SOURCES.status).then((answer) => [answer, Math.round(performance.now() - askedAt)]);
   const [[status, serverPingMs], calibration, recording] = await Promise.all([timedStatus, fetchJson(SOURCES.calibration), fetchJson(SOURCES.watching)]);
   const watching = recording?.watching ?? null; // null until the server says: today it always records
   const changed = JSON.stringify([status, calibration]) !== JSON.stringify([app.status, app.calibration]);
-  const progress = { watchStage: recording?.stage ?? null, sightings: recording?.sightings ?? 0, judged: recording?.judged ?? 0, toJudge: recording?.to_judge ?? 0 };
+  const progress = { watchStage: recording?.stage ?? null, sightings: recording?.sightings ?? 0, ball: recording?.ball ?? null, judged: recording?.judged ?? 0, toJudge: recording?.to_judge ?? 0 };
   const watchingChanged = watching !== app.watching || Object.entries(progress).some(([key, value]) => app[key] !== value);
   const camerasChanged = JSON.stringify(status?.cameras && Object.keys(status.cameras).map((side) => status.cameras[side]?.fps > 0))
     !== JSON.stringify(app.status?.cameras && Object.keys(app.status.cameras).map((side) => app.status.cameras[side]?.fps > 0));

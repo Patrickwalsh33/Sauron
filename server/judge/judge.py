@@ -2,7 +2,8 @@
 
 LEGAL if contact + k sigma <= waist, FAULT if contact - k sigma > waist, otherwise UNCERTAIN
 (architecture §7 stage 7). A serve whose hit rules failed is NOT_A_SERVE. With no foot on the
-ground at contact the serve is a FAULT whatever the height (FIP Rule 6.4).
+ground at contact the serve is a FAULT whatever the height (FIP Rule 6.4), when the settings call
+foot faults; with them off only the height is judged.
 """
 
 from lib.config import VerdictSettings
@@ -66,7 +67,7 @@ def judge_serve(
         f"{result} contact {contact.height_m:.3f} ± {uncertainty_m:.3f} m, "
         f"waist {waist_height_m:.3f} m, margin {margin_m:+.3f} m"
     )
-    if is_foot_on_ground is False:
+    if settings.calls_foot_faults and is_foot_on_ground is False:
         result = VerdictResult.FAULT
         call_reason = f"FAULT no foot on the ground at contact; height: {call_reason}"
     return Verdict(

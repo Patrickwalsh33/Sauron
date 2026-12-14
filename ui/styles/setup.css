@@ -43,6 +43,44 @@
 .lens .actions .button { cursor: pointer; user-select: none; }
 .lens .actions .button.pending { opacity: 1; border-style: solid; animation: pending-pulse 1s ease-in-out infinite; }
 @keyframes pending-pulse { 50% { opacity: 0.55; } }
+/* Ball labelling: the frame at its own shape so a click maps to its pixels, a ring where the ball was clicked, one strip cell per frame. */
+.label-frame { position: relative; height: 100%; margin: 0 auto; max-width: 100%; cursor: crosshair; }
+.label-frame img { opacity: 1; object-fit: fill; user-select: none; }
+.ball-mark { position: absolute; aspect-ratio: 1; transform: translate(-50%, -50%); border-radius: 50%; box-sizing: border-box; border: 3px solid var(--volt); box-shadow: 0 0 0 3px rgb(11 31 92 / 0.6); pointer-events: none; }
+.ball-mark.centre-only { width: auto; aspect-ratio: auto; border: 0; box-shadow: none; color: var(--volt); font: 700 44px/1 var(--font-text); text-shadow: 0 0 6px rgb(11 31 92); }
+.no-ball { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); padding: 12px 20px; border-radius: 12px; background: rgb(11 31 92 / 0.8); font: 600 20px var(--font-text); pointer-events: none; }
+.feed .timer { position: absolute; inset: 0; display: grid; place-items: center; margin: 0; font: 700 160px var(--font-text); text-shadow: 0 4px 30px rgb(0 0 0 / 0.6); pointer-events: none; }
+.feed .timer.recording { color: var(--fault); }
+.frame-strip { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 3px; }
+.frame-strip i { width: 10px; height: 14px; border-radius: 2px; background: rgb(245 242 234 / 0.15); cursor: pointer; }
+.frame-strip i.ball { background: var(--volt); } .frame-strip i.none { background: var(--chalk-soft); } .frame-strip i.here { outline: 2px solid var(--chalk); outline-offset: 1px; }
+.ball .actions .button kbd { margin-left: 8px; padding: 1px 6px; border-radius: 5px; background: rgb(11 31 92 / 0.25); font: 600 12px var(--font-text); }
+.ball .actions .button { padding: 0 18px; cursor: pointer; }
+.frames-choice { font: 600 10px var(--font-text); letter-spacing: 0.14em; text-transform: uppercase; color: var(--chalk-soft); }
+.frames-choice select { display: block; margin: 6px 0 4px; padding: 4px 8px; border-radius: 8px; border: 1px solid var(--chalk-line); background: rgb(11 31 92 / 0.5); color: var(--chalk); font: 600 21px var(--font-text); cursor: pointer; }
+.frames-choice small { display: block; font: 400 12px var(--font-text); letter-spacing: 0; text-transform: none; }
+/* Train on Colab: the readings strip on top, then the numbered steps with each cell ready to copy. */
+.training-panel { left: 250px; right: var(--edge); top: 140px; bottom: 120px; overflow-y: auto; }
+.training-panel > * { position: relative; }
+.ball-training .training-panel .feedback { position: relative; left: 0; right: 0; bottom: auto; height: 110px; padding-left: 0; }
+.training-steps { margin: 18px 0 0; padding-left: 26px; display: grid; gap: 16px; font: 500 17px/1.4 var(--font-text); }
+.training-steps .button { margin: 0 8px; }
+.colab-cell { display: grid; grid-template-columns: 70px 1fr auto; gap: 12px; align-items: center; margin-top: 10px; padding: 10px 12px; border-radius: 12px; background: rgb(11 31 92 / 0.55); }
+.colab-cell span { font: 600 11px var(--font-text); letter-spacing: 0.14em; text-transform: uppercase; color: var(--chalk-soft); }
+.colab-cell pre { margin: 0; white-space: pre-wrap; word-break: break-all; font: 13px/1.45 ui-monospace, Menlo, monospace; }
+.colab-cell .button { cursor: pointer; }
+.training-ways { display: grid; grid-template-columns: 1.4fr 1fr; gap: 28px; margin-top: 18px; }
+.training-way { padding: 18px 20px; border-radius: 16px; background: var(--glass); border: 1px solid var(--chalk-line); }
+.training-way h2 { margin: 0 0 6px; font: 600 22px var(--font-text); } .training-way h2 small { margin-left: 10px; font-size: 13px; font-weight: 500; color: var(--chalk-soft); }
+.training-way .instruction { font-size: 15px; } .training-way .instruction b { white-space: normal; }
+.training-way.teammates { margin-top: 20px; } .training-way.teammates .instruction b { font-family: ui-monospace, Menlo, monospace; font-size: 13px; }
+.clip-list { grid-column: 1 / -1; display: grid; gap: 6px; max-height: 210px; overflow-y: auto; }
+.clip-list > span { font: 600 10px var(--font-text); letter-spacing: 0.14em; text-transform: uppercase; color: var(--chalk-soft); }
+.clip-row { display: flex; justify-content: space-between; gap: 12px; padding: 8px 12px; border-radius: 10px; background: rgb(255 255 255 / 0.08); font: 500 14px var(--font-text); cursor: pointer; }
+.clip-row:hover { background: rgb(255 255 255 / 0.16); } .clip-row.done b::after { content: " ✓"; } .clip-row.disabled { opacity: 0.4; pointer-events: none; }
+.local-actions { display: flex; align-items: center; gap: 14px; margin: 16px 0 0; } .local-actions .button { cursor: pointer; }
+.local-state { font: 600 15px var(--font-text); } .local-state.done { color: var(--volt); } .local-state.failed { color: var(--fault); }
+.local-output { margin: 12px 0 0; padding: 10px 12px; max-height: 260px; overflow-y: auto; border-radius: 12px; background: rgb(11 31 92 / 0.55); white-space: pre-wrap; font: 12px/1.45 ui-monospace, Menlo, monospace; }
 .board-banner { position: relative; overflow: hidden; display: flex; gap: 12px; align-items: center; margin-top: 14px; padding: 12px 14px; border-radius: 12px; background: rgb(255 255 255 / 0.1); font-size: 15px; }
 .board-banner span { position: relative; z-index: 1; } .instruction .board-banner b { display: block; padding: 0; background: none; font-size: 18px; }
 .board-banner i { position: relative; z-index: 1; flex: none; width: 14px; height: 14px; border-radius: 50%; background: var(--chalk-soft); }
@@ -54,8 +92,6 @@
 .lens-toast.good { background: var(--volt); color: #0b1f5c; } .lens-toast.fix { background: rgb(255 26 0 / 0.85); }
 .coverage { position: absolute; inset: 0; display: grid; grid-template: repeat(4, 1fr) / repeat(4, 1fr); z-index: 2; }
 .coverage span { border: 1px dashed rgb(255 26 0 / 0.5); } .coverage .seen { background: rgb(200 240 40 / 0.13); border: 1px solid rgb(200 240 40 / 0.35); }
-.point { position: absolute; z-index: 3; width: 34px; height: 34px; margin: -17px 0 0 -17px; display: grid; place-items: center; border-radius: 50%; border: 2px solid var(--chalk); font: 600 14px var(--font-text); background: rgb(11 31 92 / 0.6); }
-.point.bad { background: var(--fault); border-color: var(--fault); box-shadow: 0 0 0 8px rgb(255 26 0 / 0.3), 0 0 24px rgb(255 26 0 / 0.6); }
 
 /* The readings strip under a camera picture. Red is a fill or a dot, never thin red text on blue. */
 .feedback { left: 250px; right: var(--edge); bottom: 124px; height: 140px; display: grid; grid-template-columns: 1.5fr repeat(4, 1fr); padding-left: 20px; z-index: 3;

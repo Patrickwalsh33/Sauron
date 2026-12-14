@@ -3,7 +3,7 @@
 import sys
 
 from lib.logs import setup_logging
-from server import run_session
+from server import rejudge, run_session
 from server.calib import lens
 from server.ingest import ingest
 from server.publish import umpire
@@ -38,6 +38,7 @@ COMMANDS = {
     "sync-check": sync.main,
     "segment": segment.main,
     "run": run_session.main,
+    "rejudge": rejudge.main,
     "umpire": umpire.main,
     "calibrate-lens": lens.main,
     "calibrate-pose": pose.main,

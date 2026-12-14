@@ -30,13 +30,12 @@ class RecordingTest(unittest.TestCase):
     def test_messages_go_to_the_session_only_while_recording(self):
         feeds = CameraFeeds()
         messages = [message_numbered(number) for number in range(4)]
-        passed = feeds.recorded(iter(messages))
-        next(passed)  # before recording starts
+        feeds.record(messages[0])  # before recording starts
         with tempfile.TemporaryDirectory() as folder:
             feeds.start_recording(pathlib.Path(folder))
-            next(passed), next(passed)
+            feeds.record(messages[1]), feeds.record(messages[2])
             feeds.stop_recording()
-            next(passed)  # after it stops
+            feeds.record(messages[3])  # after it stops
             recorded = [message.header.frame_number for message in replay(pathlib.Path(folder))]
         self.assertEqual(recorded, [1, 2])
 

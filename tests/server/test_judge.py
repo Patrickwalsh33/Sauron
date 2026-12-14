@@ -1,6 +1,7 @@
 """Checks stage 7: contact height against waist height gives LEGAL, FAULT or UNCERTAIN."""
 
 import unittest
+from dataclasses import replace
 
 import numpy as np
 
@@ -9,7 +10,9 @@ from lib.contracts import Contact, ContactMethod, Joint, Skeleton3D, VerdictResu
 from server.contact.rule_results import HitDecision
 from server.judge.judge import foot_on_ground, judge_serve
 
-SETTINGS = VerdictSettings(uncertainty_multiplier_k=2.0, max_ankle_height_on_ground_m=0.15)
+SETTINGS = VerdictSettings(
+    uncertainty_multiplier_k=2.0, max_ankle_height_on_ground_m=0.15, calls_foot_faults=True
+)
 WAIST_HEIGHT_M = 1.00
 HEIGHT_SIGMA_M = 0.005
 SERVE_ID = "serve-001"
@@ -124,6 +127,12 @@ class FootFaultTest(unittest.TestCase):
         self.assertEqual(verdict.result, VerdictResult.FAULT)
         self.assertFalse(verdict.foot_on_ground)
         self.assertIn("foot", verdict.reasons[-1])
+
+    def test_with_foot_faults_off_only_the_height_is_called(self):
+        height_only = replace(SETTINGS, calls_foot_faults=False)
+        verdict = judge_serve(SERVE_ID, HIT, contact_at(0.80), WAIST_HEIGHT_M, False, height_only)
+        self.assertEqual(verdict.result, VerdictResult.LEGAL)
+        self.assertNotIn("foot", verdict.reasons[-1])
 
     def test_an_unknown_foot_leaves_the_height_call(self):
         verdict = judge(contact_at(0.80), is_foot_on_ground=None)
