@@ -14,6 +14,7 @@ Images are fitted whole into 512x288 (scaled to the height, padded).
 """
 
 import argparse
+import collections
 import concurrent.futures
 import os
 import pathlib
@@ -159,6 +160,12 @@ def windows(keys, frames):
     ]
 
 
+def as_device_input(inputs, device):
+    """A stack of network inputs on the device, channels-last on CUDA (see train)."""
+    tensor = torch.from_numpy(inputs).float().to(device)
+    return tensor.contiguous(memory_format=torch.channels_last) if device == "cuda" else tensor
+
+
 def batch_tensors(batch, labels, frames, transform, device, rng):
     """Inputs, targets and which output channel is trained, for one batch of windows."""
     inputs, targets = [], []
@@ -167,7 +174,7 @@ def batch_tensors(batch, labels, frames, transform, device, rng):
         window, window_transform, zoom = random_zoom_out(random_light(window, rng), transform, rng)
         inputs.append(window)
         targets.append(target_heatmap(labels[(clip, start + position)], window_transform, zoom))
-    inputs = torch.from_numpy(np.stack(inputs)).float().to(device)
+    inputs = as_device_input(np.stack(inputs), device)
     targets = torch.from_numpy(np.stack(targets)).to(device)
     positions = torch.tensor([position for _, position in batch], device=device)
     return inputs, targets, positions
@@ -188,8 +195,9 @@ def train(
     """Fine-tune on the training windows, scoring the held-out labels and saving the model after
     every epoch; a ball pixel weighs as much as all background pixels.
 
-    On CUDA it trains in mixed precision (a T4's tensor cores only speed up float16), and the
-    next batch is cut and augmented on the CPU while the GPU trains on this one."""
+    On CUDA it trains in mixed precision (tensor cores only speed up float16) with channels-last
+    tensors (the layout their convolutions run fastest in), and the next batches are cut and
+    augmented on all but one CPU core while the GPU trains: an A100 outruns one core."""
     # ponytail: Adam's step grows with the square root of the batch, so a bigger batch's fewer
     # steps still learn as far; at BATCH it is LEARNING_RATE as before.
     learning_rate = LEARNING_RATE * (batch_size / BATCH) ** 0.5
@@ -197,8 +205,16 @@ def train(
     mixed = device == "cuda"
     scaler = torch.amp.GradScaler("cuda", enabled=mixed)
     rng = np.random.default_rng()
-    prepare = concurrent.futures.ThreadPoolExecutor(max_workers=1)
-    print(f"batch {batch_size}, learning rate {learning_rate:.1e}, mixed precision {mixed}")
+    # numpy and OpenCV let go of the GIL on whole-image work, so threads cut batches in parallel
+    workers = max(1, (os.cpu_count() or 2) - 1) if mixed else 1
+    prepare = concurrent.futures.ThreadPoolExecutor(max_workers=workers)
+    print(
+        f"batch {batch_size}, learning rate {learning_rate:.1e}, mixed precision {mixed},"
+        f" {workers} CPU threads cutting batches",
+        flush=True,
+    )
+    if mixed:
+        network.to(memory_format=torch.channels_last)
     network.train()
     for epoch in range(epochs):
         order, total, started = np.random.permutation(len(train_windows)), 0.0, time.time()
@@ -206,12 +222,27 @@ def train(
             [train_windows[index] for index in order[first : first + batch_size]]
             for first in range(0, len(order), batch_size)
         ]
-        cut = lambda batch: batch_tensors(batch, labels, frames, transform, device, rng)  # noqa: E731
-        upcoming = prepare.submit(cut, batches[0])
+        # each batch gets its own random generator: one shared by the threads is not thread-safe
+        seeds = rng.integers(2**63, size=len(batches))
+
+        def cut(number, batches=batches, seeds=seeds):
+            return prepare.submit(
+                batch_tensors,
+                batches[number],
+                labels,
+                frames,
+                transform,
+                device,
+                np.random.default_rng(seeds[number]),
+            )
+
+        # a few batches ahead per thread: each waits on the GPU, so all of them would fill it
+        ahead = 2 * workers
+        upcoming = collections.deque(cut(number) for number in range(min(ahead, len(batches))))
         for number, batch in enumerate(batches):
-            inputs, targets, positions = upcoming.result()
-            if number + 1 < len(batches):
-                upcoming = prepare.submit(cut, batches[number + 1])
+            inputs, targets, positions = upcoming.popleft().result()
+            if number + ahead < len(batches):
+                upcoming.append(cut(number + ahead))
             with torch.autocast(device_type="cuda", dtype=torch.float16, enabled=mixed):
                 logits = network(inputs)[torch.arange(len(batch), device=device), positions]
             ball_share = targets.mean().clamp(min=1e-4)
@@ -264,7 +295,7 @@ def test_heatmaps(network, test_numbers, frames, transform, device, zoom, batch_
             window, window_transform = centred_zoom_out(window, transform, zoom)
             inputs.append(window)
             inverses.append(cv2.invertAffineTransform(window_transform))
-        batch = torch.from_numpy(np.stack(inputs)).float().to(device)
+        batch = as_device_input(np.stack(inputs), device)
         with (
             torch.no_grad(),
             torch.autocast(device_type="cuda", dtype=torch.float16, enabled=mixed),
