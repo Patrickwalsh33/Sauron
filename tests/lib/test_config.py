@@ -51,7 +51,7 @@ class CommittedConfigTest(unittest.TestCase):
 
     def test_judge_thresholds_match_the_architecture(self):
         judge = load_judge_config(CONFIG_DIR / "judge.yaml")
-        self.assertEqual(judge.verdict.uncertainty_multiplier_k, 2.0)
+        self.assertEqual(judge.verdict.uncertainty_band_m, 0.05)
         self.assertEqual(judge.ball_detection.min_diameter_px, 7)
         self.assertEqual(judge.ball_detection.max_diameter_px, 17)
 

@@ -60,7 +60,8 @@ def judge_serve(
         return unmeasured_verdict(serve_id, hit, "contact point (too few outgoing frames)")
     if waist_height_m is None:
         return unmeasured_verdict(serve_id, hit, "waist height")
-    uncertainty_m = settings.uncertainty_multiplier_k * contact.height_sigma_m
+    # A fixed band, not the measured spread: 2 sigma (±0.15-0.3 m) called most serves UNCERTAIN.
+    uncertainty_m = settings.uncertainty_band_m
     result = call_from_heights(contact.height_m, uncertainty_m, waist_height_m)
     margin_m = waist_height_m - contact.height_m
     call_reason = (

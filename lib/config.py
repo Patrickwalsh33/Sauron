@@ -226,7 +226,7 @@ class ServeMachineSettings(JsonRecord):
 class VerdictSettings(JsonRecord):
     """Stage 7: the uncertainty band and the foot-on-ground check."""
 
-    uncertainty_multiplier_k: float
+    uncertainty_band_m: float  # UNCERTAIN only within this of the waist
     max_ankle_height_on_ground_m: float
     calls_foot_faults: bool  # off: only the contact height is judged
 

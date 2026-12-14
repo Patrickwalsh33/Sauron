@@ -11,7 +11,7 @@ from server.contact.rule_results import HitDecision
 from server.judge.judge import foot_on_ground, judge_serve
 
 SETTINGS = VerdictSettings(
-    uncertainty_multiplier_k=2.0, max_ankle_height_on_ground_m=0.15, calls_foot_faults=True
+    uncertainty_band_m=0.05, max_ankle_height_on_ground_m=0.15, calls_foot_faults=True
 )
 WAIST_HEIGHT_M = 1.00
 HEIGHT_SIGMA_M = 0.005
@@ -53,16 +53,20 @@ def ankles_at(left_height_m: float, right_height_m: float) -> Skeleton3D:
 
 
 class FourOutcomesTest(unittest.TestCase):
-    def test_legal_when_the_whole_uncertainty_band_is_at_or_below_the_waist(self):
-        verdict = judge(contact_at(WAIST_HEIGHT_M - 2 * HEIGHT_SIGMA_M))
+    def test_legal_when_the_contact_is_5_cm_or_more_below_the_waist(self):
+        verdict = judge(contact_at(WAIST_HEIGHT_M - 0.05))
         self.assertEqual(verdict.result, VerdictResult.LEGAL)
 
-    def test_fault_when_the_whole_uncertainty_band_is_above_the_waist(self):
-        verdict = judge(contact_at(WAIST_HEIGHT_M + 2 * HEIGHT_SIGMA_M + 0.001))
+    def test_fault_when_the_contact_is_more_than_5_cm_above_the_waist(self):
+        verdict = judge(contact_at(WAIST_HEIGHT_M + 0.051))
         self.assertEqual(verdict.result, VerdictResult.FAULT)
 
-    def test_uncertain_when_the_band_straddles_the_waist(self):
-        for height_m in (WAIST_HEIGHT_M - 0.005, WAIST_HEIGHT_M, WAIST_HEIGHT_M + 0.005):
+    def test_the_measured_spread_does_not_widen_the_band(self):
+        verdict = judge(contact_at(WAIST_HEIGHT_M + 0.17, height_sigma_m=0.09))  # serve 78
+        self.assertEqual(verdict.result, VerdictResult.FAULT)
+
+    def test_uncertain_within_5_cm_of_the_waist(self):
+        for height_m in (WAIST_HEIGHT_M - 0.04, WAIST_HEIGHT_M, WAIST_HEIGHT_M + 0.04):
             with self.subTest(height_m=height_m):
                 self.assertEqual(judge(contact_at(height_m)).result, VerdictResult.UNCERTAIN)
 
@@ -92,7 +96,7 @@ class VerdictFieldsTest(unittest.TestCase):
         self.assertAlmostEqual(verdict.contact_height_m, 0.90)
         self.assertAlmostEqual(verdict.waist_height_m, WAIST_HEIGHT_M)
         self.assertAlmostEqual(verdict.margin_m, 0.10)
-        self.assertAlmostEqual(verdict.uncertainty_m, 0.02)
+        self.assertAlmostEqual(verdict.uncertainty_m, 0.05)
         self.assertTrue(verdict.foot_on_ground)
 
     def test_keeps_the_hit_rule_reasons_then_adds_the_call(self):

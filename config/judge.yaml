@@ -119,7 +119,7 @@ serve_machine:
   contact_agree_s: 0.07     # both cameras' contacts further apart than this: the umpire decides
 
 verdict:
-  uncertainty_multiplier_k: 2.0
+  uncertainty_band_m: 0.05  # UNCERTAIN only when the contact is within this of the waist
   # A first guess: an ankle joint sits about 0.1 m up when the foot is flat. Tune in #30.
   max_ankle_height_on_ground_m: 0.15
   # No foot on the ground at contact is a fault (FIP 6.4). Off for the demo: serve height only.
