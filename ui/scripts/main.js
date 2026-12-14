@@ -1,29 +1,30 @@
 // The umpire app's shell: reads the route, gathers what the pages show, draws the page and carries out taps.
-// Routes are hash links: #welcome, #setup, #cameras, #lens/left, #position, #start, #call (the umpire screen;
-// #live is the same), #replay/<both|3d>/<serve id> (a replay on the umpire screen) and #serves.
+// Routes are hash links: #welcome, #setup, #cameras, #lens/left, #position, #record (record and label serves), #start, #call (the umpire screen;
+// #live is the same), #replay/both/<serve id> (a replay on the umpire screen) and #serves.
 import * as welcome from "./pages/welcome.js";
 import * as setup from "./pages/setup.js";
 import * as ballPage from "./pages/ball.js";
+import * as recordServes from "./pages/recordServes.js";
 import * as umpire from "./pages/umpire.js";
 import * as servesPage from "./pages/serves.js";
 import { appMenu, watchFeeds } from "./pages/parts.js";
 import { setupProgress } from "./checks.js";
 import { finalCall } from "./call.js";
 import { sendUmpireCall, watchServer } from "./feed.js";
-import { SOURCES, fetchJson, requestRender, setCameraMode, setWatching } from "./sources.js";
+import { SOURCES, fetchJson, setCameraMode, setWatching } from "./sources.js";
 import { dismissServe, loadDismissed, loadOverlays, loadReplaySpeed, loadServeNumber, loadServes, recordServe, saveOverlays, saveReplaySpeed, setUmpireCall } from "./store.js";
 import { drawModels } from "./models.js";
 import { fitStage } from "./stage.js";
 
-const PAGES = { welcome, setup, cameras: setup, lens: setup, ball: ballPage, position: setup, start: setup, call: umpire, live: umpire, replay: umpire, serves: servesPage };
+const PAGES = { welcome, setup, cameras: setup, lens: setup, ball: ballPage, record: recordServes, position: setup, start: setup, call: umpire, live: umpire, replay: umpire, serves: servesPage };
 const UMPIRE_ROUTES = ["call", "live"]; // the live umpire screen; a replay is left alone so its clips keep playing
 const STATUS_REFRESH_MS = 2000;
 const WATCH_REFRESH_MS = 500;
 const page = document.querySelector("#page");
 const menu = document.querySelector("#menu");
-const MENU_ROUTE = { cameras: "setup", lens: "setup", ball: "setup", position: "setup", start: "setup", live: "call", replay: "call" }; // setup steps light up Setup
+const MENU_ROUTE = { cameras: "setup", lens: "setup", ball: "setup", record: "setup", position: "setup", start: "setup", live: "call", replay: "call" }; // setup steps light up Setup
 
-const app = { link: "connecting", status: null, calibration: null, watching: null, renders: {} }; // renders: serve id → "building" | "ready" | "unavailable"
+const app = { link: "connecting", status: null, calibration: null, watching: null };
 
 /** Everything a page needs to draw itself, read fresh each time. */
 function currentState() {
@@ -31,7 +32,7 @@ function currentState() {
   return {
     route: Object.hasOwn(PAGES, route) ? route : "welcome", side: side || "left", serveId,
     isLinked: app.link === "connected", isWatching: app.watching !== false, watchStage: app.watchStage, sightings: app.sightings, ball: app.ball, judged: app.judged, toJudge: app.toJudge, dismissed: loadDismissed(), serves: loadServes(), serveNumber: loadServeNumber(), overlays: loadOverlays(), replaySpeed: loadReplaySpeed(),
-    status: app.status, serverPingMs: app.serverPingMs, calibration: app.calibration, progress: setupProgress(app.status, app.calibration), renders: app.renders,
+    status: app.status, serverPingMs: app.serverPingMs, calibration: app.calibration, progress: setupProgress(app.status, app.calibration),
     nowS: Date.now() / 1000,
   };
 }
@@ -96,13 +97,6 @@ async function applyUmpireCall(serve, call) {
 
 const OPPOSITE = { LEGAL: "FAULT", FAULT: "LEGAL" };
 
-async function buildRender(serveId) {
-  app.renders[serveId] = "building";
-  draw();
-  app.renders[serveId] = (await requestRender(serveId)) ? "ready" : "unavailable";
-  draw();
-}
-
 /** Arm (Ready) or cancel watching for the serve at once on screen; put it back and say so if the server does not take it. */
 async function changeWatching(isWatching) {
   app.watching = isWatching;
@@ -135,7 +129,6 @@ page.addEventListener("click", (event) => {
   const action = target.dataset.action;
   if (target.dataset.call && serve) applyUmpireCall(serve, target.dataset.call === "undo" ? null : target.dataset.call);
   if (action === "overrule" && serve) applyUmpireCall(serve, OPPOSITE[finalCall(serve)] ?? null);
-  if (action === "request-render") buildRender(target.dataset.id);
   if (action === "export-csv") downloadCsv(state.serves);
   if (action === "reconnect") connect();
   if (action === "pause" || action === "resume") changeWatching(action === "resume");

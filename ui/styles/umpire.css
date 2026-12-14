@@ -117,7 +117,6 @@
 .ump-tabs a { padding: 14px 26px; border-radius: 14px; font-size: 18px; color: var(--chalk-soft); }
 .ump-tabs a.on { background: var(--chalk); color: var(--cobalt-deep); font-weight: 600; }
 .ump-strip.replay .ump-go { margin-left: 0; height: 76px; padding: 0 32px; font-size: 22px; }
-.ump-tile .feed.rebuild .ump-go { margin: 0; height: 72px; font-size: 22px; }
 .ump-missing { left: 0; right: 0; top: 46%; text-align: center; font-size: 22px; color: var(--chalk-soft); } .ump-missing a { text-decoration: underline; }
 
 @media (prefers-reduced-motion: reduce) {

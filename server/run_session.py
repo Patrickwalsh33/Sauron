@@ -185,10 +185,19 @@ def run_session(
 
 
 def load_ball_detector() -> BallDetector:
-    """Return WASB with our fine-tuned weights, on the fastest device here, marking every frame."""
-    from server.detect.wasb import fastest_torch_device, finetuned_detector  # needs torch
+    """Return WASB with our fine-tuned weights, on the fastest device here, marking every frame.
 
-    return finetuned_detector(fastest_torch_device(), is_every_frame=True)
+    The Neural Engine when there is one: a 339-frame serve took 9 s there against 21 s on the
+    GPU, same sightings (2026-12-14); on the GPU it also fought the browser, 69 s in the server.
+    """
+    from server.detect.wasb import (  # needs torch
+        fastest_torch_device,
+        finetuned_detector,
+        has_neural_engine,
+    )
+
+    device = "neural_engine" if has_neural_engine() else fastest_torch_device()
+    return finetuned_detector(device, is_every_frame=True)
 
 
 def load_pose_models(

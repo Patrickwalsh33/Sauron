@@ -1,10 +1,10 @@
 // The umpire screen: both cameras live in the middle, so the umpire always sees the court is in view,
 // one strip below that follows the serve (Ready → Watching → Ball in play → Judging), and the verdict on a
-// card over the cameras until the umpire puts it away. Replay plays in the same tiles (#replay/<both|3d>/<id>).
+// card over the cameras until the umpire puts it away. Replay plays in the same tiles (#replay/both/<id>).
 import { ballSteps, describeCall, needleDegrees, serveLabel, umpireMoment, verdictOnScreen, waistText } from "../call.js";
 import { SIDES } from "../checks.js";
 import { SOURCES } from "../sources.js";
-import { cameraFeed, escapeHtml, gauge, sideName, triangulating } from "./parts.js";
+import { cameraFeed, escapeHtml, gauge, sideName } from "./parts.js";
 
 const OVERLAYS = [["pose", "Skeleton"], ["ball", "Ball"]];
 const SYMBOL = { fault: "✕", legal: "✓", decide: "?", noserve: "–" };
@@ -77,17 +77,13 @@ function verdictCard(serve) {
     <p class="saved-note" hidden></p></section>`;
 }
 
-/** One serve played back in the tiles: both cameras' clips, or the 3D rebuild. */
+/** One serve played back in the tiles: both cameras' clips. */
 function replayView(state, serve) {
-  const view = state.side === "3d" ? "3d" : "both";
   const id = encodeURIComponent(serve.serve_id);
   const words = describeCall({ serve, isLinked: true, serveNumber: serve.serveNumber });
-  const tabs = [["both", "Both cameras"], ["3d", "3D"]].map(([name, label]) => `<a class="${name === view ? "on" : ""}" href="#replay/${name}/${id}">${label}</a>`).join("");
-  const tiles = view === "both"
-    ? SIDES.map((side) => `<div class="ump-tile ${side}">${replayClip(SOURCES.cameraClip(serve.serve_id, side), `${sideName(side)} · replay`, `<i class="loading-ring"></i>Making the ${side} clip`)}</div>`).join("")
-    : `<div class="ump-tile wide">${rebuild(state, serve)}</div>`;
+  const tiles = SIDES.map((side) => `<div class="ump-tile ${side}">${replayClip(SOURCES.cameraClip(serve.serve_id, side), `${sideName(side)} · replay`, `<i class="loading-ring"></i>Making the ${side} clip`)}</div>`).join("");
   return `${tiles}<section class="ump-strip replay"><div class="ump-now"><h1>Replay</h1><p>Serve ${serve.number} · ${words.word} · ${escapeHtml(words.reason)}</p></div>
-    <nav class="ump-tabs speed">${speedButtons(state.replaySpeed)}</nav><nav class="ump-tabs">${tabs}</nav><a class="ump-go" href="#call">‹ Back to live</a></section>`;
+    <nav class="ump-tabs speed">${speedButtons(state.replaySpeed)}</nav><a class="ump-go" href="#call">‹ Back to live</a></section>`;
 }
 
 export const REPLAY_SPEEDS = [0.5, 1, 2];
@@ -105,16 +101,7 @@ export function setReplaySpeed(root, speed) {
 const replayClip = (source, label, waitingFor) => `<figure class="feed"><video src="${source}" autoplay muted loop playsinline data-media data-replay></video>
   <p class="waiting">${waitingFor}</p><span class="tag"><i class="dot"></i>${label}</span></figure>`;
 
-/** The 3D rebuild: built on request (about a minute), then played like a clip. */
-function rebuild(state, serve) {
-  const render = state.renders?.[serve.serve_id];
-  if (render === "ready") return replayClip(SOURCES.rendered(serve.serve_id), "3D rebuild", "Loading the 3D replay");
-  if (render === "building") return `<figure class="feed rebuild">${triangulating()}<p class="waiting">Building the 3D replay · about a minute</p><div class="build-progress"><i></i></div></figure>`;
-  const note = render === "unavailable" ? "<p class=\"waiting\">This server cannot build 3D replays yet · see docs/replay.md</p>" : "<p class=\"waiting\">The serve rebuilt in 3D from both cameras</p>";
-  return `<figure class="feed rebuild">${note}<a class="ump-go ready" data-action="request-render" data-id="${escapeHtml(serve.serve_id)}">Build 3D replay</a></figure>`;
-}
-
-/** routes: #call (and #live) the live screen, #replay/<both|3d>/<serve id> a replay in the same place. */
+/** routes: #call (and #live) the live screen, #replay/both/<serve id> a replay in the same place. */
 export function render(state) {
   const latest = state.serves.at(-1) ?? null;
   const replaying = state.route === "replay" ? state.serves.find((serve) => serve.serve_id === state.serveId) ?? null : null;

@@ -157,6 +157,5 @@
 @keyframes fill-in { 0% { stroke-dashoffset: 1000; opacity: 0; } 10% { opacity: 0.4; } 70% { stroke-dashoffset: 0; opacity: 0.4; } 100% { stroke-dashoffset: 0; opacity: 0; } }
 .sightlines .flight { stroke: var(--volt); stroke-width: 2; stroke-dasharray: 1000; animation: draw-flight 3s ease-in-out infinite; opacity: 0.8; }
 @keyframes draw-flight { 0%, 30% { stroke-dashoffset: 1000; } 75%, 100% { stroke-dashoffset: 0; } }
-.feed.rebuild.building { align-content: end; padding-bottom: 36px; }
 .found-ball { position: absolute; left: 50%; top: 42%; width: 96px; height: 96px; translate: -50% -50%; animation: found 3s ease-out infinite; }
 @keyframes found { 0%, 22% { opacity: 0; scale: 0.6; } 34%, 100% { opacity: 1; scale: 1; } }
