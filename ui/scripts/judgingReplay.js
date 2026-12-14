@@ -9,7 +9,8 @@ const ZOOM = 2.2;
 const SLOW_RATE = 0.3;
 const SLOW_FOR_NS = 700e6; // the last stretch before the hit is played slowly
 const HOLD_MS = { hit: 900, zoomed: 1600, zoomOut: 700 };
-const CHALK = "#f5f2ea", FAULT = "#ff1a00", SHADOW = "rgb(5 12 36 / 0.85)";
+const GROW_MS = { pulse: 700, waist: 450, gap: 400 }; // how long each mark takes to draw itself in
+const CHALK = "#f5f2ea", FAULT = "#ff1a00", INK = "rgb(5 12 36 / 0.8)", GLOW = "rgb(30 75 210 / 0.95)";
 
 /** The picture of a camera nearest t_ns. */
 export function frameIndex(times, t_ns) {
@@ -59,6 +60,19 @@ export async function playJudging(root, serveId, speed, onStep, isShown) {
 }
 
 const pause = (ms) => new Promise((done) => setTimeout(done, ms));
+
+/** Call frame(share) on each screen refresh for ms, share going 0 to 1. */
+function grow(ms, frame) {
+  return new Promise((done) => {
+    const start = performance.now();
+    const tick = (now) => {
+      const share = Math.min((now - start) / ms, 1);
+      frame(share);
+      if (share < 1) requestAnimationFrame(tick); else done();
+    };
+    requestAnimationFrame(tick);
+  });
+}
 const loaded = (video) => video.readyState >= 2 ? Promise.resolve() : new Promise((done) => video.addEventListener("loadeddata", done, { once: true }));
 
 function tileFor(root, side, camera) {
@@ -85,17 +99,21 @@ async function playBetween(tiles, step, speed, isShown) {
 }
 
 async function freezeAndZoom(tiles, hit_ns, speed) {
+  const atHit = { now_ns: hit_ns, trailFrom_ns: hit_ns - SLOW_FOR_NS, isHit: true };
   await Promise.all(tiles.map((tile) => seek(tile, hit_ns)));
-  tiles.forEach((tile) => draw(tile, { now_ns: hit_ns, trailFrom_ns: hit_ns - SLOW_FOR_NS, isHit: true }));
+  await grow(GROW_MS.pulse / speed, (pulse) => tiles.forEach((tile) => draw(tile, { ...atHit, pulse })));
   await pause(HOLD_MS.hit / speed);
-  tiles.forEach((tile) => { zoom(tile, true); draw(tile, { now_ns: hit_ns, trailFrom_ns: hit_ns - SLOW_FOR_NS, isHit: true }); });
+  tiles.forEach((tile) => { zoom(tile, true); draw(tile, atHit); });
   await pause(HOLD_MS.zoomed / speed);
 }
 
+/** Zoom out, draw the waist across their body, then the ball's distance above or below it. */
 async function zoomOutToWaist(tiles, hit_ns, view, speed) {
-  tiles.forEach((tile) => { zoom(tile, false); draw(tile, { now_ns: hit_ns, isHit: true }); });
+  const atHit = { now_ns: hit_ns, isHit: true, waistOf: view };
+  tiles.forEach((tile) => { zoom(tile, false); draw(tile, { ...atHit, waistOf: null }); });
   await pause(HOLD_MS.zoomOut / speed);
-  tiles.forEach((tile) => draw(tile, { now_ns: hit_ns, isHit: true, waistOf: view }));
+  await grow(GROW_MS.waist / speed, (waistShown) => tiles.forEach((tile) => draw(tile, { ...atHit, waistShown, gapShown: 0 })));
+  await grow(GROW_MS.gap / speed, (gapShown) => tiles.forEach((tile) => draw(tile, { ...atHit, gapShown })));
 }
 
 /** The picture's place inside its tile: the video is shown whole (object-fit: contain). */
@@ -118,8 +136,8 @@ function zoom(tile, isIn) {
   tile.zoom = ZOOM;
 }
 
-/** The overlay at now_ns: the ball since trailFrom_ns, the hit, and the waist on the body. */
-function draw(tile, { now_ns, trailFrom_ns = null, isHit = false, waistOf = null }) {
+/** The overlay at now_ns: the ball since trailFrom_ns, the hit, and the waist on the body, each grown in by its share. */
+function draw(tile, { now_ns, trailFrom_ns = null, isHit = false, pulse = 1, waistOf = null, waistShown = 1, gapShown = 1 }) {
   const { canvas, video, camera } = tile;
   const ratio = window.devicePixelRatio || 1;
   canvas.width = canvas.clientWidth * ratio;
@@ -128,41 +146,78 @@ function draw(tile, { now_ns, trailFrom_ns = null, isHit = false, waistOf = null
   pen.scale(ratio, ratio);
   const box = pictureBox(video);
   const at = ([u, v]) => [box.left + u * box.perPixel, box.top + v * box.perPixel];
-  const thin = 1 / tile.zoom;
+  const thin = 1 / tile.zoom; // marks keep their size on screen while the tile is zoomed
   if (trailFrom_ns != null) drawTrail(pen, camera.sightings.filter(([t_ns]) => t_ns >= trailFrom_ns && t_ns <= now_ns).map(([, u, v]) => at([u, v])), thin);
-  if (isHit && camera.hit_uv) {
-    const [x, y] = at(camera.hit_uv);
-    pen.strokeStyle = CHALK; pen.lineWidth = 2.5 * thin;
-    pen.beginPath(); pen.arc(x, y, 18 * thin, 0, 2 * Math.PI); pen.stroke();
-    if (!waistOf) tag(pen, "Hit", x + 26 * thin, y + 6 * thin, thin, CHALK);
-  }
-  if (waistOf && camera.waist_line) drawWaist(pen, camera, waistOf, at);
+  if (isHit && camera.hit_uv && !waistOf) drawHit(pen, at(camera.hit_uv), thin, pulse);
+  if (waistOf && camera.waist_line) drawWaist(pen, camera, waistOf, at, waistShown, gapShown);
 }
 
+/** The ball's path as one glowing line, thin where it was and thick where it is, with the ball at its head. */
 function drawTrail(pen, points, thin) {
-  pen.fillStyle = CHALK; pen.shadowColor = SHADOW; pen.shadowBlur = 6 * thin;
-  points.forEach(([x, y], i) => {
-    pen.globalAlpha = 0.35 + 0.65 * ((i + 1) / points.length); // older sightings fade
-    pen.beginPath(); pen.arc(x, y, 4.5 * thin, 0, 2 * Math.PI); pen.fill();
-  });
-  pen.globalAlpha = 1; pen.shadowBlur = 0;
-}
-
-function drawWaist(pen, camera, view, at) {
-  const [[x0, y0], [x1, y1]] = camera.waist_line.map(at);
-  pen.setLineDash([12, 8]); pen.strokeStyle = CHALK; pen.lineWidth = 3;
-  pen.beginPath(); pen.moveTo(x0, y0); pen.lineTo(x1, y1); pen.stroke();
-  pen.setLineDash([]);
-  tag(pen, `Waist ${view.waist_height_m.toFixed(2)} m`, Math.max(x0, x1) + 10, (y0 + y1) / 2 + 6, 1, CHALK);
-  if (camera.hit_uv && view.contact_height_m != null) {
-    const [x, y] = at(camera.hit_uv);
-    const colour = view.contact_height_m > view.waist_height_m ? FAULT : CHALK;
-    tag(pen, `Ball ${view.contact_height_m.toFixed(2)} m`, x + 26, y + 6, 1, colour);
+  if (!points.length) return;
+  glow(pen, thin);
+  pen.strokeStyle = pen.fillStyle = CHALK;
+  pen.lineCap = "round";
+  for (let i = 1; i < points.length; i++) {
+    const newness = i / (points.length - 1);
+    pen.globalAlpha = 0.3 + 0.7 * newness;
+    pen.lineWidth = (1.5 + 4.5 * newness) * thin;
+    pen.beginPath(); pen.moveTo(...points[i - 1]); pen.lineTo(...points[i]); pen.stroke();
   }
+  pen.globalAlpha = 1;
+  dot(pen, points.at(-1), 7 * thin);
+  pen.shadowBlur = 0;
 }
 
-function tag(pen, text, x, y, thin, colour) {
-  pen.font = `600 ${Math.round(20 * thin)}px Inter, system-ui, sans-serif`;
-  pen.lineWidth = 5 * thin; pen.strokeStyle = SHADOW; pen.strokeText(text, x, y);
-  pen.fillStyle = colour; pen.fillText(text, x, y);
+/** A target on the hit: a ring with four ticks, and a ring that spreads and fades as it lands. */
+function drawHit(pen, [x, y], thin, pulse) {
+  glow(pen, thin);
+  pen.strokeStyle = CHALK; pen.lineWidth = 3 * thin;
+  pen.beginPath(); pen.arc(x, y, 16 * thin, 0, 2 * Math.PI); pen.stroke();
+  for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+    pen.beginPath(); pen.moveTo(x + dx * 22 * thin, y + dy * 22 * thin); pen.lineTo(x + dx * 32 * thin, y + dy * 32 * thin); pen.stroke();
+  }
+  if (pulse < 1) {
+    pen.globalAlpha = 1 - pulse;
+    pen.beginPath(); pen.arc(x, y, (16 + 48 * pulse) * thin, 0, 2 * Math.PI); pen.stroke();
+    pen.globalAlpha = 1;
+  }
+  pen.shadowBlur = 0;
+  chip(pen, "Hit", x + 40 * thin, y, thin, CHALK);
+}
+
+/** The waist as a solid line across their body, then a line from it to the ball, in fire red when the ball was above. */
+function drawWaist(pen, camera, view, at, waistShown, gapShown) {
+  const [[x0, y0], [x1, y1]] = camera.waist_line.map(at);
+  glow(pen, 1);
+  pen.strokeStyle = CHALK; pen.lineWidth = 4; pen.lineCap = "round";
+  pen.beginPath(); pen.moveTo(x0, y0); pen.lineTo(x0 + (x1 - x0) * waistShown, y0 + (y1 - y0) * waistShown); pen.stroke();
+  pen.shadowBlur = 0;
+  if (waistShown < 1) return;
+  chip(pen, `Waist ${view.waist_height_m.toFixed(2)} m`, Math.max(x0, x1) + 14, (y0 + y1) / 2, 1, CHALK);
+  if (!camera.hit_uv || view.contact_height_m == null) return;
+  const [x, y] = at(camera.hit_uv);
+  const waistY = x1 === x0 ? y0 : y0 + ((y1 - y0) * (x - x0)) / (x1 - x0); // the waist line straight above or below the ball
+  const colour = view.contact_height_m > view.waist_height_m ? FAULT : CHALK;
+  glow(pen, 1);
+  pen.strokeStyle = pen.fillStyle = colour; pen.lineWidth = 3;
+  pen.beginPath(); pen.moveTo(x, y); pen.lineTo(x, y + (waistY - y) * gapShown); pen.stroke();
+  dot(pen, [x, y], 8);
+  pen.shadowBlur = 0;
+  if (gapShown < 1) return;
+  const gap_cm = Math.round(Math.abs(view.waist_height_m - view.contact_height_m) * 100);
+  chip(pen, `Ball ${view.contact_height_m.toFixed(2)} m · ${gap_cm} cm ${colour === FAULT ? "above" : "below"}`, x + 18, y, 1, colour);
+}
+
+const glow = (pen, thin) => { pen.shadowColor = GLOW; pen.shadowBlur = 14 * thin; };
+const dot = (pen, [x, y], radius) => { pen.beginPath(); pen.arc(x, y, radius, 0, 2 * Math.PI); pen.fill(); };
+
+/** A label on a dark rounded chip, its left edge at x and centred on y. */
+function chip(pen, text, x, y, thin, colour) {
+  pen.font = `600 ${Math.round(18 * thin)}px Inter, system-ui, sans-serif`;
+  const pad = 11 * thin, height = 32 * thin;
+  pen.fillStyle = INK;
+  pen.beginPath(); pen.roundRect(x, y - height / 2, pen.measureText(text).width + pad * 2, height, height / 2); pen.fill();
+  pen.fillStyle = colour; pen.textBaseline = "middle";
+  pen.fillText(text, x + pad, y + thin);
 }

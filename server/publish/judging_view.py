@@ -11,22 +11,25 @@ import numpy as np
 
 from lib.camera import CameraConfig, project
 from lib.contracts import CameraId, Contact, Skeleton3D
-from server.ingest.ingest import replay
+from server.ingest.ingest import frames_from
 from server.publish.clips import distort, serve_offsets_ns
 from server.publish.store import ServeRecord, load_serve
-from server.sync.sync import frame_time_ns
+from server.session_frames import shared_time_ns
 
 VIEW_FILE = "judging.json"
 WAIST_HALF_WIDTH_M = 0.45  # the waist line reaches this far either side of the hips
 
 
 def frame_times_ns(folder: pathlib.Path) -> dict[CameraId, list[int]]:
-    """Each camera's picture times on the shared clock, in the order its replay video shows them."""
+    """Each camera's picture times on the shared clock, one per frame of its replay video.
+
+    Decoded like make_clip does: a picture that won't decode is not in the video, and counting it
+    would put every later frame's drawing a picture late.
+    """
     offsets_ns = serve_offsets_ns(folder)
     times: dict[CameraId, list[int]] = {}
-    for message in replay(folder / "replay"):
-        camera_id = message.header.camera_id
-        times.setdefault(camera_id, []).append(frame_time_ns(message.header, offsets_ns[camera_id]))
+    for frame in frames_from(folder / "replay"):
+        times.setdefault(frame.header.camera_id, []).append(shared_time_ns(frame, offsets_ns))
     return times
 
 
