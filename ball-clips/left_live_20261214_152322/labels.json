@@ -1,0 +1,384 @@
+{
+  "serve_id": "left_live_20261214_152322",
+  "session": "left_live_20261214_152322",
+  "verdict": "NOT_A_SERVE",
+  "contact_height_m": null,
+  "ball_labels": [
+    {
+      "camera_id": "side_left",
+      "frame_number": 0,
+      "sensor_timestamp_ns": 18025249937000,
+      "uv": [
+        540.8,
+        372.4
+      ],
+      "radius_px": null
+    },
+    {
+      "camera_id": "side_left",
+      "frame_number": 9,
+      "sensor_timestamp_ns": 18025445538000,
+      "uv": [
+        522.1,
+        335.2
+      ],
+      "radius_px": null
+    },
+    {
+      "camera_id": "side_left",
+      "frame_number": 18,
+      "sensor_timestamp_ns": 18025641143000,
+      "uv": [
+        492.6,
+        331.7
+      ],
+      "radius_px": null
+    },
+    {
+      "camera_id": "side_left",
+      "frame_number": 27,
+      "sensor_timestamp_ns": 18025836743000,
+      "uv": [
+        473.3,
+        313.1
+      ],
+      "radius_px": null
+    },
+    {
+      "camera_id": "side_left",
+      "frame_number": 36,
+      "sensor_timestamp_ns": 18026032348000,
+      "uv": [
+        459,
+        321.7
+      ],
+      "radius_px": null
+    },
+    {
+      "camera_id": "side_left",
+      "frame_number": 45,
+      "sensor_timestamp_ns": 18026227956000,
+      "uv": [
+        465.4,
+        319.6
+      ],
+      "radius_px": null
+    },
+    {
+      "camera_id": "side_left",
+      "frame_number": 54,
+      "sensor_timestamp_ns": 18026423564000,
+      "uv": [
+        466.7,
+        319.2
+      ],
+      "radius_px": null
+    },
+    {
+      "camera_id": "side_left",
+      "frame_number": 63,
+      "sensor_timestamp_ns": 18026619162000,
+      "uv": [
+        469.2,
+        408.7
+      ],
+      "radius_px": null
+    },
+    {
+      "camera_id": "side_left",
+      "frame_number": 71,
+      "sensor_timestamp_ns": 18026793029000,
+      "uv": [
+        474.6,
+        621.9
+      ],
+      "radius_px": null
+    },
+    {
+      "camera_id": "side_left",
+      "frame_number": 72,
+      "sensor_timestamp_ns": 18026814764000,
+      "uv": [
+        472.2,
+        651.7
+      ],
+      "radius_px": null
+    },
+    {
+      "camera_id": "side_left",
+      "frame_number": 73,
+      "sensor_timestamp_ns": 18026836497000,
+      "uv": [
+        471.2,
+        692.1
+      ],
+      "radius_px": null
+    },
+    {
+      "camera_id": "side_left",
+      "frame_number": 74,
+      "sensor_timestamp_ns": 18026858231000,
+      "uv": [
+        479,
+        737.6
+      ],
+      "radius_px": null
+    },
+    {
+      "camera_id": "side_left",
+      "frame_number": 75,
+      "sensor_timestamp_ns": 18026879964000,
+      "uv": [
+        474.9,
+        784.5
+      ],
+      "radius_px": null
+    },
+    {
+      "camera_id": "side_left",
+      "frame_number": 76,
+      "sensor_timestamp_ns": 18026901699000,
+      "uv": [
+        474.7,
+        742.6
+      ],
+      "radius_px": null
+    },
+    {
+      "camera_id": "side_left",
+      "frame_number": 77,
+      "sensor_timestamp_ns": 18026923433000,
+      "uv": [
+        472.1,
+        732.5
+      ],
+      "radius_px": null
+    },
+    {
+      "camera_id": "side_left",
+      "frame_number": 78,
+      "sensor_timestamp_ns": 18026945167000,
+      "uv": [
+        470.4,
+        705.4
+      ],
+      "radius_px": null
+    },
+    {
+      "camera_id": "side_left",
+      "frame_number": 79,
+      "sensor_timestamp_ns": 18026966900000,
+      "uv": [
+        474.1,
+        678.2
+      ],
+      "radius_px": null
+    },
+    {
+      "camera_id": "side_left",
+      "frame_number": 80,
+      "sensor_timestamp_ns": 18026988636000,
+      "uv": [
+        473.6,
+        660.9
+      ],
+      "radius_px": null
+    },
+    {
+      "camera_id": "side_left",
+      "frame_number": 81,
+      "sensor_timestamp_ns": 18027010370000,
+      "uv": [
+        469,
+        632.2
+      ],
+      "radius_px": null
+    },
+    {
+      "camera_id": "side_left",
+      "frame_number": 90,
+      "sensor_timestamp_ns": 18027205971000,
+      "uv": [
+        480.4,
+        541.3
+      ],
+      "radius_px": null
+    },
+    {
+      "camera_id": "side_left",
+      "frame_number": 95,
+      "sensor_timestamp_ns": 18027314641000,
+      "uv": [
+        479.1,
+        546.6
+      ],
+      "radius_px": null
+    },
+    {
+      "camera_id": "side_left",
+      "frame_number": 96,
+      "sensor_timestamp_ns": 18027336373000,
+      "uv": [
+        485.4,
+        556.1
+      ],
+      "radius_px": null
+    },
+    {
+      "camera_id": "side_left",
+      "frame_number": 97,
+      "sensor_timestamp_ns": 18027358108000,
+      "uv": [
+        482,
+        559.5
+      ],
+      "radius_px": null
+    },
+    {
+      "camera_id": "side_left",
+      "frame_number": 98,
+      "sensor_timestamp_ns": 18027379842000,
+      "uv": [
+        478.7,
+        573.3
+      ],
+      "radius_px": null
+    },
+    {
+      "camera_id": "side_left",
+      "frame_number": 99,
+      "sensor_timestamp_ns": 18027401575000,
+      "uv": [
+        490,
+        577.1
+      ],
+      "radius_px": null
+    },
+    {
+      "camera_id": "side_left",
+      "frame_number": 100,
+      "sensor_timestamp_ns": 18027423309000,
+      "uv": [
+        540.2,
+        564.4
+      ],
+      "radius_px": null
+    },
+    {
+      "camera_id": "side_left",
+      "frame_number": 101,
+      "sensor_timestamp_ns": 18027445046000,
+      "uv": [
+        662.2,
+        523.2
+      ],
+      "radius_px": null
+    },
+    {
+      "camera_id": "side_left",
+      "frame_number": 102,
+      "sensor_timestamp_ns": 18027466777000,
+      "uv": [
+        754.5,
+        501
+      ],
+      "radius_px": null
+    },
+    {
+      "camera_id": "side_left",
+      "frame_number": 103,
+      "sensor_timestamp_ns": 18027488510000,
+      "uv": [
+        875.1,
+        475.5
+      ],
+      "radius_px": null
+    },
+    {
+      "camera_id": "side_left",
+      "frame_number": 104,
+      "sensor_timestamp_ns": 18027510247000,
+      "uv": [
+        996.5,
+        445.7
+      ],
+      "radius_px": null
+    },
+    {
+      "camera_id": "side_left",
+      "frame_number": 105,
+      "sensor_timestamp_ns": 18027531979000,
+      "uv": [
+        1162.7,
+        399
+      ],
+      "radius_px": null
+    },
+    {
+      "camera_id": "side_left",
+      "frame_number": 106,
+      "sensor_timestamp_ns": 18027553711000,
+      "uv": [
+        1281,
+        374.8
+      ],
+      "radius_px": null
+    },
+    {
+      "camera_id": "side_left",
+      "frame_number": 107,
+      "sensor_timestamp_ns": 18027575445000,
+      "uv": null,
+      "radius_px": null
+    },
+    {
+      "camera_id": "side_left",
+      "frame_number": 108,
+      "sensor_timestamp_ns": 18027597179000,
+      "uv": null,
+      "radius_px": null
+    },
+    {
+      "camera_id": "side_left",
+      "frame_number": 117,
+      "sensor_timestamp_ns": 18027792786000,
+      "uv": null,
+      "radius_px": null
+    },
+    {
+      "camera_id": "side_left",
+      "frame_number": 126,
+      "sensor_timestamp_ns": 18027988387000,
+      "uv": null,
+      "radius_px": null
+    },
+    {
+      "camera_id": "side_left",
+      "frame_number": 135,
+      "sensor_timestamp_ns": 18028183991000,
+      "uv": null,
+      "radius_px": null
+    },
+    {
+      "camera_id": "side_left",
+      "frame_number": 144,
+      "sensor_timestamp_ns": 18028379596000,
+      "uv": null,
+      "radius_px": null
+    },
+    {
+      "camera_id": "side_left",
+      "frame_number": 153,
+      "sensor_timestamp_ns": 18028575199000,
+      "uv": null,
+      "radius_px": null
+    },
+    {
+      "camera_id": "side_left",
+      "frame_number": 162,
+      "sensor_timestamp_ns": 18028770804000,
+      "uv": null,
+      "radius_px": null
+    }
+  ]
+}
