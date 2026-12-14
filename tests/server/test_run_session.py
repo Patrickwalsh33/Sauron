@@ -103,7 +103,7 @@ class ServeClipsTest(unittest.TestCase):
 
 
 class SharedClockTest(unittest.TestCase):
-    def test_detections_get_exposure_midpoint_times_and_undistorted_pixels(self):
+    def test_detections_get_their_rows_exposure_midpoint_and_undistorted_pixels(self):
         camera = replace(
             planned_cameras()[CameraId.SIDE_LEFT],
             distortion_coefficients=np.array([-0.42, 0.2, 0.0, 0.0, 0.0]),
@@ -112,11 +112,14 @@ class SharedClockTest(unittest.TestCase):
         raw_detection = BallDetection2D(CameraId.SIDE_LEFT, 1_000_000, (1100.0, 150.0), 0.9, None)
         offsets_ns = {CameraId.SIDE_LEFT: 500}
 
+        line_time_ns = 21_000.0
+
         (detection,) = ball_detections_on_shared_clock(
-            [frame], [raw_detection], {CameraId.SIDE_LEFT: camera}, offsets_ns
+            [frame], [raw_detection], {CameraId.SIDE_LEFT: camera}, offsets_ns, line_time_ns
         )
 
-        self.assertEqual(detection.t_ns, 1_000_000 + 500 + EXPOSURE_US * 1000 // 2)
+        row_150_ns = round(150 * line_time_ns)  # the raw row, not the undistorted one
+        self.assertEqual(detection.t_ns, 1_000_000 + 500 + EXPOSURE_US * 1000 // 2 + row_150_ns)
         np.testing.assert_allclose(detection.uv, undistort(camera, [raw_detection.uv])[0])
 
 

@@ -10,7 +10,7 @@ import argparse
 import logging
 import pathlib
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from lib.config import (
     CameraConfig,
@@ -44,7 +44,7 @@ from server.session_frames import (
     shared_time_ns,
 )
 from server.session_frames import undistorted_keypoints as undistorted_keypoints
-from server.sync.sync import projections
+from server.sync.sync import load_line_time_ns, projections
 
 log = logging.getLogger(__name__)
 
@@ -98,6 +98,7 @@ class SessionJudge:
     config: JudgeConfig
     detector: BallDetector
     pose_models: Mapping[CameraId, PoseModel] | None
+    line_time_ns: float = field(default_factory=load_line_time_ns)
 
     def judge_clip(
         self,
@@ -130,7 +131,7 @@ class SessionJudge:
                 done += min(PROGRESS_FRAMES, len(indices) - start)
                 on_progress(done, total)
         detections = ball_detections_on_shared_clock(
-            clip, raw_detections, self.cameras, self.offsets_ns
+            clip, raw_detections, self.cameras, self.offsets_ns, self.line_time_ns
         )
         seen_hit_ns = focus_ns
         # The skeleton is wanted at the contact, so centre on the hit found in the pictures. The
