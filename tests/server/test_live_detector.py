@@ -90,6 +90,17 @@ class TrailTest(unittest.TestCase):
         self.assertTrue(picture[300, 150].any())  # 0 -> 20 ms: drawn
         self.assertFalse(picture[300, 350].any())  # 20 -> 500 ms: a gap, not drawn
 
+    def test_the_trail_bends_through_the_sightings_not_in_straight_lines(self):
+        picture = np.zeros((480, 640, 3), np.uint8)
+        heights = (400.0, 220.0, 160.0, 220.0, 400.0)  # a ball going up and coming down
+        arc = tuple(
+            BallDetection2D(CameraId.SIDE_LEFT, i * 40_000_000, (100.0 + 60 * i, y), 0.9, None)
+            for i, y in enumerate(heights)
+        )
+        draw_ball(picture, Trail(arc, 160_000_000), scale=1.0)
+        self.assertTrue(picture[175, 190].any())  # halfway from the 2nd to the 3rd: on the curve
+        self.assertFalse(picture[190, 190].any())  # where a straight line would cut the corner
+
     def test_a_jump_no_ball_could_make_draws_no_line(self):
         picture = np.zeros((480, 640, 3), np.uint8)
         jump = (sighting(0, 100.0), sighting(20, 600.0))  # 500 px in 20 ms: 25000 px/s
