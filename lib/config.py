@@ -192,6 +192,8 @@ class ServeMachineSettings(JsonRecord):
     max_step_px: float
     held_max_px_s: float
     held_min_frames: int
+    held_wrist_px: float
+    toss_margin_px: float
     held_lost_frames: int
     held_timeout_s: float
     drop_frames: int
@@ -214,6 +216,9 @@ class ServeMachineSettings(JsonRecord):
     strike_jump_px: float
     reversal_min_down_px_s: float
     rebounce_px: float
+    rebounce_m: float
+    floor_share_of_body: float
+    shoulder_to_ankle_m: float
     edge_px: float
     kick_min_px_s: float
     kick_min_fit_gain: float

@@ -1,6 +1,7 @@
 """Draw the detected player's skeleton on the live camera picture used for inference."""
 
 import functools
+import logging
 import threading
 import time
 
@@ -78,3 +79,44 @@ def pose_overlay(side: str):
         return draw_skeleton(picture, points[None], scores[None], kpt_thr=min_joint_confidence)
 
     return draw
+
+
+def server_body(side: str, image):
+    """The server's skeleton in `side`'s latest full-size frame, as the serve state machine's
+    Player (full-frame pixels), from the most recent model run; None until there is one.
+
+    Shares the overlay's model and its SKELETONS_PER_S, fed the same screen-sized picture so
+    the shared skeleton is in one scale. The model loads beside the caller (about 3 s): the
+    live judge never waits for it, and runs without a skeleton if it can't load.
+    """
+    from server.ingest.feeds import small
+    from server.segment.serve_machine import Player
+
+    pose = _loaded_pose(side)
+    if pose is None:
+        return None
+    picture = small(image)
+    found = pose.latest(picture)
+    if found is None:
+        return None
+    points, scores = found
+    scale = image.shape[1] / picture.shape[1]
+    return Player.from_pose(points * scale, scores, pose.settings.skeleton.min_joint_confidence)
+
+
+_loaded: dict[str, CameraPose | None] = {}  # side -> its model; None while loading or if it failed
+
+
+def _loaded_pose(side: str) -> CameraPose | None:
+    """camera_pose(side) once it has loaded; starts loading it beside the caller the first time."""
+    if side not in _loaded:
+        _loaded[side] = None
+
+        def load():
+            try:
+                _loaded[side] = camera_pose(side)
+            except Exception:  # rtmlib or the model missing: judge without a live skeleton
+                logging.getLogger(__name__).exception("live skeleton unavailable on %s", side)
+
+        threading.Thread(target=load, daemon=True).start()
+    return _loaded[side]

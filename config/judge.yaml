@@ -89,6 +89,8 @@ serve_machine:
   max_gap_frames: 5         # velocity is taken across at most this many missed frames (live sees ~1 in 3)
   held_max_px_s: 140        # held: slower than this...
   held_min_frames: 8        # ...for this many sightings
+  held_wrist_px: 140        # ...near a wrist, or above the hips inside the body (with a skeleton)
+  toss_margin_px: 46        # slack round the hips and the body's sides (hackathon: 20 px x2.3)
   held_lost_frames: 23      # held cancels if the ball is unseen this long (a hand hides it)
   held_timeout_s: 10.0
   drop_frames: 3            # dropped: this many sightings falling faster than...
@@ -110,13 +112,16 @@ serve_machine:
   strike_turn_deg: 60       # or turned this much at speed
   strike_jump_px: 70        # or seen again this far from where it was heading after a gap
   reversal_min_down_px_s: 230  # or fell at least this fast after the bounce, then turned up (hit on the way down)
-  rebounce_px: 70           # a turn this close to the first bounce's height is another bounce
+  rebounce_px: 70           # a turn this close to the first bounce's height is another bounce (no skeleton)
+  rebounce_m: 0.2           # with a skeleton: this close in metres (the hackathon's 6 ball radii)
+  floor_share_of_body: 0.15 # with a skeleton: a turn this share of ankle-to-shoulder above the ankles is a bounce
+  shoulder_to_ankle_m: 1.4  # the player's shoulder-to-ankle length, for metres in the picture
   edge_px: 35               # lost this close to the picture's edge after a bounce: hit out of the picture
   kick_min_px_s: 580        # a soft hit: two gravity curves fit the path, velocity changes by this...
   kick_min_fit_gain: 3.0    # ...and fit this many times better than one curve
   kick_min_points: 4        # ...each at least this many sightings
   refine_frames: 4          # the fit may move a triggered contact at most this many frames
-  post_hit_s: 0.25          # struck: sightings this long after the contact confirm it
+  post_hit_s: 0.8           # struck: sightings this long after the contact confirm it (hackathon: 0.8)
   contact_agree_s: 0.07     # both cameras' contacts further apart than this: the umpire decides
   height_window_s: 0.15     # 3D looks for the velocity jump this close to the contact found here
 

@@ -26,7 +26,7 @@ from server.ingest import control
 from server.ingest.feeds import small
 from server.publish.clips import clip_mp4
 from server.publish.live_judge import LiveJudge, session_judge_maker
-from server.publish.live_pose import pose_overlay
+from server.publish.live_pose import pose_overlay, server_body
 from server.publish.store import SERVE_FILE
 from server.publish.verdicts import Verdicts as Verdicts
 
@@ -345,6 +345,7 @@ def make_handler(verdicts: Verdicts, calibration: Calibration, sessions: pathlib
         config,
         sessions,
         verdicts.serves,
+        server_body,
     )
     return Handler
 

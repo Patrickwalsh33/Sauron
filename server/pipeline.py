@@ -5,7 +5,7 @@ camera; stage 8 saves what this returns.
 """
 
 import logging
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 
 import numpy as np
 
@@ -24,7 +24,7 @@ from server.fuse.waist import clip_waist_height_m
 from server.judge.decision_log import log_contact, log_jump, log_track
 from server.judge.judge import foot_on_ground, judge_serve
 from server.publish.store import NANOSECONDS_PER_SECOND, ServeRecord
-from server.segment.serve_machine import ServeSeen, watch_serve
+from server.segment.serve_machine import Player, ServeSeen, watch_serve
 
 log = logging.getLogger(__name__)
 
@@ -84,15 +84,17 @@ def run_serve(
     projections: dict[CameraId, np.ndarray],
     config: JudgeConfig,
     seen_hit_ns: int | None = None,
+    players: Mapping[CameraId, Sequence[tuple[int, Player]]] | None = None,
 ) -> ServeRecord:
     """Return every stage's output for one serve, ending in its verdict.
 
     seen_hit_ns is the hit the live trigger saw in the camera pictures (a bounce, then a strike).
+    players: each camera's 2D skeletons over the serve, (t_ns, Player), for the state machine.
     """
     max_frame_gap_ns = round(config.skeleton.max_frame_gap_s * NANOSECONDS_PER_SECOND)
     track = split_track(detections, projections, config.ball_fit, config.track_split)
     log_track(serve_id, track)
-    seen = watch_serve(detections, config.serve_machine, seen_hit_ns)
+    seen = watch_serve(detections, config.serve_machine, seen_hit_ns, players)
     jump, at_seen_hit = None, None
     if seen.hits:
         window_ns = round(config.serve_machine.height_window_s * NANOSECONDS_PER_SECOND)
