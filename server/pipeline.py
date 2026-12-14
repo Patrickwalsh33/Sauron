@@ -10,7 +10,7 @@ from collections.abc import Mapping, Sequence
 import numpy as np
 
 from lib.config import JudgeConfig
-from lib.contracts import BallDetection2D, CameraId, Contact, Skeleton3D
+from lib.contracts import BallDetection2D, CameraId, Contact, ContactMethod, Skeleton3D
 from server.contact.rule_results import HitDecision
 from server.contact.seen_hit import contact_at_seen_hit
 from server.fuse.skeleton import skeleton_at
@@ -56,7 +56,12 @@ def hit_decision(
             reasons.append(f"UNCERTAIN the cameras put the hit {ms:.0f} ms apart")
             return HitDecision(True, reasons), None
         if at_seen_hit is not None:
-            reasons.append("PASS height measured where the cameras saw the hit")
+            how = (
+                "from one camera (the other lost the ball)"
+                if at_seen_hit.method is ContactMethod.ONE_CAMERA
+                else "where the cameras saw the hit"
+            )
+            reasons.append(f"PASS height measured {how}")
             return HitDecision(True, reasons), at_seen_hit
         reasons.append("UNCERTAIN a camera lost the ball at the hit, so its height is unknown")
         return HitDecision(True, reasons), None

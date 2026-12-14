@@ -24,7 +24,7 @@ from server.detect import live_ball
 from server.detect.live import LiveDetectors
 from server.ingest import control
 from server.ingest.feeds import small
-from server.publish.clips import clip_mp4
+from server.publish.clips import clip_mp4, preview_mp4
 from server.publish.live_judge import LiveJudge, session_judge_maker
 from server.publish.live_pose import pose_overlay, server_body
 from server.publish.store import SERVE_FILE
@@ -39,6 +39,7 @@ HEARTBEAT_S = 15  # a comment line now and then, so a closed screen is noticed a
 
 LIVE = re.compile(r"/cameras/(left|right)/live\.mjpg")
 CLIP = re.compile(r"/serves/([\w-]+)/clip/(left|right)\.mp4")
+PREVIEW = re.compile(r"/serves/([\w-]+)/preview/(left|right)\.mp4")  # while it is judged
 LENS = re.compile(r"/calibration/lens/(left|right)")
 LENS_ACTIONS = {"start", "calibrate", "reset"}
 LIVE_DETECTORS = {"ball": live_ball.start}
@@ -86,6 +87,8 @@ class UmpireHandler(BaseHTTPRequestHandler):
             return self.send_json(self.live_judge.progress())
         if match := CLIP.fullmatch(path):
             return self.clip(*match.groups())
+        if match := PREVIEW.fullmatch(path):
+            return self.preview(*match.groups())
         if path == "/serve-clips":
             return self.send_json(self.serve_clips.snapshot())
         if match := SERVE_CLIP_VIDEO.fullmatch(path):
@@ -220,6 +223,18 @@ class UmpireHandler(BaseHTTPRequestHandler):
             body = clip_mp4(folder, side).read_bytes()
         except (OSError, KeyError, ValueError) as error:  # no frames, or a camera not set up
             log.warning("%s: no %s clip: %s", serve_id, side, error)
+            return self.send_error(404, str(error))
+        return self.send_video(body)
+
+    def preview(self, serve_id, side):
+        """A serve's camera clip while it is being judged, from its saved replay frames."""
+        folder = self.verdicts.serves / serve_id
+        if not (folder / "replay").is_dir():
+            return self.send_error(404)
+        try:
+            body = preview_mp4(folder, side).read_bytes()
+        except (OSError, KeyError, ValueError) as error:
+            log.warning("%s: no %s preview: %s", serve_id, side, error)
             return self.send_error(404, str(error))
         return self.send_video(body)
 

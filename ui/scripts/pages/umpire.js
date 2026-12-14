@@ -41,7 +41,7 @@ function strip(moment) {
     paused: `<a class="ump-go ready" data-action="resume"><b>●</b> Ready</a>`,
     watching: `<a class="ump-quiet" data-action="pause">Cancel</a>`,
     moving: `<a class="ump-quiet" data-action="pause">Cancel</a>`,
-    judging: "",
+    judging: `<a class="ump-quiet" data-action="pause">Discard</a>`,
   }[moment.kind];
   const meter = moment.kind === "judging"
     ? `<div class="ump-progress ${moment.fraction === null ? "unknown" : ""}"><i style="width:${Math.round((moment.fraction ?? 0) * 100)}%"></i></div>`
@@ -91,8 +91,11 @@ export function setReplaySpeed(root, speed) {
   for (const button of root.querySelectorAll("[data-action='replay-speed']")) button.classList.toggle("on", Number(button.dataset.speed) === speed);
 }
 
+/** The serve being judged, played back in the tiles while the judge works. */
+const judgingTiles = (serveId) => SIDES.map((side) => `<div class="ump-tile ${side}">${replayClip(SOURCES.judgingClip(serveId, side), `${sideName(side)} · replay`, `<i class="loading-ring"></i>Making the ${side} replay`, "data-judging")}</div>`).join("");
+
 /** A recorded clip that plays by itself, round and round. */
-const replayClip = (source, label, waitingFor) => `<figure class="feed"><video src="${source}" autoplay muted loop playsinline data-media data-replay></video>
+const replayClip = (source, label, waitingFor, extra = "") => `<figure class="feed"><video src="${source}" autoplay muted loop playsinline data-media data-replay ${extra}></video>
   <p class="waiting">${waitingFor}</p><span class="tag"><i class="dot"></i>${label}</span></figure>`;
 
 /** routes: #call (and #live) the live screen, #replay/both/<serve id> a replay in the same place. */
@@ -105,6 +108,6 @@ export function render(state) {
   const serveText = shown ? `Serve ${shown.number} · ${serveLabel(shown.serveNumber)}` : `Serve ${state.serves.length + 1} · ${serveLabel(state.serveNumber)}`;
   const body = replaying ? replayView(state, replaying)
     : state.route === "replay" ? `<p class="ump-missing">That serve is not on this screen · <a href="#call">back to live</a></p>`
-    : `${liveTiles(state)}${strip(moment)}${card ? verdictCard(card) : ""}`;
+    : `${moment.kind === "judging" && state.judgingId ? judgingTiles(state.judgingId) : liveTiles(state)}${strip(moment)}${card ? verdictCard(card) : ""}`;
   return `<main class="umpire-page" data-moment="${replaying ? "replay" : card ? "verdict" : moment.kind}">${topBar(state, serveText)}${body}</main>`;
 }

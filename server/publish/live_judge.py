@@ -58,6 +58,7 @@ class LiveJudge:
         self.stage = "off"  # off -> watching -> ball moving -> judging -> off, for the screens
         self.serve: LiveServe | None = None
         self.judged = (0, 0)  # frames judged, frames to judge
+        self.judging_id: str | None = None  # the serve being judged, once its replay is saved
         self.lock = threading.Lock()
 
     def progress(self) -> dict:
@@ -72,6 +73,7 @@ class LiveJudge:
             "ball": ball,  # the serve state machine: idle, held, dropped, bounced, struck
             "judged": judged,  # frames, while judging
             "to_judge": to_judge,
+            "serve_id": self.judging_id,  # its replay plays while it is judged
         }
 
     def arm(self) -> None:
@@ -83,7 +85,7 @@ class LiveJudge:
         threading.Thread(target=self.watch_one_serve, daemon=True).start()
 
     def disarm(self) -> None:
-        """Stop watching; a serve not yet over is not judged."""
+        """Stop watching; a serve not yet over is not judged, and one being judged is discarded."""
         self.is_armed = False
 
     def watch_one_serve(self) -> None:
@@ -106,11 +108,14 @@ class LiveJudge:
                     self.judge(serve, folder)
                 finally:
                     ball.paused = False
+        except DiscardedError:
+            log.info("%s: discarded while judging", folder.name)
+            shutil.rmtree(self.serves / folder.name, ignore_errors=True)
         except Exception:  # a failed judgement must not leave Ready stuck on
             log.exception("judging failed")
         finally:
             shutil.rmtree(folder, ignore_errors=True)  # only the verdict and replay clip stay
-            self.is_armed, self.stage = False, "off"
+            self.is_armed, self.stage, self.judging_id = False, "off", None
 
     def follow_ball(self, serve: LiveServe) -> bool:
         """Feed live sightings to `serve`; True once it is over, False if Ready was cancelled."""
@@ -149,14 +154,19 @@ class LiveJudge:
         # The replay clip first: it holds just the window (from the keyframe before), so only
         # that is decoded, not everything recorded since Ready.
         save_replay_clip(folder, self.serves / serve_id / "replay", window)
+        self.judging_id = serve_id
         clip = next(serve_clips(frames_from(self.serves / serve_id / "replay"), [window]))
         focus_ns = serve.hit.t_ns + offsets_ns[serve.hit.camera_id]
         self.judged = (0, len(clip))
 
         def on_progress(done, total):
             self.judged = (done, total)
+            if not self.is_armed:
+                raise DiscardedError
 
         record = self.make_judge(offsets_ns).judge_clip(serve_id, clip, focus_ns, on_progress)
+        if not self.is_armed:
+            raise DiscardedError
         offsets = {str(camera_id): offset for camera_id, offset in offsets_ns.items()}
         (self.serves / serve_id / OFFSETS_FILE).write_text(json.dumps(offsets))  # for the clips
         (self.serves / serve_id / LIVE_HIT_FILE).write_text(json.dumps({"t_ns": focus_ns}))
@@ -169,6 +179,10 @@ class LiveJudge:
         log.info("%s: %s (%s)", serve_id, record.verdict.result, found)
         for reason in record.verdict.reasons:
             log.info("%s:   %s", serve_id, reason)
+
+
+class DiscardedError(Exception):
+    """The umpire discarded the serve while it was being judged."""
 
 
 def make_clips(serve_folder: pathlib.Path) -> None:

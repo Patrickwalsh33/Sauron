@@ -48,3 +48,13 @@ test("a replay plays both cameras' clips in the tiles", () => {
   assert.ok(both.includes('href="#call"'));
 });
 
+
+test("while judging, the serve replays in the tiles and can be discarded", async () => {
+  const { render } = await import("../scripts/pages/umpire.js");
+  const base = { route: "call", isLinked: true, isWatching: true, serves: [], dismissed: null, nowS: 0, overlays: [], replaySpeed: 1 };
+  const page = render({ ...base, watchStage: "judging", judgingId: "live_1" });
+  assert.ok(page.includes("/serves/live_1/preview/left.mp4"));
+  assert.ok(page.includes("/serves/live_1/preview/right.mp4"));
+  assert.ok(page.includes(">Discard<"));
+  assert.ok(!render({ ...base, watchStage: "judging", judgingId: null }).includes("preview")); // replay not saved yet
+});

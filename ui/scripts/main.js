@@ -31,7 +31,7 @@ function currentState() {
   const [route, side, serveId] = location.hash.slice(1).split("/").map(decodeURIComponent);
   return {
     route: Object.hasOwn(PAGES, route) ? route : "welcome", side: side || "left", serveId,
-    isLinked: app.link === "connected", isWatching: app.watching !== false, watchStage: app.watchStage, sightings: app.sightings, ball: app.ball, judged: app.judged, toJudge: app.toJudge, dismissed: loadDismissed(), serves: loadServes(), serveNumber: loadServeNumber(), overlays: loadOverlays(), replaySpeed: loadReplaySpeed(),
+    isLinked: app.link === "connected", isWatching: app.watching !== false, watchStage: app.watchStage, sightings: app.sightings, ball: app.ball, judged: app.judged, toJudge: app.toJudge, judgingId: app.judgingId, dismissed: loadDismissed(), serves: loadServes(), serveNumber: loadServeNumber(), overlays: loadOverlays(), replaySpeed: loadReplaySpeed(),
     status: app.status, serverPingMs: app.serverPingMs, calibration: app.calibration, progress: setupProgress(app.status, app.calibration),
     nowS: Date.now() / 1000,
   };
@@ -40,6 +40,7 @@ function currentState() {
 function draw() {
   const state = currentState();
   const playing = playingFeeds();
+  const clips = playingClips();
   document.body.dataset.page = state.route;
   page.innerHTML = PAGES[state.route].render(state);
   document.body.dataset.scene = page.querySelector("[data-scene]")?.dataset.scene ?? ""; // tints the sky for each call moment
@@ -48,6 +49,7 @@ function draw() {
   watchFeeds(page);
   umpire.setReplaySpeed(page, state.replaySpeed);
   keepPlaying(playing);
+  keepClips(clips);
   drawModels(page).finally(() => startStreams(page));
 }
 
@@ -63,6 +65,16 @@ function startStreams(root) {
  * server's overlay, and the skeleton overlay loads its pose model again on every connection. */
 const playingFeeds = () => new Map([...page.querySelectorAll("img[data-stream]")]
   .filter((stream) => stream.getAttribute("src") === stream.dataset.stream).map((stream) => [stream.dataset.stream, stream.closest(".feed")]));
+
+/** The judging replay clips now playing, by source: a redraw (each progress tick) must not restart them. */
+const playingClips = () => new Map([...page.querySelectorAll("video[data-judging]")].map((video) => [video.getAttribute("src"), video.closest(".feed")]));
+
+function keepClips(playing) {
+  for (const video of page.querySelectorAll("video[data-judging]")) {
+    const feed = playing.get(video.getAttribute("src"));
+    if (feed) video.closest(".feed").replaceWith(feed);
+  }
+}
 
 /** Put each still-playing picture back in place of the new copy of its feed, and close the rest:
  * Chrome keeps a removed picture's stream open until memory clean-up, and each holds one of six. */
@@ -169,7 +181,7 @@ async function refreshReadings() {
   const [[status, serverPingMs], calibration, recording] = await Promise.all([timedStatus, fetchJson(SOURCES.calibration), fetchJson(SOURCES.watching)]);
   const watching = recording?.watching ?? null; // null until the server says: today it always records
   const changed = JSON.stringify([status, calibration]) !== JSON.stringify([app.status, app.calibration]);
-  const progress = { watchStage: recording?.stage ?? null, sightings: recording?.sightings ?? 0, ball: recording?.ball ?? null, judged: recording?.judged ?? 0, toJudge: recording?.to_judge ?? 0 };
+  const progress = { watchStage: recording?.stage ?? null, sightings: recording?.sightings ?? 0, ball: recording?.ball ?? null, judged: recording?.judged ?? 0, toJudge: recording?.to_judge ?? 0, judgingId: recording?.serve_id ?? null };
   const watchingChanged = watching !== app.watching || Object.entries(progress).some(([key, value]) => app[key] !== value);
   const camerasChanged = JSON.stringify(status?.cameras && Object.keys(status.cameras).map((side) => status.cameras[side]?.fps > 0))
     !== JSON.stringify(app.status?.cameras && Object.keys(app.status.cameras).map((side) => app.status.cameras[side]?.fps > 0));

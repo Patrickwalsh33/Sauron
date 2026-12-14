@@ -24,6 +24,7 @@ export const SOURCES = Object.freeze({
   serveClipVideo: (name, side) => `/serve-clips/${encodeURIComponent(name)}/${side}.mp4`,
   serveClipLabel: (name) => `/serve-clips/${encodeURIComponent(name)}/label`, // POST {label: LEGAL | FAULT | NOT_A_SERVE, note}
   cameraClip: (serveId, side) => `/serves/${encodeURIComponent(serveId)}/clip/${side}.mp4`,
+  judgingClip: (serveId, side) => `/serves/${encodeURIComponent(serveId)}/preview/${side}.mp4`,
 });
 
 /** GET a JSON endpoint; null when it does not exist yet, fails or is unreachable. */
