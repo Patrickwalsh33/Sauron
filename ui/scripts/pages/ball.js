@@ -1,5 +1,5 @@
 // Setup · Ball: record 30 s from one camera (or upload a video), then click the ball in the number of its frames
-// the umpire picks. #ball/train is the Train on Colab view (pages/ballTraining.js).
+// the umpire picks. #ball/train is the Train view (pages/ballTraining.js).
 // The server keeps the clip, its whole video and the saved labels (server/calib/ball_labels.py); they train the ball detector.
 import { SOURCES, fetchJson } from "../sources.js";
 import { backButton, metric, sideName, sideSwitch, stepRail } from "./parts.js";
@@ -71,7 +71,7 @@ function recordPanel(page) {
   const lastClip = page.server?.clip ? `${Object.keys(page.labels).length} of ${page.server.frames} labelled` : "";
   const actions = `${backButton(BACK[page.side])}${lastClip ? button("back-to-labels", `Continue last clip · ${lastClip}`, { enabled: !recording }) : ""}
     <label class="button ${recording ? "disabled" : ""}">Upload video<input type="file" accept="video/*" hidden data-upload></label>
-    ${button("record", "Record 30 s", { primary: true, enabled: !recording && !page.busy })}<a class="button" href="#ball/train">Train on Colab</a>${nextLink(page.side, false)}`;
+    ${button("record", "Record 30 s", { primary: true, enabled: !recording && !page.busy })}<a class="button" href="#ball/train">Train</a>${nextLink(page.side, false)}`;
   const options = FRAME_CHOICES.map((count) => `<option ${count === page.framesToLabel ? "selected" : ""}>${count}</option>`).join("");
   return `<div class="feedback six"><div class="instruction">${page.busy ? "Reading the video…" : words}${toastHtml(page)}</div>
     <label class="frames-choice">Frames to label<select data-frames ${recording ? "disabled" : ""}>${options}</select><small>spread evenly over the video</small></label>
@@ -81,7 +81,7 @@ function recordPanel(page) {
 
 function labelPanel(page) {
   const { done, ball, none } = counts(page), frames = page.server.frames, finished = done >= frames;
-  const instruction = finished && !page.unsaved ? `Every frame labelled and saved. <a class="button primary" href="#ball/train">Train on Colab ›</a>`
+  const instruction = finished && !page.unsaved ? `Every frame labelled and saved. <a class="button primary" href="#ball/train">Train ›</a>`
     : finished ? "Every frame labelled. Press <b>Save</b>"
     : "<b>Circle</b>: press on the ball's left edge, drag to its right edge.<br><b>X</b>: ball partly hidden? Click its centre.<br>Not in the picture? Press <b>No ball</b>";
   return `<div class="feedback six"><div class="instruction">${instruction}${toastHtml(page)}</div>

@@ -69,6 +69,13 @@
 .colab-cell span { font: 600 11px var(--font-text); letter-spacing: 0.14em; text-transform: uppercase; color: var(--chalk-soft); }
 .colab-cell pre { margin: 0; white-space: pre-wrap; word-break: break-all; font: 13px/1.45 ui-monospace, Menlo, monospace; }
 .colab-cell .button { cursor: pointer; }
+.training-ways { display: grid; grid-template-columns: 1.4fr 1fr; gap: 28px; margin-top: 18px; }
+.training-way { padding: 18px 20px; border-radius: 16px; background: var(--glass); border: 1px solid var(--chalk-line); }
+.training-way h2 { margin: 0 0 6px; font: 600 22px var(--font-text); } .training-way h2 small { margin-left: 10px; font-size: 13px; font-weight: 500; color: var(--chalk-soft); }
+.training-way .instruction { font-size: 15px; } .training-way .instruction b { white-space: normal; }
+.local-actions { display: flex; align-items: center; gap: 14px; margin: 16px 0 0; } .local-actions .button { cursor: pointer; }
+.local-state { font: 600 15px var(--font-text); } .local-state.done { color: var(--volt); } .local-state.failed { color: var(--fault); }
+.local-output { margin: 12px 0 0; padding: 10px 12px; max-height: 260px; overflow-y: auto; border-radius: 12px; background: rgb(11 31 92 / 0.55); white-space: pre-wrap; font: 12px/1.45 ui-monospace, Menlo, monospace; }
 .board-banner { position: relative; overflow: hidden; display: flex; gap: 12px; align-items: center; margin-top: 14px; padding: 12px 14px; border-radius: 12px; background: rgb(255 255 255 / 0.1); font-size: 15px; }
 .board-banner span { position: relative; z-index: 1; } .instruction .board-banner b { display: block; padding: 0; background: none; font-size: 18px; }
 .board-banner i { position: relative; z-index: 1; flex: none; width: 14px; height: 14px; border-radius: 50%; background: var(--chalk-soft); }

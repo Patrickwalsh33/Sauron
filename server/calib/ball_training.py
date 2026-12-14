@@ -6,7 +6,11 @@ that room without forgetting what it learnt before.
 """
 
 import io
+import os
 import pathlib
+import subprocess
+import sys
+import threading
 import time
 import zipfile
 from dataclasses import dataclass
@@ -86,3 +90,48 @@ def training_summary(clips: list[TrainingClip]) -> dict:
         "cells": colab_cells(clips, today) if clips else [],
         "ready": bool(clips) and TRAINING_SCRIPT.is_file() and LIVE_MODEL.is_file(),
     }
+
+
+class LocalTraining:
+    """The same fine-tune on this computer, for when Colab is not wanted: slower, and heavy on the
+    battery, so the screen asks first. Checkpoints land in data/models/ beside the live model,
+    which is left alone."""
+
+    OUTPUT_LINES = 14
+
+    def __init__(self):
+        self.state, self.lines, self.process = "idle", [], None
+
+    def start(self, clips: list[TrainingClip]) -> None:
+        """Begin training in the background unless it is already running."""
+        if self.state != "running" and clips:
+            self.state, self.lines = "running", []
+            threading.Thread(target=self._run, args=(clips,), daemon=True).start()
+
+    def stop(self) -> None:
+        """End a run part way; the epochs already saved stay."""
+        if self.process and self.state == "running":
+            self.process.terminate()
+
+    def _run(self, clips: list[TrainingClip]) -> None:
+        out = LIVE_MODEL.parent / output_name(time.strftime("%Y%m%d"))
+        pairs = [str(path) for clip in clips for path in (clip.video, clip.labels)]
+        command = [sys.executable, str(TRAINING_SCRIPT), str(out), *pairs]
+        command += ["--start", str(LIVE_MODEL), "--epochs", str(EPOCHS)]
+        self.process = subprocess.Popen(
+            command,
+            cwd=ROOT,
+            env={**os.environ, "PYTHONPATH": str(ROOT)},
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+        )
+        for line in self.process.stdout:
+            if "objc[" not in line:  # the harmless OpenCV/PyAV warning
+                self.lines = [*self.lines, line.rstrip()][-self.OUTPUT_LINES :]
+        returncode = self.process.wait()
+        self.state = "done" if returncode == 0 else "stopped" if returncode < 0 else "failed"
+
+    def snapshot(self) -> dict:
+        """The run's state (idle, running, done, stopped, failed) and its latest output."""
+        return {"state": self.state, "output": "\n".join(self.lines)}

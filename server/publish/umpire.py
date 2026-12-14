@@ -58,6 +58,7 @@ class UmpireHandler(BaseHTTPRequestHandler):
     detectors: LiveDetectors
     live_judge: LiveJudge
     labelling: BallLabelling
+    local_training: ball_training.LocalTraining
 
     def do_GET(self):
         path = self.path.split("?", 1)[0]
@@ -68,7 +69,8 @@ class UmpireHandler(BaseHTTPRequestHandler):
         if match := BALL_LABELS.fullmatch(path):
             return self.send_json(self.labelling.snapshot(match[1]))
         if path == "/calibration/ball/training":
-            return self.send_json(ball_training.training_summary(self.labelling.training_clips()))
+            summary = ball_training.training_summary(self.labelling.training_clips())
+            return self.send_json({**summary, "local": self.local_training.snapshot()})
         if path == "/calibration/ball/training.zip":
             return self.training_zip()
         if match := BALL_FRAME.fullmatch(path):
@@ -90,6 +92,12 @@ class UmpireHandler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         path = self.path.split("?", 1)[0]
+        if path == "/calibration/ball/training/local":  # the screen warns about the battery first
+            self.local_training.start(self.labelling.training_clips())
+            return self.send_json(self.local_training.snapshot())
+        if path == "/calibration/ball/training/stop":
+            self.local_training.stop()
+            return self.send_json(self.local_training.snapshot())
         if match := BALL_ACTION.fullmatch(path):  # before the JSON: an upload is a video
             return self.ball_action(*match.groups())
         try:
@@ -328,6 +336,7 @@ def make_handler(verdicts: Verdicts, calibration: Calibration, sessions: pathlib
     Handler.calibration = calibration
     Handler.detectors = LiveDetectors(calibration.feeds, LIVE_DETECTORS)
     Handler.labelling = BallLabelling(calibration.feeds)
+    Handler.local_training = ball_training.LocalTraining()
     config = load_judge_config()
     Handler.live_judge = LiveJudge(
         calibration.feeds,
