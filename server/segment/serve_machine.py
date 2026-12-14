@@ -564,7 +564,9 @@ class ServeMachine:
         self.go(State.DROPPED)
 
     def bounced_at(self, sighting: Sighting, inferred: bool, v: float | None):
-        if self.bounce is None and v is not None:
+        if v is not None and (self.bounce_v is None or v > self.bounce_v):
+            # The floor is the lowest bounce seen: a false first "bounce" in the hand (one frame
+            # after the drop) made the real hit, below it, read as another bounce (serve 79).
             self.bounce_v = v
         self.bounce, self.bounce_inferred = sighting, inferred
         self.fell_after_bounce = 0.0

@@ -205,6 +205,17 @@ class ServeMachineTest(unittest.TestCase):
         hits.append(machine.finish(1_000_000_000 + rows[-1][0]))
         self.assertEqual([hit for hit in hits if hit is not None], [])
 
+    def test_a_false_bounce_in_the_hand_does_not_hide_the_hit(self):
+        # Serve 79 (live_20261214_155924): a wobble one frame after the drop was called the
+        # bounce, at hand height; the real hit, below that, then read as another bounce.
+        recorded = json.loads((PATHS / "false_bounce_in_the_hand.json").read_text())
+        machine = ServeMachine(load_judge_config().serve_machine)
+        rows = recorded["sightings_t_ns_u_v"]
+        hits = [machine.update(1_000_000_000 + t_ns, (u, v)) for t_ns, u, v in rows]
+        hits = [hit for hit in [*hits, machine.finish(1_000_000_000 + rows[-1][0])] if hit]
+        live_ns = 1_000_000_000 + recorded["live_hit_t_ns"]
+        self.assertTrue(any(abs(hit.contact_t_ns - live_ns) < 150_000_000 for hit in hits), hits)
+
     def test_a_dribble_is_not_a_serve(self):
         sim = Sim().hold(20).bounce_then_rise_to(760)
         sim.du = sim.dv = 0.0
