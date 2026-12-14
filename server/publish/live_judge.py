@@ -27,6 +27,7 @@ log = logging.getLogger(__name__)
 
 POLL_S = 0.01  # WASB finds a ball every ~85 ms per camera; look more often than that
 SIGHTINGS_FILE = "moving_ball.json"  # not .jsonl: replay reads every .jsonl as a camera
+LIVE_HIT_FILE = "live_hit.json"  # the hit the live trigger saw, shared clock: rejudge uses it
 
 
 class LiveJudge:
@@ -56,11 +57,13 @@ class LiveJudge:
     def progress(self) -> dict:
         """What the umpire screen shows while Ready is on: the stage, and moving-ball sightings."""
         sightings = len(self.serve.moving) if self.serve and self.is_armed else 0
+        ball = str(self.serve.ball_state()) if self.serve and self.is_armed else None
         judged, to_judge = self.judged
         return {
             "watching": self.is_armed,
             "stage": self.stage,
             "sightings": sightings,
+            "ball": ball,  # the serve state machine: idle, held, dropped, bounced, struck
             "judged": judged,  # frames, while judging
             "to_judge": to_judge,
         }
@@ -80,7 +83,7 @@ class LiveJudge:
     def watch_one_serve(self) -> None:
         """Record until the serve is over or Ready is cancelled; then judge what was recorded."""
         folder = self.sessions / f"live_{datetime.now():%Y%m%d_%H%M%S}"
-        serve = self.serve = LiveServe(self.config.live_serve)
+        serve = self.serve = LiveServe(self.config.live_serve, self.config.serve_machine)
         threading.Thread(target=self.make_judge, args=({},), daemon=True).start()  # load models now
         self.feeds.start_recording(folder)
         try:
@@ -144,6 +147,7 @@ class LiveJudge:
         record = self.make_judge(offsets_ns).judge_clip(serve_id, clip, focus_ns, on_progress)
         offsets = {str(camera_id): offset for camera_id, offset in offsets_ns.items()}
         (self.serves / serve_id / OFFSETS_FILE).write_text(json.dumps(offsets))  # for the clips
+        (self.serves / serve_id / LIVE_HIT_FILE).write_text(json.dumps({"t_ns": focus_ns}))
         save_serve(record, self.serves / serve_id)  # last: the screens show it once it exists
         # Both camera clips now, while the umpire reads the verdict, so Replay opens at once.
         threading.Thread(target=make_clips, args=(self.serves / serve_id,), daemon=True).start()

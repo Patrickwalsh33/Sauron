@@ -14,7 +14,7 @@ replay = ["pillow>=10"]
 # The server's models (stage 4 pose: rtmlib; ball: WASB on torch), for the live skeleton and
 # ball overlays. `uv sync` installs them by default; CI (pip install -e ".[dev]") and the Pis
 # (pip install --no-deps) skip them.
-models = ["rtmlib>=0.0.13", "onnxruntime>=1.18", "torch>=2"]
+models = ["rtmlib>=0.0.13", "onnxruntime>=1.18", "onnx>=1.16", "torch>=2"]
 
 [tool.uv]
 default-groups = ["models"]

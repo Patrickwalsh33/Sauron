@@ -1,9 +1,9 @@
 """Stage 4 ball, WASB: a network that looks at 3 frames in a row and marks the ball in each.
 
-Only the middle frame's mark is kept: the fine-tuned network blurs the 3 together, so it marks
-the first frame up to a frame's travel ahead of the ball and the last one behind it. Live, that
-is one true sighting every 3rd frame (65 ms at 46 fps); the judge slides the 3 frames on one at a
-time instead, for a true sighting on every frame at 3 times the cost.
+The fine-tuned network blurs the 3 together, so it marks the first frame up to a frame's travel
+ahead of the ball and the last one behind it. The judge slides the 3 frames on one at a time and
+keeps only the middle mark, true on every frame at 3 times the cost; live keeps all 3 marks.
+Live runs on Apple's Neural Engine where there is one (NeuralEngineWasb), leaving the GPU free.
 
 Each frame is scaled (aspect kept, padded) to 512x288, the network gives one heatmap per frame,
 and the ball is the weighted centre of the strongest blob above the score threshold.
@@ -13,6 +13,7 @@ import collections
 
 import cv2
 import numpy as np
+import onnxruntime
 import torch
 
 from lib.config import CONFIG_DIR
@@ -130,7 +131,8 @@ class WasbBallDetector:
         self.is_every_frame = is_every_frame  # slide on one frame at a time, not 3
         self.min_score = min_score
         self.device = device
-        self.dtype = next(network.parameters()).dtype  # float16 when the network was halved
+        # float16 when the network was halved
+        self.dtype = getattr(network, "dtype", None) or next(network.parameters()).dtype
         self.still_spots = StillSpots()
 
     def heatmaps(self, images: list[np.ndarray], transform: np.ndarray) -> np.ndarray:
@@ -145,13 +147,23 @@ class WasbBallDetector:
         height_px, width_px = frames[0].image.shape[:2]
         transform = input_transform(width_px, height_px)
         detections: list[BallDetection2D | None] = [None] * len(frames)
-        starts = range(len(frames) - 2) if self.is_every_frame else window_starts(len(frames))
-        for start in starts:
+        if self.is_every_frame:  # judging: each frame centred in its own 3, the most accurate
+            for start in range(len(frames) - 2):
+                group = frames[start : start + FRAMES_IN]
+                heatmap = self.heatmaps([each.image for each in group], transform)[MIDDLE]
+                detections[start + MIDDLE] = detection_from_heatmap(
+                    group[MIDDLE], heatmap, transform, self.min_score, self.still_spots
+                )
+            return detections
+        # Live: all 3 of each run. The outer two sit a few px off, but live needs the sightings:
+        # with only the middle one it got ~5 a second, too few to see a drop (2026-12-13).
+        for start in window_starts(len(frames)):
             group = frames[start : start + FRAMES_IN]
-            heatmap = self.heatmaps([each.image for each in group], transform)[MIDDLE]
-            detections[start + MIDDLE] = detection_from_heatmap(
-                group[MIDDLE], heatmap, transform, self.min_score, self.still_spots
-            )
+            heatmaps = self.heatmaps([each.image for each in group], transform)
+            for offset, (frame, heatmap) in enumerate(zip(group, heatmaps, strict=True)):
+                detections[start + offset] = detection_from_heatmap(
+                    frame, heatmap, transform, self.min_score, self.still_spots
+                )
         return detections
 
     def detect(self, frames: list[Frame]) -> list[BallDetection2D | None]:
@@ -167,10 +179,50 @@ class WasbBallDetector:
         return detections
 
 
+class NeuralEngineWasb:
+    """The network as a 16-bit Core ML model on Apple's Neural Engine: on an M2, 13 ms for 3
+    frames against 53 ms on the GPU, heatmaps within 0.002. On the GPU, live detection on both
+    cameras took all of it and Chrome stuttered drawing them (2026-12-13).
+
+    Exported next to the weights the first time (needs the onnx package), again when they change.
+    """
+
+    dtype = torch.float16
+
+    def __init__(self, network: WasbNetwork):
+        path = FINETUNED_WEIGHTS.with_suffix(".fp16.onnx")
+        if not path.exists() or path.stat().st_mtime < FINETUNED_WEIGHTS.stat().st_mtime:
+            shape = (1, 3 * FRAMES_IN, INPUT_HEIGHT_PX, INPUT_WIDTH_PX)
+            torch.onnx.export(
+                network.half(),
+                torch.zeros(shape, dtype=torch.float16),
+                str(path),
+                input_names=["frames"],
+                output_names=["heatmaps"],
+                opset_version=17,
+                dynamo=False,
+            )
+        # 16 bit is what lets Core ML use the Neural Engine: a 32-bit model ran on the CPU.
+        units = {"MLComputeUnits": "CPUAndNeuralEngine", "ModelFormat": "MLProgram"}
+        providers = [("CoreMLExecutionProvider", units)]
+        self.session = onnxruntime.InferenceSession(str(path), providers=providers)
+
+    def __call__(self, inputs: torch.Tensor) -> torch.Tensor:
+        return torch.from_numpy(self.session.run(None, {"frames": inputs.numpy()})[0])
+
+
+def has_neural_engine() -> bool:
+    return "CoreMLExecutionProvider" in onnxruntime.get_available_providers()
+
+
 def finetuned_detector(device: str, is_every_frame: bool = False) -> WasbBallDetector:
-    """WASB with the weights fine-tuned on our clips; half precision on a GPU (2x faster)."""
+    """WASB with the weights fine-tuned on our clips; half precision on a GPU (2x faster).
+    device "neural_engine" runs it as NeuralEngineWasb."""
     if not FINETUNED_WEIGHTS.exists():  # data/ is not in git: each machine downloads them once
         raise FileNotFoundError(f"WASB weights not found at {FINETUNED_WEIGHTS}")
+    if device == "neural_engine":
+        network = NeuralEngineWasb(load_wasb_network(str(FINETUNED_WEIGHTS), "cpu"))
+        return WasbBallDetector(network, MIN_SCORE, "cpu", is_every_frame)
     network = load_wasb_network(str(FINETUNED_WEIGHTS), device)
     if device != "cpu":  # scores move < 0.03
         network = network.half()

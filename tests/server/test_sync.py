@@ -2,6 +2,7 @@
 
 import pathlib
 import unittest
+from dataclasses import replace
 
 import numpy as np
 
@@ -120,6 +121,11 @@ class FlashTest(unittest.TestCase):
 class GeometryTest(unittest.TestCase):
     def test_undistort_matches_pinhole_out_to_the_corners(self):
         lens = CameraConfig.from_dict(read_yaml(CONFIG_DIR / "cameras" / "side_right.yaml"))
+        # The real lens, at the planned pose: the points below are laid out in front of it.
+        planned = planned_camera(CameraId.SIDE_RIGHT)
+        lens = replace(
+            lens, rotation_matrix=planned.rotation_matrix, translation_m=planned.translation_m
+        )
         rng = np.random.default_rng(1)
         world = np.column_stack([rng.uniform(-4, 4, 200), rng.uniform(0.5, 9, 200), np.zeros(200)])
         raw = project(lens, world)

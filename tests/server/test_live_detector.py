@@ -74,6 +74,11 @@ class TrailTest(unittest.TestCase):
             [each.t_ns // 1_000_000 for each in trail], [40, 780]
         )  # 0 ms is over 0.75 s old; 40 ms not added twice
 
+    def test_a_camera_whose_clock_restarted_starts_a_new_trail(self):
+        trail = grown([], [sighting(5000, 100.0)], now_ns=5_000_000_000)
+        trail = grown(trail, [sighting(10, 140.0)], now_ns=10_000_000)  # its Pi rebooted
+        self.assertEqual([each.t_ns // 1_000_000 for each in trail], [10])
+
     def test_a_fast_ball_is_red_a_slow_one_blue(self):
         self.assertEqual(speed_colour(10_000.0), (0, 0, 255))
         self.assertEqual(speed_colour(0.0), (255, 0, 0))
@@ -84,6 +89,17 @@ class TrailTest(unittest.TestCase):
         draw_ball(picture, Trail(moving, 500_000_000), scale=1.0)
         self.assertTrue(picture[300, 150].any())  # 0 -> 20 ms: drawn
         self.assertFalse(picture[300, 350].any())  # 20 -> 500 ms: a gap, not drawn
+
+    def test_the_trail_bends_through_the_sightings_not_in_straight_lines(self):
+        picture = np.zeros((480, 640, 3), np.uint8)
+        heights = (400.0, 220.0, 160.0, 220.0, 400.0)  # a ball going up and coming down
+        arc = tuple(
+            BallDetection2D(CameraId.SIDE_LEFT, i * 40_000_000, (100.0 + 60 * i, y), 0.9, None)
+            for i, y in enumerate(heights)
+        )
+        draw_ball(picture, Trail(arc, 160_000_000), scale=1.0)
+        self.assertTrue(picture[175, 190].any())  # halfway from the 2nd to the 3rd: on the curve
+        self.assertFalse(picture[190, 190].any())  # where a straight line would cut the corner
 
     def test_a_jump_no_ball_could_make_draws_no_line(self):
         picture = np.zeros((480, 640, 3), np.uint8)

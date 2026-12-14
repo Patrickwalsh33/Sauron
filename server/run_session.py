@@ -118,7 +118,7 @@ class SessionJudge:
         )
         seen_hit_ns = focus_ns
         if focus_ns is None:
-            focus_ns = strike_time_ns(detections, camera_projections, self.config)
+            focus_ns = strike_time_ns(detections, self.config)
         pose_frames = self.frames_near(clip, focus_ns)
         log_sightings(serve_id, clip, detections, len(pose_frames))
         total = len(clip) + (len(pose_frames) if self.pose_models else 0)

@@ -1,7 +1,7 @@
 // The umpire screen: both cameras live in the middle, so the umpire always sees the court is in view,
 // one strip below that follows the serve (Ready → Watching → Ball in play → Judging), and the verdict on a
 // card over the cameras until the umpire puts it away. Replay plays in the same tiles (#replay/<both|3d>/<id>).
-import { describeCall, needleDegrees, serveLabel, umpireMoment, verdictOnScreen, waistText } from "../call.js";
+import { ballSteps, describeCall, needleDegrees, serveLabel, umpireMoment, verdictOnScreen, waistText } from "../call.js";
 import { SIDES } from "../checks.js";
 import { SOURCES } from "../sources.js";
 import { cameraFeed, escapeHtml, gauge, sideName, triangulating } from "./parts.js";
@@ -35,7 +35,13 @@ function liveTiles(state) {
 }
 
 /** The strip under the cameras: what is happening now, and the one thing to press. */
-function strip(moment) {
+/** Where the serve has got, as the server's state machine sees it: Held, Dropped, Bounced, Hit. */
+function ballTrack(ball) {
+  const steps = ballSteps(ball).map(({ state, label, step }) => `<li class="${step}" data-ball="${state}">${label}</li>`);
+  return `<ol class="ump-ball" aria-label="The ball">${steps.join("")}</ol>`;
+}
+
+function strip(moment, ball) {
   const button = {
     off: `<a class="ump-go" data-action="reconnect">↻ Reconnect</a>`,
     paused: `<a class="ump-go ready" data-action="resume"><b>●</b> Ready</a>`,
@@ -45,7 +51,7 @@ function strip(moment) {
   }[moment.kind];
   const meter = moment.kind === "judging"
     ? `<div class="ump-progress ${moment.fraction === null ? "unknown" : ""}"><i style="width:${Math.round((moment.fraction ?? 0) * 100)}%"></i></div>`
-    : moment.kind === "watching" || moment.kind === "moving" ? `<div class="ump-pulse" aria-hidden="true"><i></i><i></i><i></i></div>` : "";
+    : moment.kind === "watching" || moment.kind === "moving" ? ballTrack(ball) : "";
   return `<section class="ump-strip"><div class="ump-now"><h1>${moment.word}</h1><p>${escapeHtml(moment.detail)}</p></div>${meter}${button}</section>`;
 }
 
@@ -118,6 +124,6 @@ export function render(state) {
   const serveText = shown ? `Serve ${shown.number} · ${serveLabel(shown.serveNumber)}` : `Serve ${state.serves.length + 1} · ${serveLabel(state.serveNumber)}`;
   const body = replaying ? replayView(state, replaying)
     : state.route === "replay" ? `<p class="ump-missing">That serve is not on this screen · <a href="#call">back to live</a></p>`
-    : `${liveTiles(state)}${strip(moment)}${card ? verdictCard(card) : ""}`;
+    : `${liveTiles(state)}${strip(moment, state.ball)}${card ? verdictCard(card) : ""}`;
   return `<main class="umpire-page" data-moment="${replaying ? "replay" : card ? "verdict" : moment.kind}">${topBar(state, serveText)}${body}</main>`;
 }
