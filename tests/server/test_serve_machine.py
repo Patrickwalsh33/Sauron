@@ -2,6 +2,8 @@
 pixels scaled x2.3 for our cameras). Only what it outputs is checked: a serve or not, and where
 its contact is."""
 
+import json
+import pathlib
 import random
 import unittest
 
@@ -12,6 +14,7 @@ from lib.contracts import Joint
 from server.detect.pose import COCO_17_JOINT_INDEX
 from server.segment.serve_machine import Player, ServeMachine, Sighting
 
+PATHS = pathlib.Path(__file__).parent / "paths"  # real cameras' sightings, for real cases
 FPS = 46.0
 GRAVITY_PX_S2 = 3400.0
 FLOOR_V = 900.0
@@ -191,6 +194,16 @@ class ServeMachineTest(unittest.TestCase):
         sim.fly_until(lambda each: each.dv > 0)
         sim.bounce_then_rise_to(681).hit(-1150, -1610)
         self.assert_contact_at_hit(run(sim), sim)
+
+    def test_a_ball_caught_as_it_falls_after_the_bounce_is_not_a_serve(self):
+        # live_20261214_152647: up off the floor, over the top, caught falling at ~900 px/s; the
+        # hand stopped it with a few px lift (read as a "reversal") and held it still.
+        recorded = json.loads((PATHS / "caught_after_bounce.json").read_text())
+        machine = ServeMachine(load_judge_config().serve_machine)
+        rows = recorded["sightings_t_ns_u_v"]
+        hits = [machine.update(1_000_000_000 + t_ns, (u, v)) for t_ns, u, v in rows]
+        hits.append(machine.finish(1_000_000_000 + rows[-1][0]))
+        self.assertEqual([hit for hit in hits if hit is not None], [])
 
     def test_a_dribble_is_not_a_serve(self):
         sim = Sim().hold(20).bounce_then_rise_to(760)

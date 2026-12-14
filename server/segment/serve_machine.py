@@ -375,6 +375,14 @@ class ServeMachine:
         if (self.frame - self.struck_frame) / s.frames_per_s < s.post_hit_s:
             return None
         contact, evidence = self.pending
+        if self.stayed(contact, list(self.recent)):
+            # Seen after the contact, and never far from it: stopped, not struck. A ball caught as
+            # it fell after the bounce lifts a few px in the hand, a "reversal" (2026-12-14).
+            # Caught, as a dribble is: held again, so the next lift is a new serve's.
+            self.clear()
+            self.go(State.HELD)
+            self.was_held = True
+            return None
         confirmed = self.confirm(contact, evidence)
         if confirmed is None:
             return None
@@ -436,6 +444,18 @@ class ServeMachine:
         t = np.array([each.t_ns for each in last], dtype=float) / NS_PER_S
         curve = np.polyfit(t - t[0], [each.v for each in last], 2)
         return 2 * curve[0] < s.caught_max_fall_px_s2
+
+    def stayed(self, contact: Sighting, sightings: Sequence[Sighting]) -> bool:
+        """The ball never moved like a struck one just after the contact: stopped (caught).
+        A struck ball is fast at once, even flying away from a side camera (~700 px/s,
+        live_20261214_152305); a caught one is slow, bar a lone noisy reading as the hand moves
+        (live_20261214_152647). Distance in the picture can't tell them apart, nor speed over
+        the whole wait: a struck ball may be caught later."""
+        after = [each for each in sightings if each.frame > contact.frame][:6]
+        if len(after) < self.settings.kick_min_points:
+            return False  # lost at once: a struck ball blurs and flies off
+        fast = sum(each.speed >= self.settings.kick_min_px_s for each in after)
+        return fast < 2
 
     def is_rising(self) -> bool:
         """The last rebound_frames sightings all rise faster than bounce_min_up_px_s."""
@@ -564,7 +584,7 @@ class ServeMachine:
         s = self.settings
         path = self.after_bounce()
         kick = find_kick(path, s.kick_min_points, s.kick_min_px_s, s.kick_min_fit_gain)
-        if kick is None or self.near_floor(path[kick[0]]):
+        if kick is None or self.near_floor(path[kick[0]]) or self.stayed(path[kick[0]], path):
             return False
         self.strike(path[kick[0]], ("kick",))
         return True

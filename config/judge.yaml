@@ -111,7 +111,7 @@ serve_machine:
   floor_share_of_body: 0.15 # with a skeleton: a turn this share of ankle-to-shoulder above the ankles is a bounce
   shoulder_to_ankle_m: 1.4  # the player's shoulder-to-ankle length, for metres in the picture
   edge_px: 35               # lost this close to the picture's edge after a bounce: hit out of the picture
-  kick_min_px_s: 580        # a soft hit: two gravity curves fit the path, velocity changes by this...
+  kick_min_px_s: 580        # a soft hit: two gravity curves fit the path, velocity changes by this... (and a "hit" with under 2 of its next 6 sightings this fast was a catch)
   kick_min_fit_gain: 3.0    # ...and fit this many times better than one curve
   kick_min_points: 4        # ...each at least this many sightings
   refine_frames: 4          # the fit may move a triggered contact at most this many frames
