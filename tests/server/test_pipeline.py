@@ -8,7 +8,6 @@ import numpy as np
 from lib.camera import planned_cameras
 from lib.config import load_judge_config
 from lib.contracts import CameraId, Contact, ContactMethod, Joint, Skeleton3D, VerdictResult
-from server.contact.velocity_jump import VelocityJump
 from server.pipeline import hit_decision, run_serve
 from server.segment.serve_machine import Hit, ServeSeen
 from tests.generators.synthetic_serve import (
@@ -135,17 +134,12 @@ class RunServeTest(unittest.TestCase):
 
 
 class HitDecisionTest(unittest.TestCase):
-    def test_a_3d_split_far_from_the_pictures_hit_is_not_the_contact(self):
+    def test_the_contact_is_the_ball_where_the_cameras_saw_the_hit(self):
         hit = Hit(1_000_000_000, (500.0, 500.0), 400_000_000, False, True, ("speed_jump",))
         seen = ServeSeen({CameraId.SIDE_RIGHT: hit}, {})
-        late = VelocityJump(1_130_000_000, np.zeros(3), 8.6, 24.0, 0.15)
         at_hit = Contact(1_000_000_000, np.zeros(3), 0.64, 0.04, ContactMethod.SEEN_HIT)
-        _, contact = hit_decision(seen, late, None, 70_000_000, at_hit)
+        _, contact = hit_decision(seen, None, 70_000_000, at_hit)
         self.assertIs(contact, at_hit)
-        near = VelocityJump(1_030_000_000, np.zeros(3), 8.6, 24.0, 0.15)
-        _, contact = hit_decision(seen, near, None, 70_000_000, at_hit)
-        self.assertIs(contact, at_hit)  # the pictures first, even when 3D agrees
-        _, contact = hit_decision(seen, near, None, 70_000_000, None)
-        self.assertEqual(contact.method, ContactMethod.VELOCITY_JUMP)  # 3D when they can't
-        _, contact = hit_decision(seen, late, None, 70_000_000, None)
-        self.assertIsNone(contact)  # but not 3D that slid off the hit
+        decision, contact = hit_decision(seen, None, 70_000_000, None)
+        self.assertIsNone(contact)  # a camera lost the ball at the hit: no 3D stand-in
+        self.assertTrue(decision.is_hit)

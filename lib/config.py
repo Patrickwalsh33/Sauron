@@ -168,16 +168,10 @@ class SkeletonSettings(JsonRecord):
 
 
 @dataclass(frozen=True)
-class VelocityJumpSettings(JsonRecord):
-    """Stage 6: the hit as the ball's velocity jumping after the bounce."""
+class ContactSettings(JsonRecord):
+    """Stage 6: the ball in 3D where the cameras saw the hit."""
 
-    max_pair_gap_s: float
     max_pair_miss_px: float
-    max_ball_speed_m_per_s: float
-    min_fall_m: float
-    min_points_each_side: int
-    min_jump_m_per_s: float
-    min_fit_gain: float
 
 
 @dataclass(frozen=True)
@@ -226,7 +220,6 @@ class ServeMachineSettings(JsonRecord):
     refine_frames: int
     post_hit_s: float
     contact_agree_s: float
-    height_window_s: float
 
 
 @dataclass(frozen=True)
@@ -257,7 +250,7 @@ class JudgeConfig(JsonRecord):
     track_split: TrackSplitSettings
     pose: PoseSettings
     skeleton: SkeletonSettings
-    velocity_jump: VelocityJumpSettings
+    contact: ContactSettings
     serve_machine: ServeMachineSettings
     verdict: VerdictSettings
     storage: StorageSettings

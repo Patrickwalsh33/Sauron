@@ -12,16 +12,11 @@ import numpy as np
 from lib.config import JudgeConfig
 from lib.contracts import BallDetection2D, CameraId, Contact, Skeleton3D
 from server.contact.rule_results import HitDecision
-from server.contact.velocity_jump import (
-    VelocityJump,
-    contact_at_jump,
-    contact_at_seen_hit,
-    find_velocity_jump,
-)
+from server.contact.seen_hit import contact_at_seen_hit
 from server.fuse.skeleton import skeleton_at
 from server.fuse.track_split import split_track
 from server.fuse.waist import clip_waist_height_m
-from server.judge.decision_log import log_contact, log_jump, log_track
+from server.judge.decision_log import log_contact, log_track
 from server.judge.judge import foot_on_ground, judge_serve
 from server.publish.store import NANOSECONDS_PER_SECOND, ServeRecord
 from server.segment.serve_machine import Player, ServeSeen, watch_serve
@@ -41,17 +36,15 @@ MIN_CONTACT_HEIGHT_M = 0.2
 
 def hit_decision(
     seen: ServeSeen,
-    jump: VelocityJump | None,
     seen_hit_ns: int | None,
     agree_ns: int,
     at_seen_hit: Contact | None = None,
 ) -> tuple[HitDecision, Contact | None]:
     """Return whether there was a serve, and the contact measured, if any.
 
-    The serve state machine decides (held, dropped, bounced, struck in a camera's picture); the
-    3D velocity jump measures, or failing it the ball where the machines saw the hit
-    (at_seen_hit). A hit the live trigger saw but the machines missed still counts, with its
-    height left to the umpire.
+    The serve state machine decides (held, dropped, bounced, struck in a camera's picture) and
+    times the hit; the contact is the ball in 3D at that moment (at_seen_hit). A hit the live
+    trigger saw but the machines missed still counts, with its height left to the umpire.
     """
     if seen.hits:
         cameras = ", ".join(
@@ -63,15 +56,9 @@ def hit_decision(
             reasons.append(f"UNCERTAIN the cameras put the hit {ms:.0f} ms apart")
             return HitDecision(True, reasons), None
         if at_seen_hit is not None:
-            # The pictures time the hit to a frame, and the slow ball before it triangulates
-            # well. The 3D split is a fallback: after the hit the ball is fast and the shutters
-            # ~10 ms apart, so it slid 100-250 ms off on 6 of 13 saved serves (2026-12-14).
             reasons.append("PASS height measured where the cameras saw the hit")
             return HitDecision(True, reasons), at_seen_hit
-        if jump is not None and abs(jump.t_ns - seen.contact_ns()) <= agree_ns:
-            jumped = f"PASS the ball's velocity jumped {jump.jump_m_per_s:.1f} m/s there in 3D"
-            return HitDecision(True, [*reasons, jumped]), contact_at_jump(jump)
-        reasons.append("UNCERTAIN no clear velocity jump in 3D, and a camera lost the ball then")
+        reasons.append("UNCERTAIN a camera lost the ball at the hit, so its height is unknown")
         return HitDecision(True, reasons), None
     if seen_hit_ns is not None:
         reason = "PASS bounce then hit seen live; not seen again in the clip, so not measured"
@@ -98,23 +85,13 @@ def run_serve(
     track = split_track(detections, projections, config.ball_fit, config.track_split)
     log_track(serve_id, track)
     seen = watch_serve(detections, config.serve_machine, seen_hit_ns, players)
-    jump, at_seen_hit = None, None
+    at_seen_hit = None
     if seen.hits:
-        window_ns = round(config.serve_machine.height_window_s * NANOSECONDS_PER_SECOND)
-        jump = find_velocity_jump(
-            detections,
-            projections,
-            config.velocity_jump,
-            bounce_ns=seen.bounce_ns(),
-            near_ns=seen.contact_ns(),
-            window_ns=window_ns + seen.disagreement_ns() // 2,
-        )
         at_seen_hit = contact_at_seen_hit(
-            detections, projections, seen.contact_ns(), config.velocity_jump
+            detections, projections, seen.contact_ns(), config.contact
         )
-    log_jump(serve_id, jump, seen_hit_ns)
     agree_ns = round(config.serve_machine.contact_agree_s * NANOSECONDS_PER_SECOND)
-    hit, contact = hit_decision(seen, jump, seen_hit_ns, agree_ns, at_seen_hit)
+    hit, contact = hit_decision(seen, seen_hit_ns, agree_ns, at_seen_hit)
     if contact is not None and contact.height_m < MIN_CONTACT_HEIGHT_M:
         reason = f"UNCERTAIN the hit is at {contact.height_m:.2f} m, floor height: a bounce?"
         hit, contact = HitDecision(hit.is_hit, [*hit.reasons, reason]), None

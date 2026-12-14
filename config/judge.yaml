@@ -67,15 +67,9 @@ skeleton:
   # 53% of standing height, waist 60%, shoulders 82% (server/fuse/waist-definition.md).
   waist_share_of_hip_to_shoulder: 0.25
 
-velocity_jump:
-  # The hit is where the ball's velocity jumps after the bounce, found in 3D from both cameras.
-  max_pair_gap_s: 0.025     # pair a sighting with the other camera's sightings either side of it
+contact:
+  # The ball in 3D at the moment the cameras saw the hit (the time is 2D, the height 3D).
   max_pair_miss_px: 25.0    # farther from either pixel: the cameras saw two different things. 15 px dropped the falling ball just before the hit (rough clock alignment, 2026-12-14)
-  max_ball_speed_m_per_s: 60.0  # a 3D point this fast from both its neighbours is a wrong pair (serves reach ~40)
-  min_fall_m: 0.3           # the drop before the bounce
-  min_points_each_side: 4   # sightings on each side of the hit, so each curve is a real fit
-  min_jump_m_per_s: 4.0     # a racket changes the ball's velocity by 5-9 m/s; noise by under 1
-  min_fit_gain: 3.0         # two gravity curves must fit at least this much better than one
 
 serve_machine:
   # The serve's sequence in each camera's picture: held, dropped, bounced, struck (see
@@ -123,7 +117,6 @@ serve_machine:
   refine_frames: 4          # the fit may move a triggered contact at most this many frames
   post_hit_s: 0.8           # struck: sightings this long after the contact confirm it (hackathon: 0.8)
   contact_agree_s: 0.07     # both cameras' contacts further apart than this: the umpire decides
-  height_window_s: 0.15     # 3D looks for the velocity jump this close to the contact found here
 
 verdict:
   uncertainty_multiplier_k: 2.0

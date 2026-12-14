@@ -54,7 +54,6 @@ class CommittedConfigTest(unittest.TestCase):
         self.assertEqual(judge.verdict.uncertainty_multiplier_k, 2.0)
         self.assertEqual(judge.ball_detection.min_diameter_px, 7)
         self.assertEqual(judge.ball_detection.max_diameter_px, 17)
-        self.assertLess(judge.velocity_jump.max_pair_gap_s, 0.05)  # about one frame at 46 fps
 
 
 class CameraConfigTest(unittest.TestCase):

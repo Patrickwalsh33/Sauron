@@ -7,14 +7,14 @@ import numpy as np
 from lib.camera import planned_cameras, project
 from lib.config import load_judge_config
 from lib.contracts import BallDetection2D
-from server.contact.velocity_jump import FRAME_NS, contact_at_seen_hit
+from server.contact.seen_hit import FRAME_NS, contact_at_seen_hit
 
 
 class ContactAtSeenHitTest(unittest.TestCase):
     def setUp(self):
         self.cameras = planned_cameras()
         self.projections = {camera_id: c.projection_matrix for camera_id, c in self.cameras.items()}
-        self.settings = load_judge_config().velocity_jump
+        self.settings = load_judge_config().contact
 
     def sightings(self, height_at, frames, skip=()):
         found = []
