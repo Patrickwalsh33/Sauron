@@ -53,15 +53,6 @@
 .ump-pulse i:nth-child(2) { animation-delay: 0.8s; } .ump-pulse i:nth-child(3) { animation-delay: 1.6s; }
 .ump-pulse::after { content: ""; position: absolute; left: 50%; top: 50%; width: 12px; height: 12px; margin: -6px; border-radius: 50%; background: var(--volt); box-shadow: 0 0 16px var(--volt); }
 [data-moment="moving"] .ump-pulse i { animation-duration: 0.9s; }
-/* The ball's state, from the server's serve state machine: Held > Dropped > Bounced > Hit. */
-.ump-ball { flex: 1; display: flex; justify-content: center; align-items: center; gap: 10px; list-style: none; margin: 0; padding: 0; }
-.ump-ball li { position: relative; padding: 12px 22px; border-radius: 999px; font: 600 22px/1 var(--font-text); letter-spacing: -0.02em; color: var(--chalk-soft); border: 2px solid rgb(255 255 255 / 0.14); transition: color 0.2s, background 0.2s, border-color 0.2s, box-shadow 0.2s; }
-.ump-ball li + li::before { content: ""; position: absolute; left: -12px; top: 50%; width: 10px; height: 2px; background: rgb(255 255 255 / 0.2); }
-.ump-ball li.done { color: var(--volt); border-color: rgb(200 240 40 / 0.45); }
-.ump-ball li.done + li::before, .ump-ball li.now::before { background: var(--volt); }
-.ump-ball li.now { color: var(--ink, #0b1020); background: var(--volt); border-color: var(--volt); box-shadow: 0 0 28px rgb(200 240 40 / 0.55); animation: ball-now 1.2s ease-in-out infinite; }
-@keyframes ball-now { 50% { box-shadow: 0 0 10px rgb(200 240 40 / 0.3); } }
-@media (prefers-reduced-motion: reduce) { .ump-ball li.now { animation: none; } }
 @keyframes ring { from { transform: scale(1); opacity: 0.8; } to { transform: scale(6); opacity: 0; } }
 
 .ump-go { display: inline-flex; align-items: center; gap: 12px; height: 92px; padding: 0 44px; margin-left: auto; border-radius: 24px; white-space: nowrap;

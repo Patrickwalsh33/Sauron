@@ -248,15 +248,16 @@ def contact_at_seen_hit(
 ) -> Contact | None:
     """Return the ball triangulated where the serve state machines put the hit, or None if a
     camera lacks it then. The measure when 3D shows no clear velocity jump (2026-12-13: both
-    cameras saw the serve in time, but the 3D path was too flat to show one). Its sigma is half
-    how far the height moves a frame either side of the hit, plus the triangulation's."""
+    cameras saw the serve in time, but the 3D path was too flat to show one). Its sigma is how
+    far the height moves in the frame before the hit, plus the triangulation's: the ball is
+    where it was a moment before, while the frame after has it flying off at speed."""
     by_camera = {camera_id: [] for camera_id in sorted(projections)}
     for detection in sorted(detections, key=lambda each: each.t_ns):
         by_camera.setdefault(detection.camera_id, []).append(detection)
     camera_ids = sorted(projections)[:2]
     cameras = [projections[camera_id] for camera_id in camera_ids]
     points = []
-    for offset_ns in (-FRAME_NS, 0, FRAME_NS):
+    for offset_ns in (-FRAME_NS, 0):
         pixels = [
             pixel_at(by_camera[camera_id], t_ns + offset_ns, SEEN_HIT_MAX_GAP_NS)
             for camera_id in camera_ids
@@ -272,6 +273,6 @@ def contact_at_seen_hit(
         t_ns=t_ns,
         position=points[1],
         height_m=heights[1],
-        height_sigma_m=(max(heights) - min(heights)) / 2 + TRIANGULATION_SIGMA_M,
+        height_sigma_m=abs(heights[1] - heights[0]) + TRIANGULATION_SIGMA_M,
         method=ContactMethod.SEEN_HIT,
     )

@@ -26,7 +26,9 @@ HIP_TO_SHOULDER_M = 0.5
 WRIST_FROM_CONTACT_M = np.array([0.0, -0.3, -0.45])
 ANKLE_ON_FLOOR_M = 0.1
 ANKLE_IN_A_JUMP_M = 0.4
-WAIST_CLEARANCE_M = 0.1
+WAIST_CLEARANCE_M = (
+    0.2  # a clear call: past the seen hit's ~0.1 m margin (the ball moves ~3 cm a frame)
+)
 
 
 def projections():
@@ -78,7 +80,8 @@ class RunServeTest(unittest.TestCase):
     def test_contact_below_the_waist_is_legal(self):
         serve, record = run()
         self.assertEqual(record.verdict.result, VerdictResult.LEGAL, record.verdict.reasons)
-        self.assertAlmostEqual(record.contact.height_m, serve.contact_position[2], delta=0.01)
+        # within the ~3 cm the ball moves in a frame: the cameras time the hit to a frame
+        self.assertAlmostEqual(record.contact.height_m, serve.contact_position[2], delta=0.03)
         self.assertTrue(record.verdict.foot_on_ground)
 
     def test_contact_above_the_waist_is_a_fault(self):
@@ -141,4 +144,8 @@ class HitDecisionTest(unittest.TestCase):
         self.assertIs(contact, at_hit)
         near = VelocityJump(1_030_000_000, np.zeros(3), 8.6, 24.0, 0.15)
         _, contact = hit_decision(seen, near, None, 70_000_000, at_hit)
-        self.assertEqual(contact.method, ContactMethod.VELOCITY_JUMP)
+        self.assertIs(contact, at_hit)  # the pictures first, even when 3D agrees
+        _, contact = hit_decision(seen, near, None, 70_000_000, None)
+        self.assertEqual(contact.method, ContactMethod.VELOCITY_JUMP)  # 3D when they can't
+        _, contact = hit_decision(seen, late, None, 70_000_000, None)
+        self.assertIsNone(contact)  # but not 3D that slid off the hit

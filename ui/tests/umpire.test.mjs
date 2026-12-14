@@ -48,9 +48,3 @@ test("a replay plays both cameras' clips in the tiles", () => {
   assert.ok(both.includes('href="#call"'));
 });
 
-test("the ball's steps light up as the serve goes on", async () => {
-  const { ballSteps } = await import("../scripts/call.js");
-  assert.deepEqual(ballSteps("bounced").map((each) => each.step), ["done", "done", "now", "todo"]);
-  assert.deepEqual(ballSteps("idle").map((each) => each.step), ["todo", "todo", "todo", "todo"]);
-  assert.equal(ballSteps("struck").at(-1).label, "Hit");
-});

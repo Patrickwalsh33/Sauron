@@ -62,20 +62,15 @@ def hit_decision(
             ms = seen.disagreement_ns() / 1e6
             reasons.append(f"UNCERTAIN the cameras put the hit {ms:.0f} ms apart")
             return HitDecision(True, reasons), None
-        drifted = jump is not None and abs(jump.t_ns - seen.contact_ns()) > agree_ns
-        if drifted and at_seen_hit is not None:
-            # After the hit the ball is fast and the cameras' shutters ~10 ms apart, so its 3D
-            # points scatter and the two-curve split slides late onto them (+130 ms, 2026-12-14).
-            # The pictures time the hit to a frame; the slow ball before it triangulates well.
-            ms = (jump.t_ns - seen.contact_ns()) / 1e6
-            reasons.append(f"PASS height where the cameras saw the hit (3D split {ms:+.0f} ms off)")
+        if at_seen_hit is not None:
+            # The pictures time the hit to a frame, and the slow ball before it triangulates
+            # well. The 3D split is a fallback: after the hit the ball is fast and the shutters
+            # ~10 ms apart, so it slid 100-250 ms off on 6 of 13 saved serves (2026-12-14).
+            reasons.append("PASS height measured where the cameras saw the hit")
             return HitDecision(True, reasons), at_seen_hit
-        if jump is not None:
+        if jump is not None and abs(jump.t_ns - seen.contact_ns()) <= agree_ns:
             jumped = f"PASS the ball's velocity jumped {jump.jump_m_per_s:.1f} m/s there in 3D"
             return HitDecision(True, [*reasons, jumped]), contact_at_jump(jump)
-        if at_seen_hit is not None:
-            reasons.append("PASS height measured where the cameras saw the hit (no 3D jump)")
-            return HitDecision(True, reasons), at_seen_hit
         reasons.append("UNCERTAIN no clear velocity jump in 3D, and a camera lost the ball then")
         return HitDecision(True, reasons), None
     if seen_hit_ns is not None:
