@@ -1,7 +1,7 @@
-// Setup: the checklist, then one page per check (cameras, lens, camera position) and Ready to judge.
+// Setup: the checklist, then one page per check (cameras, lens, camera position; ball is pages/ball.js) and Ready to judge.
 // Readings come from GET /status and GET /calibration; until those exist every reading shows a dash and "waiting".
 // The lens page is live: POST /calibration/lens/<side> drives the guided calibration (server/calib/live.py).
-import { LIMITS, SIDES, checksPassed, lensCheck } from "../checks.js";
+import { LIMITS, REQUIRED_CHECKS, SIDES, checksPassed, lensCheck } from "../checks.js";
 import { position, setupPosition } from "./position.js";
 import { SOURCES, fetchJson, lensAction, setCameraMode } from "../sources.js";
 import { backButton, cameraFeed, escapeHtml, gauge, metric, reading, sideName, sideSwitch, stepRail } from "./parts.js";
@@ -13,6 +13,7 @@ const pixels = (value) => `${value.toFixed(1)} px`;
 const CHECKS = [
   ["cameras", "Cameras", "Both streaming, in step, the serve area in view"],
   ["lens", "Lens", `Each camera sharp to ${LIMITS.lensRmsPx} px over ${percent(LIMITS.lensCoverage)} of the picture`],
+  ["ball", "Ball", "Record 30 s of the ball moving, then click it in each frame · trains the ball detector"],
   ["position", "Camera position", "Walk in front of both cameras for 20 s · no board, no tape"],
 ];
 const STATE_WORDS = { good: "Good", fix: "Fix", todo: "Not done" };
@@ -23,7 +24,7 @@ function checklist(state) {
     return `<a class="check ${result}" href="#${id}"><i>${result === "good" ? "✓" : result === "fix" ? "!" : index + 1}</i>
       <span>${title}<small>${help}</small></span><b>${STATE_WORDS[result]}</b></a>`;
   }).join("");
-  const allGood = checksPassed(state.progress) === CHECKS.length;
+  const allGood = checksPassed(state.progress) === REQUIRED_CHECKS.length;
   return `<main class="setup-page hub"><p class="link-note"><i class="dot ${state.isLinked ? "" : "off"}"></i>${state.isLinked ? "Server connected" : "Server not connected"}</p>
     <h1 class="heading">Get the court ready<span class="full-stop">.</span></h1><p class="lead">Each check shows whether it is good enough to judge serves.</p>
     <div class="checklist">${rows}</div>
@@ -98,7 +99,7 @@ function lensLive(lensData, side, pending = null, toast = null) {
       ${saved ? metric("Poses", `${saved.views}`, "good", "used last time") : metric("Poses", reading(lensData?.views, (value) => `${value} of ${lensData.views_to_calibrate}`), lensData ? (lensData.views >= lensData.views_to_calibrate ? "good" : "fix") : "", lensData ? "taken by itself" : NO_DATA)}
       ${saved ? metric("Squares", "—", "", "not shown for a saved lens") : metric("Squares", reading(lensData?.squares_seen, (value) => `${value} of ${lensData.squares}`), lensData ? (lensData.coverage >= LIMITS.lensCoverage ? "good" : "fix") : "", `needs ${percent(LIMITS.lensCoverage)}`)}
       ${metric("Accuracy", reading(lensData?.rms_px ?? saved?.rms_px, pixels), check === "todo" ? "" : check, result ? `fx ${result.fx} · ${result.views_used} views` : `good ≤ ${LIMITS.lensRmsPx} px`)}</div>
-    <footer class="actions">${backButton("#cameras")}${buttons}<a class="button primary ${check === "good" ? "" : "disabled"}" href="${side === "left" ? "#lens/right" : "#position"}">${side === "left" ? "Next: right camera" : "Next: camera position"}</a></footer>`;
+    <footer class="actions">${backButton("#cameras")}${buttons}<a class="button primary ${check === "good" ? "" : "disabled"}" href="${side === "left" ? "#lens/right" : "#ball/left"}">${side === "left" ? "Next: right camera" : "Next: ball"}</a></footer>`;
 }
 
 let lensTimer;
@@ -146,7 +147,7 @@ export function setup(root) {
 
 function start(state) {
   const ticks = CHECKS.map(([id, title]) => `<span class="${state.progress[id]}">${state.progress[id] === "good" ? "✓" : "·"} ${title}</span>`).join("");
-  const allGood = checksPassed(state.progress) === CHECKS.length;
+  const allGood = checksPassed(state.progress) === REQUIRED_CHECKS.length;
   return `<main class="setup-page start">${stepRail("start", state.progress)}
     <div class="start-centre"><div class="start-ring">${gauge({ kind: "waiting" })}<div class="ring-ball" data-ball data-spin="0.8"></div></div>
       <h1 class="heading big">${allGood ? "Ready to judge" : "Not ready yet"}<span class="full-stop">.</span></h1>

@@ -61,9 +61,19 @@ class SaveAndLoadTest(unittest.TestCase):
                 "frame_number": 412,
                 "sensor_timestamp_ns": 1_000_000_000,
                 "uv": [640.5, 410.0],
+                "radius_px": None,
             },
         )
         self.assertIsNone(saved["ball_labels"][2]["uv"])
+
+    def test_a_file_saved_before_radius_px_still_loads(self):
+        old_label = {
+            "camera_id": "side_left",
+            "frame_number": 412,
+            "sensor_timestamp_ns": 0,
+            "uv": None,
+        }
+        self.assertIsNone(BallLabel.from_dict(old_label).radius_px)
 
 
 class BallLabelsForCameraTest(unittest.TestCase):

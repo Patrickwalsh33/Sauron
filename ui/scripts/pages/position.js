@@ -28,7 +28,7 @@ export function positionLive(data, pending = false) {
 
 function offlineStrip() {
   return `<div class="feedback position"><p class="instruction">Waiting for the server</p></div>
-    <footer class="actions">${backButton("#lens/right")}</footer>`;
+    <footer class="actions">${backButton("#ball/right")}</footer>`;
 }
 
 function idleStrip(data, pending) {
@@ -37,7 +37,7 @@ function idleStrip(data, pending) {
   return `<div class="feedback position"><div class="instruction">${problem || done}
       <ol><li>Type the height of the person who will walk</li><li>Press <b>Start</b> and walk slowly for about 20 s round the spot you serve from: nearer, further, left, right</li><li>Both pictures must show you from head to hips</li></ol></div>
       <label class="height-field"><span>Walker's height</span><span><input type="number" inputmode="numeric" min="100" max="230" placeholder="185" value="${savedHeight()}" data-height> cm</span><small>Only used to set the scale</small></label></div>
-    <footer class="actions">${backButton("#lens/right")}${data.calibrated ? '<a class="button" href="#start">Keep saved position</a>' : ""}
+    <footer class="actions">${backButton("#ball/right")}${data.calibrated ? '<a class="button" href="#start">Keep saved position</a>' : ""}
       <a class="button primary ${pending ? "pending disabled" : ""}" data-position="start">${pending ? "Starting…" : data.calibrated ? "Start again" : "Start"}</a></footer>`;
 }
 
@@ -47,7 +47,7 @@ function walkingStrip(data) {
   return `<div class="feedback position"><div class="instruction"><p class="walk-title">Walk slowly round your serving spot</p>
       <div class="walk-bar"><em style="width:${share * 100}%"></em></div><p class="chips">${chips}</p></div>
       ${metric("Moments matched", `${data.pairs} of ${data.pairs_needed}`, "", "both cameras at once")}</div>
-    <footer class="actions">${backButton("#lens/right")}<a class="button" data-position="reset">Cancel</a></footer>`;
+    <footer class="actions">${backButton("#ball/right")}<a class="button" data-position="reset">Cancel</a></footer>`;
 }
 
 /** The solved layout drawn from above, with numbers to check against the room, and Yes / No. */
@@ -59,14 +59,14 @@ function proposalPanel(data, pending) {
         ${metric("Right camera", `${metres(plan.heights_m.right)} high`, "", "lens above the floor")}
         ${metric("Apart", metres(plan.apart_m), "", "lens to lens")}
         <p class="lead">Check with a tape if you have one: within about 5 cm is right. Fit ${plan.error_px} px.</p></div></div>
-    <footer class="actions">${backButton("#lens/right")}<a class="button" data-position="reset">No, walk again</a>
+    <footer class="actions">${backButton("#ball/right")}<a class="button" data-position="reset">No, walk again</a>
       <a class="button primary ${pending ? "pending disabled" : ""}" data-position="accept">${pending ? "Saving…" : "Yes, save"}</a></footer>`;
 }
 
 function savedPanel(data) {
   return `<div class="proposal saved"><div class="proposal-words"><h2>✓ Camera position saved</h2>
       <p class="lead">Serves are now judged with it. Walk again only if a camera moves.</p></div></div>
-    <footer class="actions">${backButton("#lens/right")}<a class="button" data-position="reset">Walk again</a><a class="button primary" href="#start">Next: start</a></footer>`;
+    <footer class="actions">${backButton("#ball/right")}<a class="button" data-position="reset">Walk again</a><a class="button primary" href="#start">Next: start</a></footer>`;
 }
 
 /** Floor plan in metres: the walker at the centre, each camera a wedge pointing where it looks. */

@@ -19,6 +19,9 @@ from lib.serialisation import JsonRecord
 class BallLabel(JsonRecord):
     """The ball in one camera frame: uv is the centre of its blur streak in pixels, or None.
 
+    radius_px is the ball's radius when it was drawn as a circle, or None when only its centre
+    was marked.
+
     sensor_timestamp_ns is the frame header's start of exposure on that Pi's own kernel clock;
     stage 2 converts it to server time using the recording's clock sample.
     """
@@ -27,6 +30,7 @@ class BallLabel(JsonRecord):
     frame_number: int
     sensor_timestamp_ns: int
     uv: tuple[float, float] | None
+    radius_px: float | None = None
 
 
 @dataclass(frozen=True)

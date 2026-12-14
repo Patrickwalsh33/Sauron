@@ -5,8 +5,17 @@
 export const SOURCES = Object.freeze({
   status: "/status", // cameras, sync and exposure
   watching: "/watching", // GET {watching}: is Sauron armed for the next serve; POST {watching} arms (Ready) or cancels
-  calibration: "/calibration", // lens, court and height-check readings per camera
+  calibration: "/calibration", // lens, ball-label and camera-position readings per camera
   lensAction: (side) => `/calibration/lens/${side}`, // POST {action: start | calibrate | reset}
+  ballLabelling: (side, clip) => `/calibration/ball/${side}${clip ? `?clip=${encodeURIComponent(clip)}` : ""}`, // GET every clip; the chosen one (newest without clip) and its labels
+  ballFrame: (side, index, clip) => `/calibration/ball/${side}/frames/${index}.jpg${clip ? `?clip=${encodeURIComponent(clip)}` : ""}`,
+  ballRecord: (side, frames) => `/calibration/ball/${side}/record?frames=${frames}`, // POST: count down, record 30 s, keep `frames` to label
+  ballUpload: (side, frames) => `/calibration/ball/${side}/upload?frames=${frames}`, // POST a video file; keep `frames` to label
+  ballTraining: "/calibration/ball/training", // GET the clips to train on, the Colab cells and the laptop run
+  ballTrainingZip: "/calibration/ball/training.zip", // GET the zip to upload to Colab
+  ballTrainLocal: "/calibration/ball/training/local", // POST: train on this computer instead of Colab
+  ballTrainStop: "/calibration/ball/training/stop", // POST: stop that training; saved epochs stay
+  ballLabels: (side, clip) => `/calibration/ball/${side}/labels${clip ? `?clip=${encodeURIComponent(clip)}` : ""}`, // POST {labels: {frame index: [u, v, radius] or null}}
   positionAction: "/calibration/position", // POST {action: start | accept | reset, height_cm}
   liveCamera: (side, overlays = []) => `/cameras/${side}/live.mjpg${overlays.length ? `?${overlays.join("&")}` : ""}`, // overlays: "pose", "ball"
   cameraMode: "/cameras/mode", // POST {mode: calibrate | game}: auto exposure for calibrating, pinned for judging

@@ -8,3 +8,6 @@ __pycache__/
 .venv/
 *.egg-info/
 .DS_Store
+
+# Ball clips are shared in git; the JPEGs to click on are cut from each video again.
+ball-clips/*/frames/
