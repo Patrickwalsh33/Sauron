@@ -57,7 +57,9 @@ def body_around(serve, waist_height_m: float, ankle_height_m: float) -> list[Ske
     ]
 
 
-def run(scenario=None, waist_above_contact_m=WAIST_CLEARANCE_M, ankle_m=ANKLE_ON_FLOOR_M):
+def run(
+    scenario=None, waist_above_contact_m=WAIST_CLEARANCE_M, ankle_m=ANKLE_ON_FLOOR_M, config=CONFIG
+):
     """Return the stored record for one synthetic serve with a body of the given waist."""
     scenario = ServeScenario() if scenario is None else scenario
     serve = make_synthetic_serve(scenario, WIDE_LENS)
@@ -66,7 +68,7 @@ def run(scenario=None, waist_above_contact_m=WAIST_CLEARANCE_M, ankle_m=ANKLE_ON
     if serve.contact_position is not None:
         waist_height_m = serve.contact_position[2] + waist_above_contact_m
         skeletons = body_around(serve, waist_height_m, ankle_m)
-    record = run_serve("serve-001", detections, skeletons, projections(), CONFIG)
+    record = run_serve("serve-001", detections, skeletons, projections(), config)
     return serve, record
 
 
@@ -81,10 +83,15 @@ class RunServeTest(unittest.TestCase):
         _, record = run(waist_above_contact_m=-WAIST_CLEARANCE_M)
         self.assertEqual(record.verdict.result, VerdictResult.FAULT, record.verdict.reasons)
 
-    def test_both_feet_off_the_floor_is_a_fault(self):
-        _, record = run(ankle_m=ANKLE_IN_A_JUMP_M)
+    def test_both_feet_off_the_floor_is_a_fault_when_foot_faults_are_called(self):
+        calling_feet = replace(CONFIG, verdict=replace(CONFIG.verdict, calls_foot_faults=True))
+        _, record = run(ankle_m=ANKLE_IN_A_JUMP_M, config=calling_feet)
         self.assertEqual(record.verdict.result, VerdictResult.FAULT)
         self.assertFalse(record.verdict.foot_on_ground)
+
+    def test_with_foot_faults_off_a_jump_is_judged_on_height(self):
+        _, record = run(ankle_m=ANKLE_IN_A_JUMP_M)  # config/judge.yaml: the demo's height only
+        self.assertEqual(record.verdict.result, VerdictResult.LEGAL)
 
     def test_without_a_skeleton_the_waist_is_unknown(self):
         serve = make_synthetic_serve(ServeScenario(), WIDE_LENS)

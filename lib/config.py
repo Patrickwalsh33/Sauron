@@ -229,6 +229,7 @@ class VerdictSettings(JsonRecord):
 
     uncertainty_multiplier_k: float
     max_ankle_height_on_ground_m: float
+    calls_foot_faults: bool  # off: only the contact height is judged
 
 
 @dataclass(frozen=True)

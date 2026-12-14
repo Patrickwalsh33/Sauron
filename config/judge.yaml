@@ -123,6 +123,8 @@ verdict:
   uncertainty_multiplier_k: 2.0
   # A first guess: an ankle joint sits about 0.1 m up when the foot is flat. Tune in #30.
   max_ankle_height_on_ground_m: 0.15
+  # No foot on the ground at contact is a fault (FIP 6.4). Off for the demo: serve height only.
+  calls_foot_faults: false
 
 storage:
   # The replay clip saved in each serve folder for the UI; analysis uses the shorter
