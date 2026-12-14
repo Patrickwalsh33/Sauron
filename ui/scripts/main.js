@@ -145,7 +145,8 @@ page.addEventListener("click", (event) => {
   if (action === "reconnect") connect();
   if (action === "pause" || action === "resume") changeWatching(action === "resume");
   if (action === "overlay") switchOverlay(state.overlays, target.dataset.overlay, target.dataset.on === "true");
-  if (action === "replay-speed") { saveReplaySpeed(Number(target.dataset.speed)); umpire.setReplaySpeed(page, Number(target.dataset.speed)); }
+  if (action === "replay-speed") { saveReplaySpeed(Number(target.dataset.speed)); draw(); } // a replay starts again at that speed
+  if (action === "replay-again") draw();
   if (action === "start-game") startGame(); // the link itself goes on to the call screen
   if ((action === "dismiss" || action === "next-serve") && serve) putAwayVerdict(serve, action === "next-serve");
 });

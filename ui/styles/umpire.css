@@ -104,6 +104,11 @@
 
 /* ---------- Replay in the same place ---------- */
 .ump-strip.replay h1 { font-size: 54px; }
+.ump-strip.replay .ump-now { flex: 1; }
+.ump-strip.replay .ump-choice { height: 76px; }
+.judging-stage { position: absolute; inset: 0; transition: transform 1.2s cubic-bezier(0.3, 0, 0.2, 1); }
+.judging-stage video, .judging-stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.judging-stage canvas { pointer-events: none; }
 .ump-tabs { display: flex; gap: 2px; margin-left: auto; padding: 5px; border-radius: 18px; background: rgb(5 12 36 / 0.35); border: 1px solid var(--chalk-line); }
 .ump-tabs a { padding: 14px 26px; border-radius: 14px; font-size: 18px; color: var(--chalk-soft); }
 .ump-tabs a.on { background: var(--chalk); color: var(--cobalt-deep); font-weight: 600; }

@@ -1,6 +1,7 @@
 """Replay clips: a judged serve's camera video comes back as MP4 a browser can play and seek."""
 
 import http.client
+import json
 import pathlib
 import tempfile
 import unittest
@@ -15,7 +16,7 @@ from server.ingest.ingest import SessionRecorder
 from server.publish.clips import distort
 from server.publish.store import save_serve
 from server.publish.umpire import serve
-from tests.server.test_ingest import STEP_NS, messages
+from tests.server.test_ingest import PACKETS, STEP_NS, messages
 from tests.server.test_pipeline import run
 
 _, RECORD = run()
@@ -57,6 +58,27 @@ class ClipTest(unittest.TestCase):
                 response = page.getresponse()
                 self.assertEqual((response.status, len(response.read())), (206, 100))
                 page.request("GET", "/serves/nothing/clip/left.mp4")
+                response = page.getresponse()
+                response.read()
+                self.assertEqual(response.status, 404)
+            finally:
+                server.shutdown()
+
+    def test_the_replay_drawing_has_every_picture_time_and_is_made_once(self):
+        with tempfile.TemporaryDirectory() as folder:
+            serves = pathlib.Path(folder)
+            judged_serve(serves)
+            server = serve(serves, port=0, calibration=Calibration(cameras_dir=folder))
+            try:
+                page = http.client.HTTPConnection("localhost", server.server_address[1], timeout=60)
+                page.request("GET", "/serves/live_1/judging.json")
+                view = json.loads(page.getresponse().read())
+                self.assertEqual(view["result"], str(RECORD.verdict.result))
+                self.assertEqual(view["hit_ns"], RECORD.contact.t_ns if RECORD.contact else None)
+                for side in ("left", "right"):
+                    self.assertEqual(len(view["cameras"][side]["frame_times_ns"]), len(PACKETS))
+                self.assertTrue((serves / "live_1" / "judging.json").is_file())  # kept, not remade
+                page.request("GET", "/serves/nothing/judging.json")
                 response = page.getresponse()
                 response.read()
                 self.assertEqual(response.status, 404)
