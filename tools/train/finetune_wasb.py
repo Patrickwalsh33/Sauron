@@ -14,6 +14,8 @@ Images are fitted whole into 512x288 (scaled to the height, padded).
 """
 
 import argparse
+import concurrent.futures
+import os
 import pathlib
 import time
 
@@ -34,10 +36,10 @@ from server.detect.wasb import (
 
 WEIGHTS = "wasb_tennis.pth.tar"  # the published tennis model; --start picks another
 EPOCHS = 12
-BATCH = 2  # an 8 GB Mac: training memory grows with the batch
+BATCH = 2  # the default, for an 8 GB Mac: training memory grows with the batch (--batch)
 LEARNING_RATE = 1e-4
 MIN_SCORES = (0.5, 0.7, 0.9)  # scored at each: a higher score cuts wrong detections
-THREADS = 2  # leave the rest of the laptop's cores free
+THREADS = 2  # on a laptop, leave the rest of its cores free; on a GPU box all are used
 X_RADIUS_PX = 8  # an X label (centre only) is trained as a ball this big in the network input
 ZOOM_SHARE = 0.3  # share of training windows zoomed out; the rest keep the close-up size
 LIGHT_SHARE = 0.3  # share of training windows given a random light change
@@ -62,21 +64,28 @@ def whole_picture_transform(width_px, height_px):
     )
 
 
-def normalised(image, transform):
-    """One BGR camera image as 3 normalised RGB channels of the network input (float16)."""
-    warped = cv2.warpAffine(image, transform, (INPUT_WIDTH_PX, INPUT_HEIGHT_PX))
-    rgb = cv2.cvtColor(warped, cv2.COLOR_BGR2RGB) / 255.0
-    return ((rgb - IMAGENET_MEAN_RGB) / IMAGENET_STD_RGB).transpose(2, 0, 1).astype(np.float16)
+def warped(image, transform):
+    """One BGR camera image fitted into the network input, as 3 RGB channels (uint8: a frame
+    held for training takes half the memory of float16, so ~2,800 labels fit Colab's RAM)."""
+    fitted = cv2.warpAffine(image, transform, (INPUT_WIDTH_PX, INPUT_HEIGHT_PX))
+    return cv2.cvtColor(fitted, cv2.COLOR_BGR2RGB).transpose(2, 0, 1)
+
+
+def network_input(frames):
+    """Consecutive warped frames as one normalised network input (float16, 3 channels each)."""
+    mean = np.tile(IMAGENET_MEAN_RGB, len(frames))[:, None, None]
+    std = np.tile(IMAGENET_STD_RGB, len(frames))[:, None, None]
+    return ((np.concatenate(frames) / 255.0 - mean) / std).astype(np.float16)
 
 
 def read_frames(clip, video, wanted):
-    """The wanted frame numbers of the video, keyed (clip, number), in network-input form."""
+    """The wanted frame numbers of the video, keyed (clip, number), warped (see network_input)."""
     capture, frames, index = cv2.VideoCapture(video), {}, 0
     ok, image = capture.read()
     transform = whole_picture_transform(image.shape[1], image.shape[0])
     while ok:
         if index in wanted:
-            frames[(clip, index)] = normalised(image, transform)
+            frames[(clip, index)] = warped(image, transform)
         index += 1
         ok, image = capture.read()
     return frames, transform
@@ -154,7 +163,7 @@ def batch_tensors(batch, labels, frames, transform, device, rng):
     """Inputs, targets and which output channel is trained, for one batch of windows."""
     inputs, targets = [], []
     for (clip, start), position in batch:
-        window = np.concatenate([frames[(clip, start + step)] for step in range(3)])
+        window = network_input([frames[(clip, start + step)] for step in range(3)])
         window, window_transform, zoom = random_zoom_out(random_light(window, rng), transform, rng)
         inputs.append(window)
         targets.append(target_heatmap(labels[(clip, start + position)], window_transform, zoom))
@@ -164,40 +173,69 @@ def batch_tensors(batch, labels, frames, transform, device, rng):
     return inputs, targets, positions
 
 
-def train(network, train_windows, labels, frames, transform, device, test_numbers, out, epochs):
+def train(
+    network,
+    train_windows,
+    labels,
+    frames,
+    transform,
+    device,
+    test_numbers,
+    out,
+    epochs,
+    batch_size=BATCH,
+):
     """Fine-tune on the training windows, scoring the held-out labels and saving the model after
-    every epoch; a ball pixel weighs as much as all background pixels."""
-    optimiser = torch.optim.Adam(network.parameters(), lr=LEARNING_RATE)
+    every epoch; a ball pixel weighs as much as all background pixels.
+
+    On CUDA it trains in mixed precision (a T4's tensor cores only speed up float16), and the
+    next batch is cut and augmented on the CPU while the GPU trains on this one."""
+    # ponytail: Adam's step grows with the square root of the batch, so a bigger batch's fewer
+    # steps still learn as far; at BATCH it is LEARNING_RATE as before.
+    learning_rate = LEARNING_RATE * (batch_size / BATCH) ** 0.5
+    optimiser = torch.optim.Adam(network.parameters(), lr=learning_rate)
+    mixed = device == "cuda"
+    scaler = torch.amp.GradScaler("cuda", enabled=mixed)
     rng = np.random.default_rng()
+    prepare = concurrent.futures.ThreadPoolExecutor(max_workers=1)
+    print(f"batch {batch_size}, learning rate {learning_rate:.1e}, mixed precision {mixed}")
     network.train()
     for epoch in range(epochs):
         order, total, started = np.random.permutation(len(train_windows)), 0.0, time.time()
-        for first in range(0, len(order), BATCH):
-            batch = [train_windows[index] for index in order[first : first + BATCH]]
-            inputs, targets, positions = batch_tensors(
-                batch, labels, frames, transform, device, rng
-            )
-            logits = network(inputs)[torch.arange(len(batch), device=device), positions]
+        batches = [
+            [train_windows[index] for index in order[first : first + batch_size]]
+            for first in range(0, len(order), batch_size)
+        ]
+        cut = lambda batch: batch_tensors(batch, labels, frames, transform, device, rng)  # noqa: E731
+        upcoming = prepare.submit(cut, batches[0])
+        for number, batch in enumerate(batches):
+            inputs, targets, positions = upcoming.result()
+            if number + 1 < len(batches):
+                upcoming = prepare.submit(cut, batches[number + 1])
+            with torch.autocast(device_type="cuda", dtype=torch.float16, enabled=mixed):
+                logits = network(inputs)[torch.arange(len(batch), device=device), positions]
             ball_share = targets.mean().clamp(min=1e-4)
             loss = torch.nn.functional.binary_cross_entropy_with_logits(
-                logits,
+                logits.float(),
                 targets,
                 pos_weight=((1 - ball_share) / ball_share).clamp(max=MAX_BALL_WEIGHT),
             )
             optimiser.zero_grad()
-            loss.backward()
-            optimiser.step()
+            scaler.scale(loss).backward()
+            scaler.step(optimiser)
+            scaler.update()
             total += loss.item() * len(batch)
         network.eval()
         print(
             f"epoch {epoch + 1}: loss {total / len(order):.4f} ({time.time() - started:.0f} s)",
             flush=True,
         )
-        for min_score in MIN_SCORES:
-            for zoom in (1.0, TEST_ZOOM):
-                hits, balls, wrong, false_alarms = score(
-                    network, test_numbers, labels, frames, transform, device, min_score, zoom
-                )
+        for zoom in (1.0, TEST_ZOOM):
+            heatmaps = test_heatmaps(
+                network, test_numbers, frames, transform, device, zoom, batch_size, mixed
+            )
+            for min_score in MIN_SCORES:
+                hits, balls, wrong, false_alarms = score(heatmaps, labels, test_numbers, min_score)
                 size = "close-up" if zoom == 1.0 else f"far ({zoom:.0%})"
                 print(
                     f"  score >= {min_score} {size}: found {hits}/{balls} ({hits / balls:.0%})"
@@ -209,20 +247,38 @@ def train(network, train_windows, labels, frames, transform, device, test_number
     network.eval()
 
 
-def score(network, test_numbers, labels, frames, transform, device, min_score, zoom=1.0):
-    """Found, wrong place and false alarms on the held-out labels (labelled frame last of 3),
-    with the frames shrunk by zoom."""
+def test_heatmaps(network, test_numbers, frames, transform, device, zoom, batch_size, mixed):
+    """{(clip, number): (ball heatmap, its inverse transform)} for every held-out label with its
+    3 frames (labelled frame last), shrunk by zoom: run once and scored at every threshold."""
+    keys = [
+        (clip, number)
+        for clip, number in test_numbers
+        if all((clip, number - step) in frames for step in range(3))
+    ]
+    heatmaps = {}
+    for first in range(0, len(keys), batch_size):
+        chunk = keys[first : first + batch_size]
+        inputs, inverses = [], []
+        for clip, number in chunk:
+            window = network_input([frames[(clip, number - 2 + step)] for step in range(3)])
+            window, window_transform = centred_zoom_out(window, transform, zoom)
+            inputs.append(window)
+            inverses.append(cv2.invertAffineTransform(window_transform))
+        batch = torch.from_numpy(np.stack(inputs)).float().to(device)
+        with (
+            torch.no_grad(),
+            torch.autocast(device_type="cuda", dtype=torch.float16, enabled=mixed),
+        ):
+            outputs = network(batch)[:, 2].float().sigmoid().cpu().numpy()
+        heatmaps.update(zip(chunk, zip(outputs, inverses, strict=True), strict=True))
+    return heatmaps
+
+
+def score(heatmaps, labels, test_numbers, min_score):
+    """Found, wrong place and false alarms on the held-out labels at one score threshold."""
     hits = wrong = false_alarms = 0
-    for clip, number in test_numbers:
-        if not all((clip, number - step) in frames for step in range(3)):
-            continue
-        inputs = np.concatenate([frames[(clip, number - 2 + step)] for step in range(3)])
-        inputs, window_transform = centred_zoom_out(inputs, transform, zoom)
-        inverse = cv2.invertAffineTransform(window_transform)
-        inputs = inputs[None]
-        with torch.no_grad():
-            heatmap = network(torch.from_numpy(inputs).float().to(device)).sigmoid()[0, 2]
-        blobs, label = ball_blobs(heatmap.cpu().numpy(), min_score), labels[(clip, number)]
+    for key, (heatmap, inverse) in heatmaps.items():
+        blobs, label = ball_blobs(heatmap, min_score), labels[key]
         if not blobs:
             continue
         found = blobs[0]  # the strongest
@@ -239,14 +295,20 @@ def score(network, test_numbers, labels, frames, transform, device, min_score, z
 
 
 def main():
-    torch.set_num_threads(THREADS)
-    cv2.setNumThreads(THREADS)
     parser = argparse.ArgumentParser()
     parser.add_argument("out")
     parser.add_argument("clips", nargs="+", help="video labels.json pairs")
     parser.add_argument("--start", default=WEIGHTS, help="checkpoint to fine-tune from")
     parser.add_argument("--epochs", type=int, default=EPOCHS)
+    parser.add_argument("--batch", type=int, default=BATCH, help="windows per step: 16 on a T4")
+    parser.add_argument(
+        "--threads", type=int, help="CPU threads; default all on a GPU box, else THREADS"
+    )
     arguments = parser.parse_args()
+    threads = arguments.threads or (os.cpu_count() if torch.cuda.is_available() else THREADS)
+    torch.set_num_threads(threads)
+    cv2.setNumThreads(threads)
+    torch.backends.cudnn.benchmark = True  # one input size: let cuDNN pick its fastest kernels
     assert len(arguments.clips) % 2 == 0, "clips come in video labels.json pairs"
     labels, frames, test_numbers, train_numbers, transform = {}, {}, [], [], None
     pairs = zip(arguments.clips[::2], arguments.clips[1::2], strict=True)
@@ -276,6 +338,7 @@ def main():
         test_numbers,
         arguments.out,
         arguments.epochs,
+        arguments.batch,
     )
     print(f"each epoch saved as {arguments.out}.epoch<N>", flush=True)
 
