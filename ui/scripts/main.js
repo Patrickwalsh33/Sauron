@@ -3,6 +3,7 @@
 // #live is the same), #replay/<both|3d>/<serve id> (a replay on the umpire screen) and #serves.
 import * as welcome from "./pages/welcome.js";
 import * as setup from "./pages/setup.js";
+import * as ballPage from "./pages/ball.js";
 import * as umpire from "./pages/umpire.js";
 import * as servesPage from "./pages/serves.js";
 import { appMenu, watchFeeds } from "./pages/parts.js";
@@ -14,13 +15,13 @@ import { dismissServe, loadDismissed, loadOverlays, loadReplaySpeed, loadServeNu
 import { drawModels } from "./models.js";
 import { fitStage } from "./stage.js";
 
-const PAGES = { welcome, setup, cameras: setup, lens: setup, position: setup, start: setup, call: umpire, live: umpire, replay: umpire, serves: servesPage };
+const PAGES = { welcome, setup, cameras: setup, lens: setup, ball: ballPage, position: setup, start: setup, call: umpire, live: umpire, replay: umpire, serves: servesPage };
 const UMPIRE_ROUTES = ["call", "live"]; // the live umpire screen; a replay is left alone so its clips keep playing
 const STATUS_REFRESH_MS = 2000;
 const WATCH_REFRESH_MS = 500;
 const page = document.querySelector("#page");
 const menu = document.querySelector("#menu");
-const MENU_ROUTE = { cameras: "setup", lens: "setup", position: "setup", start: "setup", live: "call", replay: "call" }; // setup steps light up Setup
+const MENU_ROUTE = { cameras: "setup", lens: "setup", ball: "setup", position: "setup", start: "setup", live: "call", replay: "call" }; // setup steps light up Setup
 
 const app = { link: "connecting", status: null, calibration: null, watching: null, renders: {} }; // renders: serve id → "building" | "ready" | "unavailable"
 
@@ -167,7 +168,7 @@ function receiveVerdict(message) {
 }
 
 /** Poll the endpoints that are not built yet; each page fills in as soon as one answers.
- * The lens page is left out: it updates its own strip, and a redraw would restart its live picture. */
+ * The lens and ball pages are left out: they update their own strips, and a redraw would restart the live picture. */
 async function refreshReadings() {
   const askedAt = performance.now();
   const timedStatus = fetchJson(SOURCES.status).then((answer) => [answer, Math.round(performance.now() - askedAt)]);

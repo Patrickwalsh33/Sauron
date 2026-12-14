@@ -6,7 +6,15 @@ const goodLens = { rms_px: 0.31, coverage: 0.81 };
 const status = { cameras: { left: { connected: true }, right: { connected: true } }, cameras_apart_ms: 0.4 };
 
 test("with no endpoints yet, every step is still to do", () => {
-  assert.deepEqual(setupProgress(null, null), { cameras: "todo", lens: "todo", position: "todo" });
+  assert.deepEqual(setupProgress(null, null), { cameras: "todo", lens: "todo", ball: "todo", position: "todo" });
+});
+
+test("a ball clip labelled part way needs finishing, and judging does not wait for it", () => {
+  const ball = { left: { frames: 150, labelled: 150 }, right: { frames: 150, labelled: 40 } };
+  assert.equal(setupProgress(status, { ball }).ball, "fix");
+  const done = { left: { frames: 150, labelled: 150 }, right: { frames: 138, labelled: 138 } };
+  assert.equal(setupProgress(status, { ball: done }).ball, "good");
+  assert.equal(checksPassed(setupProgress(status, { ball: done })), 1); // only Cameras: ball labels are not a judging check
 });
 
 test("a step passes only when both cameras pass", () => {

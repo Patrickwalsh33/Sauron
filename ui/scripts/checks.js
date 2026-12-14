@@ -33,6 +33,12 @@ export function lensCheck(lens) {
   return lens.rms_px <= LIMITS.lensRmsPx && lens.coverage >= LIMITS.lensCoverage ? GOOD : FIX;
 }
 
+/** One camera's ball labels: every frame of its clip labelled and saved. */
+export function ballCheck(ball) {
+  if (!ball?.labelled) return TODO;
+  return ball.labelled >= ball.frames ? GOOD : FIX;
+}
+
 /** Camera position: saved from a body walk, for both cameras. */
 const positionCheck = (position) => (position?.calibrated ? GOOD : TODO);
 
@@ -41,12 +47,16 @@ export function setupProgress(status, calibration) {
   return {
     cameras: camerasCheck(status),
     lens: combine(SIDES.map((side) => lensCheck(calibration?.lens?.[side]))),
+    ball: combine(SIDES.map((side) => ballCheck(calibration?.ball?.[side]))),
     position: positionCheck(calibration?.position),
   };
 }
 
-/** How many setup checks pass, out of three. */
-export const checksPassed = (progress) => Object.values(progress).filter((state) => state === GOOD).length;
+/** The checks judging needs. Ball labels only gather training data for the ball detector. */
+export const REQUIRED_CHECKS = ["cameras", "lens", "position"];
+
+/** How many of the required checks pass, out of three. */
+export const checksPassed = (progress) => REQUIRED_CHECKS.filter((id) => progress[id] === GOOD).length;
 
 /**
  * Do the replay readings agree? readings are heights above the waist in metres; null means that view has no reading yet.

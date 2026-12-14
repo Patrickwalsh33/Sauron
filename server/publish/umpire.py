@@ -14,9 +14,12 @@ import subprocess
 import sys
 import threading
 import time
+import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from lib.config import load_judge_config
+from server.calib import ball_training
+from server.calib.ball_labels import FRAMES_TO_LABEL, BallLabelling, checked_frames_to_label
 from server.calib.live import Calibration
 from server.detect import live_ball
 from server.detect.live import LiveDetectors
@@ -42,6 +45,9 @@ CLIP = re.compile(r"/serves/([\w-]+)/clip/(left|right)\.mp4")
 LENS = re.compile(r"/calibration/lens/(left|right)")
 LENS_ACTIONS = {"start", "calibrate", "reset"}
 LIVE_DETECTORS = {"ball": live_ball.start}
+BALL_LABELS = re.compile(r"/calibration/ball/(left|right)")
+BALL_FRAME = re.compile(r"/calibration/ball/(left|right)/frames/(\d+)\.jpg")
+BALL_ACTION = re.compile(r"/calibration/ball/(left|right)/(record|upload|labels)")
 # Pose first: it finds the player on the clean picture, before the others draw on it.
 OVERLAYS = ("pose", *LIVE_DETECTORS, "lens")
 
@@ -51,13 +57,22 @@ class UmpireHandler(BaseHTTPRequestHandler):
     verdicts: Verdicts
     detectors: LiveDetectors
     live_judge: LiveJudge
+    labelling: BallLabelling
 
     def do_GET(self):
         path = self.path.split("?", 1)[0]
         if path == "/events":
             return self.events()
         if path == "/calibration":
-            return self.send_json(self.calibration.snapshot())
+            return self.send_json({**self.calibration.snapshot(), "ball": self.labelling.summary()})
+        if match := BALL_LABELS.fullmatch(path):
+            return self.send_json(self.labelling.snapshot(match[1]))
+        if path == "/calibration/ball/training":
+            return self.send_json(ball_training.training_summary(self.labelling.training_clips()))
+        if path == "/calibration/ball/training.zip":
+            return self.training_zip()
+        if match := BALL_FRAME.fullmatch(path):
+            return self.send_file(self.labelling.frame_path(match[1], int(match[2])))
         if path == "/status":
             return self.send_json(self.calibration.feeds.status())
         if match := LIVE.fullmatch(path):
@@ -75,6 +90,8 @@ class UmpireHandler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         path = self.path.split("?", 1)[0]
+        if match := BALL_ACTION.fullmatch(path):  # before the JSON: an upload is a video
+            return self.ball_action(*match.groups())
         try:
             length = int(self.headers.get("Content-Length") or 0)
             body = json.loads(self.rfile.read(length) or b"{}")
@@ -226,10 +243,45 @@ class UmpireHandler(BaseHTTPRequestHandler):
             pass  # the browser had enough and closed it
         return None
 
+    def ball_action(self, side, action):
+        """Ball labelling: record 30 s, take an uploaded video, or save the labels."""
+        body = self.rfile.read(int(self.headers.get("Content-Length") or 0))
+        query = urllib.parse.parse_qs(self.path.partition("?")[2])
+        try:
+            frames = checked_frames_to_label(query.get("frames", [FRAMES_TO_LABEL])[0])
+            if action == "record":
+                self.labelling.record(side, frames)
+                return self.send_json(self.labelling.snapshot(side))
+            if action == "upload":
+                return self.send_json(self.labelling.upload(side, body, frames))
+            return self.send_json(self.labelling.save(side, json.loads(body)["labels"]))
+        except (ValueError, KeyError, TypeError) as error:
+            return self.send_error(400, str(error))
+
+    def training_zip(self):
+        """The Colab bundle as a download; 404 until a clip is labelled and saved."""
+        clips = self.labelling.training_clips()
+        if not clips:
+            return self.send_error(404, "no labelled clip with a whole video yet")
+        body = ball_training.training_zip(clips)
+        self.send_response(200)
+        self.send_header("Content-Type", "application/zip")
+        self.send_header("Content-Disposition", f'attachment; filename="{ball_training.ZIP_NAME}"')
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+        return None
+
     def ui_file(self):
         name = self.path.split("?", 1)[0].lstrip("/") or "index.html"
         path = (UI / name).resolve()
-        if not path.is_relative_to(UI) or not path.is_file():  # nothing outside ui/ is served
+        if not path.is_relative_to(UI):  # nothing outside ui/ is served
+            return self.send_error(404)
+        return self.send_file(path)
+
+    def send_file(self, path):
+        """Send a file as it is, or 404."""
+        if path is None or not path.is_file():
             return self.send_error(404)
         body = path.read_bytes()
         self.send_response(200)
@@ -275,6 +327,7 @@ def make_handler(verdicts: Verdicts, calibration: Calibration, sessions: pathlib
     Handler.verdicts = verdicts
     Handler.calibration = calibration
     Handler.detectors = LiveDetectors(calibration.feeds, LIVE_DETECTORS)
+    Handler.labelling = BallLabelling(calibration.feeds)
     config = load_judge_config()
     Handler.live_judge = LiveJudge(
         calibration.feeds,

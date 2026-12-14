@@ -5,8 +5,15 @@
 export const SOURCES = Object.freeze({
   status: "/status", // cameras, sync and exposure
   watching: "/watching", // GET {watching}: is Sauron armed for the next serve; POST {watching} arms (Ready) or cancels
-  calibration: "/calibration", // lens, court and height-check readings per camera
+  calibration: "/calibration", // lens, ball-label and camera-position readings per camera
   lensAction: (side) => `/calibration/lens/${side}`, // POST {action: start | calibrate | reset}
+  ballLabelling: (side) => `/calibration/ball/${side}`, // GET the clip to label and its saved labels
+  ballFrame: (side, index) => `/calibration/ball/${side}/frames/${index}.jpg`,
+  ballRecord: (side, frames) => `/calibration/ball/${side}/record?frames=${frames}`, // POST: count down, record 30 s, keep `frames` to label
+  ballUpload: (side, frames) => `/calibration/ball/${side}/upload?frames=${frames}`, // POST a video file; keep `frames` to label
+  ballTraining: "/calibration/ball/training", // GET the clips going to Colab and the cells to run
+  ballTrainingZip: "/calibration/ball/training.zip", // GET the zip to upload to Colab
+  ballLabels: (side) => `/calibration/ball/${side}/labels`, // POST {labels: {frame index: [u, v, radius] or null}}
   positionAction: "/calibration/position", // POST {action: start | accept | reset, height_cm}
   liveCamera: (side, overlays = []) => `/cameras/${side}/live.mjpg${overlays.length ? `?${overlays.join("&")}` : ""}`, // overlays: "pose", "ball"
   cameraMode: "/cameras/mode", // POST {mode: calibrate | game}: auto exposure for calibrating, pinned for judging

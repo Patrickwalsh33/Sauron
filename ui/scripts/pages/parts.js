@@ -1,5 +1,5 @@
 // Pieces several pages share: the gauge, camera feeds that say what they wait for, tags, the back button and the step rail.
-import { SIDES } from "../checks.js";
+import { REQUIRED_CHECKS, SIDES } from "../checks.js";
 
 /** Escape text from the server before it goes into HTML. */
 export const escapeHtml = (text) => String(text).replace(/[&<>"']/g, (character) => `&#${character.charCodeAt(0)};`);
@@ -78,12 +78,12 @@ export function gauge({ kind, needle = null }) {
     <circle class="disc ${kind}" cx="${centre}" cy="${centre}" r="${radius - 46}"/></svg>`;
 }
 
-const STEPS = [["cameras", "Cameras"], ["lens", "Lens"], ["position", "Camera position"], ["start", "Start"]];
+const STEPS = [["cameras", "Cameras"], ["lens", "Lens"], ["ball", "Ball"], ["position", "Camera position"], ["start", "Start"]];
 
 /** The setup rail: every step with its state, the current one marked. progress comes from checks.setupProgress. */
 export function stepRail(current, progress) {
   const steps = STEPS.map(([id, label], index) => {
-    const state = id === "start" ? (Object.values(progress).every((value) => value === "good") ? "good" : "todo") : progress[id];
+    const state = id === "start" ? (REQUIRED_CHECKS.every((check) => progress[check] === "good") ? "good" : "todo") : progress[id];
     const mark = state === "good" ? "✓" : state === "fix" ? "!" : index + 1;
     return `<a class="step ${state} ${id === current ? "current" : ""}" href="#${id}"><i>${mark}</i>${label}</a>`;
   }).join("");
