@@ -62,6 +62,14 @@ def hit_decision(
             ms = seen.disagreement_ns() / 1e6
             reasons.append(f"UNCERTAIN the cameras put the hit {ms:.0f} ms apart")
             return HitDecision(True, reasons), None
+        drifted = jump is not None and abs(jump.t_ns - seen.contact_ns()) > agree_ns
+        if drifted and at_seen_hit is not None:
+            # After the hit the ball is fast and the cameras' shutters ~10 ms apart, so its 3D
+            # points scatter and the two-curve split slides late onto them (+130 ms, 2026-12-14).
+            # The pictures time the hit to a frame; the slow ball before it triangulates well.
+            ms = (jump.t_ns - seen.contact_ns()) / 1e6
+            reasons.append(f"PASS height where the cameras saw the hit (3D split {ms:+.0f} ms off)")
+            return HitDecision(True, reasons), at_seen_hit
         if jump is not None:
             jumped = f"PASS the ball's velocity jumped {jump.jump_m_per_s:.1f} m/s there in 3D"
             return HitDecision(True, [*reasons, jumped]), contact_at_jump(jump)
@@ -106,10 +114,9 @@ def run_serve(
             near_ns=seen.contact_ns(),
             window_ns=window_ns + seen.disagreement_ns() // 2,
         )
-        if jump is None:
-            at_seen_hit = contact_at_seen_hit(
-                detections, projections, seen.contact_ns(), config.velocity_jump
-            )
+        at_seen_hit = contact_at_seen_hit(
+            detections, projections, seen.contact_ns(), config.velocity_jump
+        )
     log_jump(serve_id, jump, seen_hit_ns)
     agree_ns = round(config.serve_machine.contact_agree_s * NANOSECONDS_PER_SECOND)
     hit, contact = hit_decision(seen, jump, seen_hit_ns, agree_ns, at_seen_hit)
