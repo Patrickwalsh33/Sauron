@@ -10,8 +10,6 @@ import logging
 import mimetypes
 import pathlib
 import re
-import subprocess
-import sys
 import threading
 import time
 import urllib.parse
@@ -21,13 +19,14 @@ from lib.config import load_judge_config
 from server.calib import ball_training
 from server.calib.ball_labels import FRAMES_TO_LABEL, BallLabelling, checked_frames_to_label
 from server.calib.live import Calibration
+from server.calib.serve_clips import ServeClips
 from server.detect import live_ball
 from server.detect.live import LiveDetectors
 from server.ingest import control
 from server.ingest.feeds import small
-from server.publish.clips import clip_mp4
+from server.publish.clips import clip_mp4, preview_mp4
 from server.publish.live_judge import LiveJudge, session_judge_maker
-from server.publish.live_pose import pose_overlay
+from server.publish.live_pose import pose_overlay, server_body
 from server.publish.store import SERVE_FILE
 from server.publish.verdicts import Verdicts as Verdicts
 
@@ -39,15 +38,16 @@ HEARTBEAT_S = 15  # a comment line now and then, so a closed screen is noticed a
 
 
 LIVE = re.compile(r"/cameras/(left|right)/live\.mjpg")
-RENDER = re.compile(r"/serves/([\w-]+)/replay(\.mp4)?")  # Dylan's 3D replay (tools/replay)
-render_lock = threading.Lock()  # one 3D replay rendered at a time (~1 min of CPU each)
 CLIP = re.compile(r"/serves/([\w-]+)/clip/(left|right)\.mp4")
+PREVIEW = re.compile(r"/serves/([\w-]+)/preview/(left|right)\.mp4")  # while it is judged
 LENS = re.compile(r"/calibration/lens/(left|right)")
 LENS_ACTIONS = {"start", "calibrate", "reset"}
 LIVE_DETECTORS = {"ball": live_ball.start}
 BALL_LABELS = re.compile(r"/calibration/ball/(left|right)")
 BALL_FRAME = re.compile(r"/calibration/ball/(left|right)/frames/(\d+)\.jpg")
 BALL_ACTION = re.compile(r"/calibration/ball/(left|right)/(record|upload|labels)")
+SERVE_CLIP_VIDEO = re.compile(r"/serve-clips/([\w-]+)/(left|right)\.mp4")
+SERVE_CLIP_LABEL = re.compile(r"/serve-clips/([\w-]+)/label")
 # Pose first: it finds the player on the clean picture, before the others draw on it.
 OVERLAYS = ("pose", *LIVE_DETECTORS, "lens")
 
@@ -59,6 +59,7 @@ class UmpireHandler(BaseHTTPRequestHandler):
     live_judge: LiveJudge
     labelling: BallLabelling
     local_training: ball_training.LocalTraining
+    serve_clips: ServeClips
 
     def do_GET(self):
         path = self.path.split("?", 1)[0]
@@ -86,9 +87,17 @@ class UmpireHandler(BaseHTTPRequestHandler):
             return self.send_json(self.live_judge.progress())
         if match := CLIP.fullmatch(path):
             return self.clip(*match.groups())
-        if (match := RENDER.fullmatch(path)) and match[2]:
-            video = self.verdicts.serves / match[1] / "replay.mp4"
-            return self.send_video(video.read_bytes()) if video.is_file() else self.send_error(404)
+        if match := PREVIEW.fullmatch(path):
+            return self.preview(*match.groups())
+        if path == "/serve-clips":
+            return self.send_json(self.serve_clips.snapshot())
+        if match := SERVE_CLIP_VIDEO.fullmatch(path):
+            video = self.serve_clips.video(*match.groups())
+            return (
+                self.send_video(video.read_bytes())
+                if video and video.is_file()
+                else self.send_error(404)
+            )
         return self.ui_file()
 
     def do_POST(self):
@@ -125,8 +134,19 @@ class UmpireHandler(BaseHTTPRequestHandler):
             else:
                 self.live_judge.disarm()
             return self.send_json(self.live_judge.progress())
-        if (match := RENDER.fullmatch(path)) and not match[2]:
-            return self.render_3d(match[1])
+        if path == "/serve-clips/record":  # {action: start | stop}
+            if body.get("action") == "start":
+                self.serve_clips.start()
+            else:
+                self.serve_clips.stop()
+            return self.send_json(self.serve_clips.snapshot())
+        if match := SERVE_CLIP_LABEL.fullmatch(path):  # {label: LEGAL | FAULT | NOT_A_SERVE, note}
+            try:
+                return self.send_json(
+                    self.serve_clips.label(match[1], body.get("label"), body.get("note", ""))
+                )
+            except ValueError as error:
+                return self.send_error(400, str(error))
         if path == "/calibration/position":  # walk, check the proposed layout, save it
             self.calibration.position.act(body.get("action"), body.get("height_cm"))
             return self.send_json(self.calibration.position.snapshot())
@@ -206,28 +226,17 @@ class UmpireHandler(BaseHTTPRequestHandler):
             return self.send_error(404, str(error))
         return self.send_video(body)
 
-    def render_3d(self, serve_id):
-        """Render the serve's 3D replay unless it exists (~1 min); answers when it is done.
-
-        tools/replay renders it, run as its own process: the server does not import tools/, and
-        the minute of CPU stays out of the server. 503 says what is missing (Pillow, the ball).
-        """
+    def preview(self, serve_id, side):
+        """A serve's camera clip while it is being judged, from its saved replay frames."""
         folder = self.verdicts.serves / serve_id
-        if not (folder / SERVE_FILE).is_file():
+        if not (folder / "replay").is_dir():
             return self.send_error(404)
-        command = [sys.executable, str(ROOT / "main.py"), "replay-video", str(folder)]
-        with render_lock:
-            if not (folder / "replay.mp4").is_file():
-                log.info("%s: rendering the 3D replay", serve_id)
-                started_s = time.monotonic()
-                done = subprocess.run(command, cwd=ROOT, capture_output=True, text=True)
-                if done.returncode:
-                    log.error("%s: 3D replay failed:\n%s", serve_id, done.stderr.strip()[-2000:])
-                    missing = "No module named 'PIL'" in done.stderr or "render-ball" in done.stderr
-                    why = done.stderr.strip().splitlines()[-1] if done.stderr.strip() else "failed"
-                    return self.send_error(503 if missing else 500, f"3D replay: {why}")
-                log.info("%s: 3D replay rendered in %.0f s", serve_id, time.monotonic() - started_s)
-        return self.send_json({"ready": True})
+        try:
+            body = preview_mp4(folder, side).read_bytes()
+        except (OSError, KeyError, ValueError) as error:
+            log.warning("%s: no %s preview: %s", serve_id, side, error)
+            return self.send_error(404, str(error))
+        return self.send_video(body)
 
     def send_video(self, body: bytes):
         """An MP4, with byte ranges so the browser can seek and loop it."""
@@ -342,6 +351,7 @@ def make_handler(verdicts: Verdicts, calibration: Calibration, sessions: pathlib
     Handler.detectors = LiveDetectors(calibration.feeds, LIVE_DETECTORS)
     Handler.labelling = BallLabelling(calibration.feeds)
     Handler.local_training = ball_training.LocalTraining()
+    Handler.serve_clips = ServeClips(calibration.feeds)
     config = load_judge_config()
     Handler.live_judge = LiveJudge(
         calibration.feeds,
@@ -350,6 +360,7 @@ def make_handler(verdicts: Verdicts, calibration: Calibration, sessions: pathlib
         config,
         sessions,
         verdicts.serves,
+        server_body,
     )
     return Handler
 

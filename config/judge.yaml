@@ -22,8 +22,8 @@ live_serve:
   max_serve_s: 6.0
   # The hit (serve_machine below) ends the serve at once, and only the stretch around it is
   # judged. No hit: nothing is judged.
-  seconds_before_hit: 1.2
-  seconds_after_hit: 0.6   # margin: a trigger at the bounce cut out the real hit at 0.3
+  seconds_before_hit: 2.0  # wide: the live hit can be a second early
+  seconds_after_hit: 1.5   # wide: recording went on until the real hit and its outgoing flight
 
 ball_detection:
   # OpenCV HSV, hue 0-179. A first guess at ball yellow; tune on the dev clips (#17).
@@ -67,14 +67,9 @@ skeleton:
   # 53% of standing height, waist 60%, shoulders 82% (server/fuse/waist-definition.md).
   waist_share_of_hip_to_shoulder: 0.25
 
-velocity_jump:
-  # The hit is where the ball's velocity jumps after the bounce, found in 3D from both cameras.
-  max_pair_gap_s: 0.025     # pair a sighting with the other camera's sightings either side of it
-  max_pair_miss_px: 15.0    # farther from either pixel: the cameras saw two different things
-  min_fall_m: 0.3           # the drop before the bounce
-  min_points_each_side: 4   # sightings on each side of the hit, so each curve is a real fit
-  min_jump_m_per_s: 4.0     # a racket changes the ball's velocity by 5-9 m/s; noise by under 1
-  min_fit_gain: 3.0         # two gravity curves must fit at least this much better than one
+contact:
+  # The ball in 3D at the moment the cameras saw the hit (the time is 2D, the height 3D).
+  max_pair_miss_px: 25.0    # farther from either pixel: the cameras saw two different things. 15 px dropped the falling ball just before the hit (rough clock alignment, 2026-12-14)
 
 serve_machine:
   # The serve's sequence in each camera's picture: held, dropped, bounced, struck (see
@@ -88,6 +83,8 @@ serve_machine:
   max_gap_frames: 5         # velocity is taken across at most this many missed frames (live sees ~1 in 3)
   held_max_px_s: 140        # held: slower than this...
   held_min_frames: 8        # ...for this many sightings
+  held_wrist_px: 140        # ...near a wrist, or above the hips inside the body (with a skeleton)
+  toss_margin_px: 46        # slack round the hips and the body's sides (hackathon: 20 px x2.3)
   held_lost_frames: 23      # held cancels if the ball is unseen this long (a hand hides it)
   held_timeout_s: 10.0
   drop_frames: 3            # dropped: this many sightings falling faster than...
@@ -109,18 +106,20 @@ serve_machine:
   strike_turn_deg: 60       # or turned this much at speed
   strike_jump_px: 70        # or seen again this far from where it was heading after a gap
   reversal_min_down_px_s: 230  # or fell at least this fast after the bounce, then turned up (hit on the way down)
-  rebounce_px: 70           # a turn this close to the first bounce's height is another bounce
+  rebounce_px: 70           # a turn this close to the first bounce's height is another bounce (no skeleton)
+  rebounce_m: 0.2           # with a skeleton: this close in metres (the hackathon's 6 ball radii)
+  floor_share_of_body: 0.15 # with a skeleton: a turn this share of ankle-to-shoulder above the ankles is a bounce
+  shoulder_to_ankle_m: 1.4  # the player's shoulder-to-ankle length, for metres in the picture
   edge_px: 35               # lost this close to the picture's edge after a bounce: hit out of the picture
-  kick_min_px_s: 580        # a soft hit: two gravity curves fit the path, velocity changes by this...
+  kick_min_px_s: 580        # a soft hit: two gravity curves fit the path, velocity changes by this... (and a "hit" with under 2 of its next 6 sightings this fast was a catch)
   kick_min_fit_gain: 3.0    # ...and fit this many times better than one curve
   kick_min_points: 4        # ...each at least this many sightings
   refine_frames: 4          # the fit may move a triggered contact at most this many frames
-  post_hit_s: 0.25          # struck: sightings this long after the contact confirm it
+  post_hit_s: 0.8           # struck: sightings this long after the contact confirm it (hackathon: 0.8)
   contact_agree_s: 0.07     # both cameras' contacts further apart than this: the umpire decides
-  height_window_s: 0.15     # 3D looks for the velocity jump this close to the contact found here
 
 verdict:
-  uncertainty_multiplier_k: 2.0
+  uncertainty_band_m: 0.05  # UNCERTAIN only when the contact is within this of the waist
   # A first guess: an ankle joint sits about 0.1 m up when the foot is flat. Tune in #30.
   max_ankle_height_on_ground_m: 0.15
   # No foot on the ground at contact is a fault (FIP 6.4). Off for the demo: serve height only.

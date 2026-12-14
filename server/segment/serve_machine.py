@@ -14,20 +14,26 @@ apart. Rules that matter:
   - a change only stands if two gravity curves fit the path around it far better than one
     (find_kick): per-sighting speeds wobble by hundreds of px/s from 1-2 px of noise;
   - a soft hit that only bends the path is found by that fit alone, when the ball is lost.
-Not ported: the ball's radius (our detector gives none) and the skeleton (held near a wrist,
-the floor from the ankles); held is any slow ball, the floor is the first bounce's height.
+With the server's skeleton (see(), as the hackathon did): held is a slow ball near a wrist or
+above the hips; a turn within floor_share_of_body of the ankles is a floor bounce; a ball first
+seen rising from hand height is a toss, not a rebound; "near the first bounce" is rebounce_m,
+measured with the body's size (the hackathon's 6 ball radii: WASB's blob size is the network's,
+not the ball's). Without a skeleton each falls back to pixels: any slow ball is held, and the
+floor is the first bounce's height. Not ported: the ball growing towards the camera (ours are
+side-on).
 """
 
 import math
 from collections import deque
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from enum import StrEnum
 
 import numpy as np
 
 from lib.config import ServeMachineSettings
-from lib.contracts import BallDetection2D, CameraId
+from lib.contracts import BallDetection2D, CameraId, Joint
+from server.detect.pose import COCO_17_JOINT_INDEX
 
 NS_PER_S = 1_000_000_000
 
@@ -58,6 +64,56 @@ class Sighting:
     @property
     def speed(self) -> float:
         return math.hypot(self.du, self.dv)
+
+
+@dataclass(frozen=True)
+class Player:
+    """The server's body in one camera's picture, from the skeleton model (same pixels as the
+    ball): what the hackathon's machine used to tell a held ball, a toss and a floor bounce."""
+
+    wrists: tuple[tuple[float, float], ...]
+    hip_v: float | None
+    shoulder_v: float | None
+    ankle_vs: tuple[float, ...]
+    box: tuple[float, float, float, float] | None  # u0, v0, u1, v1 of the confident joints
+
+    @classmethod
+    def from_joints(cls, joints: Mapping[Joint, tuple[float, float, float]], min_confidence):
+        """From joint -> (u, v, confidence); joints below min_confidence are left out."""
+        seen = {joint: (u, v) for joint, (u, v, score) in joints.items() if score >= min_confidence}
+
+        def mean_v(*names):
+            vs = [seen[name][1] for name in names if name in seen]
+            return sum(vs) / len(vs) if vs else None
+
+        points = list(seen.values())
+        box = None
+        if points:
+            us, vs = [u for u, _ in points], [v for _, v in points]
+            box = (min(us), min(vs), max(us), max(vs))
+        return cls(
+            wrists=tuple(seen[j] for j in (Joint.LEFT_WRIST, Joint.RIGHT_WRIST) if j in seen),
+            hip_v=mean_v(Joint.LEFT_HIP, Joint.RIGHT_HIP),
+            shoulder_v=mean_v(Joint.LEFT_SHOULDER, Joint.RIGHT_SHOULDER),
+            ankle_vs=tuple(seen[j][1] for j in (Joint.LEFT_ANKLE, Joint.RIGHT_ANKLE) if j in seen),
+            box=box,
+        )
+
+    @classmethod
+    def from_pose(cls, points, scores, min_confidence):
+        """From the pose model's COCO-17 (points K x 2, scores K)."""
+        joints = {
+            joint: (float(points[index][0]), float(points[index][1]), float(scores[index]))
+            for joint, index in COCO_17_JOINT_INDEX.items()
+        }
+        return cls.from_joints(joints, min_confidence)
+
+    def floor_and_shoulder_v(self) -> tuple[float, float] | None:
+        """(the floor under the feet, the shoulders) in image v, or None without both."""
+        if not self.ankle_vs or self.shoulder_v is None:
+            return None
+        floor_v = max(self.ankle_vs)
+        return (floor_v, self.shoulder_v) if floor_v > self.shoulder_v else None
 
 
 @dataclass(frozen=True)
@@ -133,6 +189,7 @@ class ServeMachine:
     struck_frame: int | None = None
     t0_ns: int | None = None
     jumped_to: tuple | None = None  # (frame, u, v): a sighting too far from the last, unconfirmed
+    player: Player | None = None  # the server's latest skeleton in this camera, if any
 
     # --- feeding ---------------------------------------------------------------------------
 
@@ -151,6 +208,10 @@ class ServeMachine:
         if self.frame is not None and frame <= self.frame:
             return hit  # same or older frame: already fed
         return hit or self.step(frame, t_ns, uv)
+
+    def see(self, player: Player | None):
+        """The server's latest skeleton in this camera (the hackathon fed one every few frames)."""
+        self.player = player
 
     def finish(self, t_ns: int) -> Hit | None:
         """No more sightings after t_ns: run on until a lost ball and a pending hit are decided."""
@@ -217,14 +278,15 @@ class ServeMachine:
         s = self.settings
         if seen is None:
             return None
-        if seen.speed <= s.held_max_px_s:
+        if seen.speed <= s.held_max_px_s and self.near_hand(seen):
             self.slow_count += 1
             if self.slow_count >= s.held_min_frames:
                 self.go(State.HELD)
                 self.was_held = True
         elif self.is_dropping():
             self.drop()
-        elif self.is_rising():  # first seen rising fast: the drop and bounce were missed
+        elif self.is_rising() and not self.is_toss(list(self.recent)[-s.rebound_frames - 1]):
+            # first seen rising fast: the drop and bounce were missed
             self.path = list(self.recent)[-s.rebound_frames - 1 :]
             self.bounced_at(self.path[0], inferred=True, v=None)
         else:
@@ -313,6 +375,14 @@ class ServeMachine:
         if (self.frame - self.struck_frame) / s.frames_per_s < s.post_hit_s:
             return None
         contact, evidence = self.pending
+        if self.stayed(contact, list(self.recent)):
+            # Seen after the contact, and never far from it: stopped, not struck. A ball caught as
+            # it fell after the bounce lifts a few px in the hand, a "reversal" (2026-12-14).
+            # Caught, as a dribble is: held again, so the next lift is a new serve's.
+            self.clear()
+            self.go(State.HELD)
+            self.was_held = True
+            return None
         confirmed = self.confirm(contact, evidence)
         if confirmed is None:
             return None
@@ -375,6 +445,18 @@ class ServeMachine:
         curve = np.polyfit(t - t[0], [each.v for each in last], 2)
         return 2 * curve[0] < s.caught_max_fall_px_s2
 
+    def stayed(self, contact: Sighting, sightings: Sequence[Sighting]) -> bool:
+        """The ball never moved like a struck one just after the contact: stopped (caught).
+        A struck ball is fast at once, even flying away from a side camera (~700 px/s,
+        live_20261214_152305); a caught one is slow, bar a lone noisy reading as the hand moves
+        (live_20261214_152647). Distance in the picture can't tell them apart, nor speed over
+        the whole wait: a struck ball may be caught later."""
+        after = [each for each in sightings if each.frame > contact.frame][:6]
+        if len(after) < self.settings.kick_min_points:
+            return False  # lost at once: a struck ball blurs and flies off
+        fast = sum(each.speed >= self.settings.kick_min_px_s for each in after)
+        return fast < 2
+
     def is_rising(self) -> bool:
         """The last rebound_frames sightings all rise faster than bounce_min_up_px_s."""
         s = self.settings
@@ -385,6 +467,52 @@ class ServeMachine:
             each.missed <= s.max_gap_frames and each.dv <= -s.bounce_min_up_px_s for each in last
         )
 
+    def near_hand(self, sighting: Sighting) -> bool:
+        """A slow ball near a wrist, or above the hips inside the body: held. Without a skeleton
+        any slow ball is (the hackathon's _near_hand)."""
+        player = self.player
+        if player is None:
+            return True
+        reach = self.settings.held_wrist_px
+        if any(math.dist((sighting.u, sighting.v), wrist) <= reach for wrist in player.wrists):
+            return True
+        if player.hip_v is None or player.box is None:
+            return False
+        margin = self.settings.toss_margin_px
+        return (
+            sighting.v <= player.hip_v
+            and player.box[0] - margin <= sighting.u <= player.box[2] + margin
+        )
+
+    def is_toss(self, start: Sighting) -> bool:
+        """A ball rising from hand height is a toss, not a rebound off the floor. Without a
+        skeleton it can't be told and the rebound is allowed (the hackathon's _is_toss)."""
+        player = self.player
+        if player is None or player.hip_v is None:
+            return False
+        if start.v < player.hip_v:
+            return True
+        return self.near_hand(start) and start.v < player.hip_v + self.settings.toss_margin_px
+
+    def floor_zone_v(self) -> float | None:
+        """Image v below which a turn is a floor bounce: floor_share_of_body of the
+        ankle-to-shoulder height above the ankles. None without a skeleton."""
+        body = self.player.floor_and_shoulder_v() if self.player else None
+        if body is None:
+            return None
+        floor_v, shoulder_v = body
+        return floor_v - self.settings.floor_share_of_body * (floor_v - shoulder_v)
+
+    def rebounce_px(self) -> float:
+        """How close to the first bounce's height a turn is another bounce: rebounce_m at the
+        body's scale with a skeleton, else rebounce_px."""
+        body = self.player.floor_and_shoulder_v() if self.player else None
+        if body is None:
+            return self.settings.rebounce_px
+        floor_v, shoulder_v = body
+        px_per_m = (floor_v - shoulder_v) / self.settings.shoulder_to_ankle_m
+        return self.settings.rebounce_m * px_per_m
+
     def near_floor(self, sighting: Sighting) -> bool:
         """Is this low point another bounce rather than a racket contact?
 
@@ -392,9 +520,12 @@ class ServeMachine:
         it: a ball lifted or tossed up before the serve looked like one rising off a missed
         bounce, and its real bounce was then called the hit, live too early (2026-12-13).
         """
+        floor_v = self.floor_zone_v()
+        if floor_v is not None and sighting.v >= floor_v:
+            return True
         if self.bounce_v is None:
             return sighting.v >= max(each.v for each in self.path)
-        return sighting.v >= self.bounce_v - self.settings.rebounce_px
+        return sighting.v >= self.bounce_v - self.rebounce_px()
 
     def left_picture(self, sighting: Sighting) -> bool:
         s, edge = self.settings, self.settings.edge_px
@@ -433,7 +564,9 @@ class ServeMachine:
         self.go(State.DROPPED)
 
     def bounced_at(self, sighting: Sighting, inferred: bool, v: float | None):
-        if self.bounce is None and v is not None:
+        if v is not None and (self.bounce_v is None or v > self.bounce_v):
+            # The floor is the lowest bounce seen: a false first "bounce" in the hand (one frame
+            # after the drop) made the real hit, below it, read as another bounce (serve 79).
             self.bounce_v = v
         self.bounce, self.bounce_inferred = sighting, inferred
         self.fell_after_bounce = 0.0
@@ -453,7 +586,7 @@ class ServeMachine:
         s = self.settings
         path = self.after_bounce()
         kick = find_kick(path, s.kick_min_points, s.kick_min_px_s, s.kick_min_fit_gain)
-        if kick is None or self.near_floor(path[kick[0]]):
+        if kick is None or self.near_floor(path[kick[0]]) or self.stayed(path[kick[0]], path):
             return False
         self.strike(path[kick[0]], ("kick",))
         return True
@@ -574,15 +707,23 @@ def watch_serve(
     detections: Sequence[BallDetection2D],
     settings: ServeMachineSettings,
     live_hit_ns: int | None = None,
+    players: Mapping[CameraId, Sequence[tuple[int, Player]]] | None = None,
 ) -> ServeSeen:
-    """Run one machine per camera over its sightings (times on the shared clock)."""
+    """Run one machine per camera over its sightings (times on the shared clock). players gives
+    each camera's skeletons as (t_ns, Player); each machine sees the latest before a sighting."""
     every_hit, furthest = {}, {}
     for camera_id in sorted({each.camera_id for each in detections}):
         sightings = sorted(
             (each for each in detections if each.camera_id == camera_id), key=lambda e: e.t_ns
         )
-        machine = ServeMachine(settings)
-        hits = [machine.update(sighting.t_ns, sighting.uv) for sighting in sightings]
+        bodies = sorted((players or {}).get(camera_id, ()), key=lambda each: each[0])
+        machine, shown = ServeMachine(settings), 0
+        hits = []
+        for sighting in sightings:
+            while shown < len(bodies) and bodies[shown][0] <= sighting.t_ns:
+                machine.see(bodies[shown][1])
+                shown += 1
+            hits.append(machine.update(sighting.t_ns, sighting.uv))
         hits.append(machine.finish(sightings[-1].t_ns))
         every_hit[camera_id] = [hit for hit in hits if hit is not None]
         furthest[camera_id] = machine.furthest

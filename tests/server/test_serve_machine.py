@@ -2,12 +2,19 @@
 pixels scaled x2.3 for our cameras). Only what it outputs is checked: a serve or not, and where
 its contact is."""
 
+import json
+import pathlib
 import random
 import unittest
 
-from lib.config import load_judge_config
-from server.segment.serve_machine import ServeMachine
+import numpy as np
 
+from lib.config import load_judge_config
+from lib.contracts import Joint
+from server.detect.pose import COCO_17_JOINT_INDEX
+from server.segment.serve_machine import Player, ServeMachine, Sighting
+
+PATHS = pathlib.Path(__file__).parent / "paths"  # real cameras' sightings, for real cases
 FPS = 46.0
 GRAVITY_PX_S2 = 3400.0
 FLOOR_V = 900.0
@@ -90,9 +97,11 @@ class Sim:
         return self
 
 
-def run(sim, every=1):
-    """Feed the path to a fresh machine (every Nth frame, as live sees ~1 in 3); return its hits."""
+def run(sim, every=1, player=None):
+    """Feed the path to a fresh machine (every Nth frame, as live sees ~1 in 3); return its hits.
+    player: the server's skeleton the machine sees throughout."""
     machine = ServeMachine(load_judge_config().serve_machine)
+    machine.see(player)
     hits = []
     for i, frame in enumerate(sim.frames):
         if frame is not None and i % every == 0:
@@ -186,11 +195,103 @@ class ServeMachineTest(unittest.TestCase):
         sim.bounce_then_rise_to(681).hit(-1150, -1610)
         self.assert_contact_at_hit(run(sim), sim)
 
+    def test_a_ball_caught_as_it_falls_after_the_bounce_is_not_a_serve(self):
+        # live_20261214_152647: up off the floor, over the top, caught falling at ~900 px/s; the
+        # hand stopped it with a few px lift (read as a "reversal") and held it still.
+        recorded = json.loads((PATHS / "caught_after_bounce.json").read_text())
+        machine = ServeMachine(load_judge_config().serve_machine)
+        rows = recorded["sightings_t_ns_u_v"]
+        hits = [machine.update(1_000_000_000 + t_ns, (u, v)) for t_ns, u, v in rows]
+        hits.append(machine.finish(1_000_000_000 + rows[-1][0]))
+        self.assertEqual([hit for hit in hits if hit is not None], [])
+
+    def test_a_false_bounce_in_the_hand_does_not_hide_the_hit(self):
+        # Serve 79 (live_20261214_155924): a wobble one frame after the drop was called the
+        # bounce, at hand height; the real hit, below that, then read as another bounce.
+        recorded = json.loads((PATHS / "false_bounce_in_the_hand.json").read_text())
+        machine = ServeMachine(load_judge_config().serve_machine)
+        rows = recorded["sightings_t_ns_u_v"]
+        hits = [machine.update(1_000_000_000 + t_ns, (u, v)) for t_ns, u, v in rows]
+        hits = [hit for hit in [*hits, machine.finish(1_000_000_000 + rows[-1][0])] if hit]
+        live_ns = 1_000_000_000 + recorded["live_hit_t_ns"]
+        self.assertTrue(any(abs(hit.contact_t_ns - live_ns) < 150_000_000 for hit in hits), hits)
+
     def test_a_dribble_is_not_a_serve(self):
         sim = Sim().hold(20).bounce_then_rise_to(760)
         sim.du = sim.dv = 0.0
         sim.hold(15)  # caught after the bounce
         self.assertEqual(run(sim), [])
+
+
+# A server standing at the ball: ankles on the floor, shoulders 1.4 m up (300 px a metre, as
+# waist to floor is ~300 px), wrists where the ball is held.
+SHOULDER_V = FLOOR_V - 1.4 * 300
+
+
+def standing_player(wrist=(690.0, 590.0), body_u=690.0):
+    return Player(
+        wrists=(wrist,),
+        hip_v=WAIST_V + 40,
+        shoulder_v=SHOULDER_V,
+        ankle_vs=(FLOOR_V, FLOOR_V - 5),
+        box=(body_u - 120, SHOULDER_V - 150, body_u + 120, FLOOR_V),
+    )
+
+
+def sighting(v, u=690.0):
+    return Sighting(frame=0, t_ns=0, u=u, v=v)
+
+
+class WithTheBodyTest(unittest.TestCase):
+    """The hackathon's rules that use the server's skeleton."""
+
+    def machine(self, player):
+        machine = ServeMachine(load_judge_config().serve_machine)
+        machine.see(player)
+        return machine
+
+    def test_a_serve_is_still_found_with_the_body(self):
+        sim = Sim().hold(20).bounce_then_rise_to(728).hit(-1150, -1610)
+        hit = ServeMachineTest().assert_contact_at_hit(run(sim, player=standing_player()), sim)
+        self.assertTrue(hit.was_held)
+
+    def test_a_slow_ball_away_from_the_hands_and_body_is_not_held(self):
+        sim = Sim().hold(20).bounce_then_rise_to(728).hit(-1150, -1610)
+        hits = run(sim, player=standing_player(wrist=(100.0, 600.0), body_u=150.0))
+        self.assertFalse(any(hit.was_held for hit in hits))
+
+    def test_a_turn_by_the_feet_is_a_floor_bounce(self):
+        machine = self.machine(standing_player())
+        machine.bounce_v = 1000.0  # the first bounce looked lower (nearer the camera)
+        self.assertTrue(machine.near_floor(sighting(860.0)))  # within 15% of the body: the floor
+        self.assertFalse(machine.near_floor(sighting(700.0)))
+        without = self.machine(None)
+        without.bounce_v = 1000.0
+        self.assertFalse(without.near_floor(sighting(860.0)))  # 70 px from 1000: not without it
+
+    def test_near_the_first_bounce_is_measured_with_the_body(self):
+        self.assertAlmostEqual(self.machine(standing_player()).rebounce_px(), 0.2 * 300)
+        self.assertEqual(self.machine(None).rebounce_px(), 70)
+
+    def test_a_ball_rising_from_hand_height_is_a_toss(self):
+        machine = self.machine(standing_player())
+        self.assertTrue(machine.is_toss(sighting(WAIST_V)))
+        self.assertFalse(machine.is_toss(sighting(FLOOR_V - 10)))
+        self.assertFalse(self.machine(None).is_toss(sighting(WAIST_V)))
+
+    def test_unsure_joints_are_left_out(self):
+        points, scores = np.zeros((17, 2)), np.zeros(17)
+        for joint, (u, v, score) in {
+            Joint.LEFT_WRIST: (10, 20, 0.9),
+            Joint.RIGHT_WRIST: (30, 40, 0.2),
+            Joint.LEFT_ANKLE: (0, 900, 0.9),
+            Joint.LEFT_SHOULDER: (0, 480, 0.9),
+        }.items():
+            points[COCO_17_JOINT_INDEX[joint]], scores[COCO_17_JOINT_INDEX[joint]] = (u, v), score
+        player = Player.from_pose(points, scores, 0.5)
+        self.assertEqual(player.wrists, ((10.0, 20.0),))
+        self.assertEqual(player.floor_and_shoulder_v(), (900.0, 480.0))
+        self.assertIsNone(player.hip_v)
 
 
 if __name__ == "__main__":

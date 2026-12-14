@@ -15,6 +15,7 @@ from collections.abc import Callable
 from datetime import datetime
 
 from lib.config import JudgeConfig, load_camera_configs
+from lib.contracts import CameraId
 from server.detect.live import LiveDetector
 from server.ingest.feeds import SIDES, CameraFeeds
 from server.ingest.ingest import frames_from, replay
@@ -26,6 +27,7 @@ from server.session_frames import arrival_offsets_ns, serve_clips
 log = logging.getLogger(__name__)
 
 POLL_S = 0.01  # WASB finds a ball every ~85 ms per camera; look more often than that
+POSE_EVERY_S = 0.2  # ask for the server's skeleton this often per camera (the model runs ~5/s)
 SIGHTINGS_FILE = "moving_ball.json"  # not .jsonl: replay reads every .jsonl as a camera
 LIVE_HIT_FILE = "live_hit.json"  # the hit the live trigger saw, shared clock: rejudge uses it
 
@@ -34,7 +36,9 @@ class LiveJudge:
     """Ready arms it for one serve; it disarms itself once that serve is judged and saved.
 
     start_ball() returns the running live WASB detector; make_judge(offsets_ns) returns a
-    SessionJudge with those clock offsets.
+    SessionJudge with those clock offsets. body(side, image) returns the server's skeleton in
+    that camera's latest frame (a Player, from the last model run) or None; it feeds each
+    camera's serve state machine while watching, as the hackathon's did.
     """
 
     def __init__(
@@ -45,13 +49,16 @@ class LiveJudge:
         config: JudgeConfig,
         sessions: pathlib.Path,
         serves: pathlib.Path,
+        body: Callable | None = None,
     ):
         self.feeds, self.start_ball, self.make_judge = feeds, start_ball, make_judge
+        self.body = body
         self.config, self.sessions, self.serves = config, sessions, serves
         self.is_armed = False
         self.stage = "off"  # off -> watching -> ball moving -> judging -> off, for the screens
         self.serve: LiveServe | None = None
         self.judged = (0, 0)  # frames judged, frames to judge
+        self.judging_id: str | None = None  # the serve being judged, once its replay is saved
         self.lock = threading.Lock()
 
     def progress(self) -> dict:
@@ -66,6 +73,7 @@ class LiveJudge:
             "ball": ball,  # the serve state machine: idle, held, dropped, bounced, struck
             "judged": judged,  # frames, while judging
             "to_judge": to_judge,
+            "serve_id": self.judging_id,  # its replay plays while it is judged
         }
 
     def arm(self) -> None:
@@ -77,7 +85,7 @@ class LiveJudge:
         threading.Thread(target=self.watch_one_serve, daemon=True).start()
 
     def disarm(self) -> None:
-        """Stop watching; a serve not yet over is not judged."""
+        """Stop watching; a serve not yet over is not judged, and one being judged is discarded."""
         self.is_armed = False
 
     def watch_one_serve(self) -> None:
@@ -100,19 +108,28 @@ class LiveJudge:
                     self.judge(serve, folder)
                 finally:
                     ball.paused = False
+        except DiscardedError:
+            log.info("%s: discarded while judging", folder.name)
+            shutil.rmtree(self.serves / folder.name, ignore_errors=True)
         except Exception:  # a failed judgement must not leave Ready stuck on
             log.exception("judging failed")
         finally:
             shutil.rmtree(folder, ignore_errors=True)  # only the verdict and replay clip stay
-            self.is_armed, self.stage = False, "off"
+            self.is_armed, self.stage, self.judging_id = False, "off", None
 
     def follow_ball(self, serve: LiveServe) -> bool:
         """Feed live sightings to `serve`; True once it is over, False if Ready was cancelled."""
         ball = self.start_ball()
         fed_ns = dict.fromkeys(SIDES, -1)  # each camera's newest sighting fed to the serve
+        posed_at = dict.fromkeys(SIDES, 0.0)
         while self.is_armed:
             now_s = time.monotonic()
             for side in SIDES:
+                if self.body is not None and now_s - posed_at[side] >= POSE_EVERY_S:
+                    posed_at[side] = now_s
+                    frames = self.feeds.latest_frames(side, 1)
+                    if frames:
+                        serve.see(CameraId(f"side_{side}"), self.body(side, frames[-1].image))
                 ball.watched_at[side] = now_s  # keep WASB running with no screen open
                 trail = ball.latest(side)  # the ball trail on screen: every frame's sighting
                 for sighting in trail.sightings if trail else ():
@@ -137,14 +154,19 @@ class LiveJudge:
         # The replay clip first: it holds just the window (from the keyframe before), so only
         # that is decoded, not everything recorded since Ready.
         save_replay_clip(folder, self.serves / serve_id / "replay", window)
+        self.judging_id = serve_id
         clip = next(serve_clips(frames_from(self.serves / serve_id / "replay"), [window]))
         focus_ns = serve.hit.t_ns + offsets_ns[serve.hit.camera_id]
         self.judged = (0, len(clip))
 
         def on_progress(done, total):
             self.judged = (done, total)
+            if not self.is_armed:
+                raise DiscardedError
 
         record = self.make_judge(offsets_ns).judge_clip(serve_id, clip, focus_ns, on_progress)
+        if not self.is_armed:
+            raise DiscardedError
         offsets = {str(camera_id): offset for camera_id, offset in offsets_ns.items()}
         (self.serves / serve_id / OFFSETS_FILE).write_text(json.dumps(offsets))  # for the clips
         (self.serves / serve_id / LIVE_HIT_FILE).write_text(json.dumps({"t_ns": focus_ns}))
@@ -157,6 +179,10 @@ class LiveJudge:
         log.info("%s: %s (%s)", serve_id, record.verdict.result, found)
         for reason in record.verdict.reasons:
             log.info("%s:   %s", serve_id, reason)
+
+
+class DiscardedError(Exception):
+    """The umpire discarded the serve while it was being judged."""
 
 
 def make_clips(serve_folder: pathlib.Path) -> None:

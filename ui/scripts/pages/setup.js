@@ -28,7 +28,7 @@ function checklist(state) {
   return `<main class="setup-page hub"><p class="link-note"><i class="dot ${state.isLinked ? "" : "off"}"></i>${state.isLinked ? "Server connected" : "Server not connected"}</p>
     <h1 class="heading">Get the court ready<span class="full-stop">.</span></h1><p class="lead">Each check shows whether it is good enough to judge serves.</p>
     <div class="checklist">${rows}</div>
-    <footer class="actions">${backButton("#welcome", "Home")}<a class="button" href="#call" data-action="start-game">Start anyway · calls marked unchecked</a>
+    <footer class="actions">${backButton("#welcome", "Home")}<a class="button" href="#record">Record serves</a><a class="button" href="#call" data-action="start-game">Start anyway · calls marked unchecked</a>
       <a class="button primary ${allGood ? "" : "disabled"}" href="#start">Start game</a></footer></main>`;
 }
 

@@ -1,10 +1,10 @@
 // The umpire screen: both cameras live in the middle, so the umpire always sees the court is in view,
 // one strip below that follows the serve (Ready → Watching → Ball in play → Judging), and the verdict on a
-// card over the cameras until the umpire puts it away. Replay plays in the same tiles (#replay/<both|3d>/<id>).
-import { ballSteps, describeCall, needleDegrees, serveLabel, umpireMoment, verdictOnScreen, waistText } from "../call.js";
+// card over the cameras until the umpire puts it away. Replay plays in the same tiles (#replay/both/<id>).
+import { describeCall, needleDegrees, serveLabel, umpireMoment, verdictOnScreen, waistText } from "../call.js";
 import { SIDES } from "../checks.js";
 import { SOURCES } from "../sources.js";
-import { cameraFeed, escapeHtml, gauge, sideName, triangulating } from "./parts.js";
+import { cameraFeed, escapeHtml, gauge, sideName } from "./parts.js";
 
 const OVERLAYS = [["pose", "Skeleton"], ["ball", "Ball"]];
 const SYMBOL = { fault: "✕", legal: "✓", decide: "?", noserve: "–" };
@@ -35,23 +35,17 @@ function liveTiles(state) {
 }
 
 /** The strip under the cameras: what is happening now, and the one thing to press. */
-/** Where the serve has got, as the server's state machine sees it: Held, Dropped, Bounced, Hit. */
-function ballTrack(ball) {
-  const steps = ballSteps(ball).map(({ state, label, step }) => `<li class="${step}" data-ball="${state}">${label}</li>`);
-  return `<ol class="ump-ball" aria-label="The ball">${steps.join("")}</ol>`;
-}
-
-function strip(moment, ball) {
+function strip(moment) {
   const button = {
     off: `<a class="ump-go" data-action="reconnect">↻ Reconnect</a>`,
     paused: `<a class="ump-go ready" data-action="resume"><b>●</b> Ready</a>`,
     watching: `<a class="ump-quiet" data-action="pause">Cancel</a>`,
     moving: `<a class="ump-quiet" data-action="pause">Cancel</a>`,
-    judging: "",
+    judging: `<a class="ump-quiet" data-action="pause">Discard</a>`,
   }[moment.kind];
   const meter = moment.kind === "judging"
     ? `<div class="ump-progress ${moment.fraction === null ? "unknown" : ""}"><i style="width:${Math.round((moment.fraction ?? 0) * 100)}%"></i></div>`
-    : moment.kind === "watching" || moment.kind === "moving" ? ballTrack(ball) : "";
+    : "";
   return `<section class="ump-strip"><div class="ump-now"><h1>${moment.word}</h1><p>${escapeHtml(moment.detail)}</p></div>${meter}${button}</section>`;
 }
 
@@ -77,17 +71,13 @@ function verdictCard(serve) {
     <p class="saved-note" hidden></p></section>`;
 }
 
-/** One serve played back in the tiles: both cameras' clips, or the 3D rebuild. */
+/** One serve played back in the tiles: both cameras' clips. */
 function replayView(state, serve) {
-  const view = state.side === "3d" ? "3d" : "both";
   const id = encodeURIComponent(serve.serve_id);
   const words = describeCall({ serve, isLinked: true, serveNumber: serve.serveNumber });
-  const tabs = [["both", "Both cameras"], ["3d", "3D"]].map(([name, label]) => `<a class="${name === view ? "on" : ""}" href="#replay/${name}/${id}">${label}</a>`).join("");
-  const tiles = view === "both"
-    ? SIDES.map((side) => `<div class="ump-tile ${side}">${replayClip(SOURCES.cameraClip(serve.serve_id, side), `${sideName(side)} · replay`, `<i class="loading-ring"></i>Making the ${side} clip`)}</div>`).join("")
-    : `<div class="ump-tile wide">${rebuild(state, serve)}</div>`;
+  const tiles = SIDES.map((side) => `<div class="ump-tile ${side}">${replayClip(SOURCES.cameraClip(serve.serve_id, side), `${sideName(side)} · replay`, `<i class="loading-ring"></i>Making the ${side} clip`)}</div>`).join("");
   return `${tiles}<section class="ump-strip replay"><div class="ump-now"><h1>Replay</h1><p>Serve ${serve.number} · ${words.word} · ${escapeHtml(words.reason)}</p></div>
-    <nav class="ump-tabs speed">${speedButtons(state.replaySpeed)}</nav><nav class="ump-tabs">${tabs}</nav><a class="ump-go" href="#call">‹ Back to live</a></section>`;
+    <nav class="ump-tabs speed">${speedButtons(state.replaySpeed)}</nav><a class="ump-go" href="#call">‹ Back to live</a></section>`;
 }
 
 export const REPLAY_SPEEDS = [0.5, 1, 2];
@@ -101,20 +91,14 @@ export function setReplaySpeed(root, speed) {
   for (const button of root.querySelectorAll("[data-action='replay-speed']")) button.classList.toggle("on", Number(button.dataset.speed) === speed);
 }
 
+/** The serve being judged, played back in the tiles while the judge works. */
+const judgingTiles = (serveId) => SIDES.map((side) => `<div class="ump-tile ${side}">${replayClip(SOURCES.judgingClip(serveId, side), `${sideName(side)} · replay`, `<i class="loading-ring"></i>Making the ${side} replay`, "data-judging")}</div>`).join("");
+
 /** A recorded clip that plays by itself, round and round. */
-const replayClip = (source, label, waitingFor) => `<figure class="feed"><video src="${source}" autoplay muted loop playsinline data-media data-replay></video>
+const replayClip = (source, label, waitingFor, extra = "") => `<figure class="feed"><video src="${source}" autoplay muted loop playsinline data-media data-replay ${extra}></video>
   <p class="waiting">${waitingFor}</p><span class="tag"><i class="dot"></i>${label}</span></figure>`;
 
-/** The 3D rebuild: built on request (about a minute), then played like a clip. */
-function rebuild(state, serve) {
-  const render = state.renders?.[serve.serve_id];
-  if (render === "ready") return replayClip(SOURCES.rendered(serve.serve_id), "3D rebuild", "Loading the 3D replay");
-  if (render === "building") return `<figure class="feed rebuild">${triangulating()}<p class="waiting">Building the 3D replay · about a minute</p><div class="build-progress"><i></i></div></figure>`;
-  const note = render === "unavailable" ? "<p class=\"waiting\">This server cannot build 3D replays yet · see docs/replay.md</p>" : "<p class=\"waiting\">The serve rebuilt in 3D from both cameras</p>";
-  return `<figure class="feed rebuild">${note}<a class="ump-go ready" data-action="request-render" data-id="${escapeHtml(serve.serve_id)}">Build 3D replay</a></figure>`;
-}
-
-/** routes: #call (and #live) the live screen, #replay/<both|3d>/<serve id> a replay in the same place. */
+/** routes: #call (and #live) the live screen, #replay/both/<serve id> a replay in the same place. */
 export function render(state) {
   const latest = state.serves.at(-1) ?? null;
   const replaying = state.route === "replay" ? state.serves.find((serve) => serve.serve_id === state.serveId) ?? null : null;
@@ -124,6 +108,6 @@ export function render(state) {
   const serveText = shown ? `Serve ${shown.number} · ${serveLabel(shown.serveNumber)}` : `Serve ${state.serves.length + 1} · ${serveLabel(state.serveNumber)}`;
   const body = replaying ? replayView(state, replaying)
     : state.route === "replay" ? `<p class="ump-missing">That serve is not on this screen · <a href="#call">back to live</a></p>`
-    : `${liveTiles(state)}${strip(moment, state.ball)}${card ? verdictCard(card) : ""}`;
+    : `${moment.kind === "judging" && state.judgingId ? judgingTiles(state.judgingId) : liveTiles(state)}${strip(moment)}${card ? verdictCard(card) : ""}`;
   return `<main class="umpire-page" data-moment="${replaying ? "replay" : card ? "verdict" : moment.kind}">${topBar(state, serveText)}${body}</main>`;
 }

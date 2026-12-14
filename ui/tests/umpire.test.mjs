@@ -5,7 +5,7 @@ import { render } from "../scripts/pages/umpire.js";
 
 const NOW = 1_800_000_000;
 const fault = { serve_id: "live_1", number: 3, serveNumber: 1, umpireCall: null, saved_s: NOW - 5, verdict: { result: "FAULT", margin_m: -0.092, reasons: [] } };
-const base = { route: "call", isLinked: true, isWatching: true, serves: [], serveNumber: 1, overlays: [], status: null, nowS: NOW, dismissed: null, renders: {} };
+const base = { route: "call", isLinked: true, isWatching: true, serves: [], serveNumber: 1, overlays: [], status: null, nowS: NOW, dismissed: null };
 
 test("the strip follows the serve: Ready, watching, ball in play, judging with its progress", () => {
   assert.equal(umpireMoment({ ...base, isLinked: false }).kind, "off");
@@ -42,19 +42,19 @@ test("a serve Sauron would not call asks the umpire for Legal or Fault", () => {
   assert.ok(page.includes('data-call="LEGAL"') && page.includes('data-call="FAULT"'));
 });
 
-test("a replay plays both cameras' clips in the tiles, and the 3D one on request", () => {
+test("a replay plays both cameras' clips in the tiles", () => {
   const both = render({ ...base, route: "replay", side: "both", serveId: "live_1", serves: [fault] });
   for (const side of ["left", "right"]) assert.ok(both.includes(`src="/serves/live_1/clip/${side}.mp4"`));
   assert.ok(both.includes('href="#call"'));
-  const rebuild = render({ ...base, route: "replay", side: "3d", serveId: "live_1", serves: [fault] });
-  assert.ok(rebuild.includes('data-action="request-render"'));
-  const ready = render({ ...base, route: "replay", side: "3d", serveId: "live_1", serves: [fault], renders: { live_1: "ready" } });
-  assert.ok(ready.includes('src="/serves/live_1/replay.mp4"'));
 });
 
-test("the ball's steps light up as the serve goes on", async () => {
-  const { ballSteps } = await import("../scripts/call.js");
-  assert.deepEqual(ballSteps("bounced").map((each) => each.step), ["done", "done", "now", "todo"]);
-  assert.deepEqual(ballSteps("idle").map((each) => each.step), ["todo", "todo", "todo", "todo"]);
-  assert.equal(ballSteps("struck").at(-1).label, "Hit");
+
+test("while judging, the serve replays in the tiles and can be discarded", async () => {
+  const { render } = await import("../scripts/pages/umpire.js");
+  const base = { route: "call", isLinked: true, isWatching: true, serves: [], dismissed: null, nowS: 0, overlays: [], replaySpeed: 1 };
+  const page = render({ ...base, watchStage: "judging", judgingId: "live_1" });
+  assert.ok(page.includes("/serves/live_1/preview/left.mp4"));
+  assert.ok(page.includes("/serves/live_1/preview/right.mp4"));
+  assert.ok(page.includes(">Discard<"));
+  assert.ok(!render({ ...base, watchStage: "judging", judgingId: null }).includes("preview")); // replay not saved yet
 });

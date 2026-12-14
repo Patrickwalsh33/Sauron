@@ -4,7 +4,7 @@
 
 ## 1. Where it runs
 
-On the server machine, **off the judging path**. Judging a serve never waits for a video. One video takes about 65 s of CPU on a laptop, and serves come every 20 to 30 s, so rendering every serve would only build a queue. The plan is a "Watch replay" button on the umpire screen that renders that serve's video on request and keeps it in the serve folder (follow-up to #35).
+On the server machine, **off the judging path**. Judging a serve never waits for a video. One video takes about 65 s of CPU on a laptop, and serves come every 20 to 30 s, so rendering every serve would only build a queue. The umpire screen had a "Build 3D replay" button for this; it was taken out (2026-12-14) because rendering slowed the server mid-session, so run the command by hand.
 
 Once per machine, `python main.py render-ball` renders the 3D ball model (`tools/replay/ball_model/ball.glb`) in the browser into `data/ball_frames/`, one PNG per degree of turn.
 

@@ -20,6 +20,7 @@ from lib.contracts import (
 )
 from server.detect.ball import OpenCvBallDetector
 from server.detect.pose import COCO_17_JOINT_INDEX
+from server.ingest.ingest import frames_from, replay
 from server.publish.store import load_serve
 from server.run_session import (
     SessionJudge,
@@ -233,6 +234,24 @@ class EndToEndTest(unittest.TestCase):
         expected_waist_m = 0.95 + waist_share * (1.45 - 0.95)  # hips to shoulders
         self.assertAlmostEqual(verdict.waist_height_m, expected_waist_m, delta=0.03)
         self.assertTrue(verdict.foot_on_ground)
+
+    def test_a_live_hit_a_second_early_still_finds_the_body_at_contact(self):
+        contact_m = self.true_serve.contact_position
+        pose_models = {
+            camera_id: StandingServerPose(camera, standing_server_joints(contact_m))
+            for camera_id, camera in self.cameras.items()
+        }
+        headers = (message.header for message in replay(self.session))
+        offsets_ns = arrival_offsets_ns(headers, list(self.cameras))
+        clip = list(frames_from(self.session))
+        judge = SessionJudge(
+            self.cameras, offsets_ns, TEST_CONFIG, OpenCvBallDetector(SMALL_BALL), pose_models
+        )
+        contact_ns = judge.judge_clip("found", clip).contact.t_ns
+
+        record = judge.judge_clip("early", clip, focus_ns=contact_ns - 1_100_000_000)
+
+        self.assertIsNotNone(record.verdict.waist_height_m, record.verdict.reasons)
 
     def test_stock_lens_session_is_judged_up_to_contact_from_both_cameras(self):
         stock_lens = CaptureSettings(focal_length_px=CALIBRATED_STOCK_FOCAL_LENGTH_PX)

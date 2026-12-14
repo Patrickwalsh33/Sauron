@@ -168,15 +168,10 @@ class SkeletonSettings(JsonRecord):
 
 
 @dataclass(frozen=True)
-class VelocityJumpSettings(JsonRecord):
-    """Stage 6: the hit as the ball's velocity jumping after the bounce."""
+class ContactSettings(JsonRecord):
+    """Stage 6: the ball in 3D where the cameras saw the hit."""
 
-    max_pair_gap_s: float
     max_pair_miss_px: float
-    min_fall_m: float
-    min_points_each_side: int
-    min_jump_m_per_s: float
-    min_fit_gain: float
 
 
 @dataclass(frozen=True)
@@ -191,6 +186,8 @@ class ServeMachineSettings(JsonRecord):
     max_step_px: float
     held_max_px_s: float
     held_min_frames: int
+    held_wrist_px: float
+    toss_margin_px: float
     held_lost_frames: int
     held_timeout_s: float
     drop_frames: int
@@ -213,6 +210,9 @@ class ServeMachineSettings(JsonRecord):
     strike_jump_px: float
     reversal_min_down_px_s: float
     rebounce_px: float
+    rebounce_m: float
+    floor_share_of_body: float
+    shoulder_to_ankle_m: float
     edge_px: float
     kick_min_px_s: float
     kick_min_fit_gain: float
@@ -220,14 +220,13 @@ class ServeMachineSettings(JsonRecord):
     refine_frames: int
     post_hit_s: float
     contact_agree_s: float
-    height_window_s: float
 
 
 @dataclass(frozen=True)
 class VerdictSettings(JsonRecord):
     """Stage 7: the uncertainty band and the foot-on-ground check."""
 
-    uncertainty_multiplier_k: float
+    uncertainty_band_m: float  # UNCERTAIN only within this of the waist
     max_ankle_height_on_ground_m: float
     calls_foot_faults: bool  # off: only the contact height is judged
 
@@ -251,7 +250,7 @@ class JudgeConfig(JsonRecord):
     track_split: TrackSplitSettings
     pose: PoseSettings
     skeleton: SkeletonSettings
-    velocity_jump: VelocityJumpSettings
+    contact: ContactSettings
     serve_machine: ServeMachineSettings
     verdict: VerdictSettings
     storage: StorageSettings

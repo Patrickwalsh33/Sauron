@@ -47,8 +47,21 @@ def clip_mp4(serve_folder: pathlib.Path, side: str) -> pathlib.Path:
     return path
 
 
+def preview_mp4(serve_folder: pathlib.Path, side: str) -> pathlib.Path:
+    """The camera's clip of a serve still being judged: the pictures only, labelled Judging."""
+    path = serve_folder / f"preview_{side}.mp4"
+    with lock:
+        if not path.exists():
+            make_clip(serve_folder, CameraId(f"side_{side}"), path)
+    return path
+
+
+JUDGING = {"detections": [], "contact": None, "verdict": {"result": "JUDGING", "reasons": []}}
+
+
 def make_clip(serve_folder: pathlib.Path, camera_id: CameraId, path: pathlib.Path) -> None:
-    record = json.loads((serve_folder / SERVE_FILE).read_text())
+    serve_file = serve_folder / SERVE_FILE
+    record = json.loads(serve_file.read_text()) if serve_file.exists() else JUDGING
     recording = serve_folder / "replay"
     offsets_file = serve_folder / OFFSETS_FILE
     if offsets_file.exists():

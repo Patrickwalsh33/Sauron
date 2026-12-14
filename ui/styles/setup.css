@@ -166,3 +166,6 @@
 .plan text { fill: var(--chalk); font: 600 15px var(--font-text); text-anchor: middle; }
 .position .actions .button { cursor: pointer; user-select: none; }
 .position .actions .button.pending { animation: pending-pulse 1s ease-in-out infinite; }
+.record-serves .feeds video { width: 100%; display: block; }
+.record-serves .clip-row.here { outline: 2px solid var(--chalk-soft); }
+.record-serves [data-note] { width: 100%; }

@@ -11,7 +11,7 @@ from lib.config import load_judge_config
 from lib.contracts import BallDetection2D, CameraId
 from server.detect.live_ball import Trail
 from server.ingest.feeds import CameraFeeds
-from server.publish.live_judge import LiveJudge, session_judge_maker
+from server.publish.live_judge import DiscardedError, LiveJudge, session_judge_maker
 
 FRAME_NS = 21_739_130
 
@@ -90,6 +90,22 @@ class LiveJudgeTest(unittest.TestCase):
             time.sleep(0.05)  # let the watch thread write its files
             self.assertEqual(judged, [])
             self.assertEqual(list(pathlib.Path(folder).glob("live_*")), [])
+
+    def test_discard_while_judging_keeps_nothing(self):
+        with tempfile.TemporaryDirectory() as folder:
+            judge = live_judge(pathlib.Path(folder), MovingBall(moving_calls=10), [])
+
+            def judging(serve, session):  # the umpire presses Discard part way through
+                (judge.serves / session.name / "replay").mkdir(parents=True)
+                judge.disarm()
+                raise DiscardedError
+
+            judge.judge = judging
+            judge.arm()
+            wait_until_disarmed(judge)
+            time.sleep(0.05)
+            self.assertEqual(list(judge.serves.glob("*")), [])
+            self.assertIsNone(judge.progress()["serve_id"])
 
 
 class CameraPositionsTest(unittest.TestCase):

@@ -19,9 +19,12 @@ export const SOURCES = Object.freeze({
   positionAction: "/calibration/position", // POST {action: start | accept | reset, height_cm}
   liveCamera: (side, overlays = []) => `/cameras/${side}/live.mjpg${overlays.length ? `?${overlays.join("&")}` : ""}`, // overlays: "pose", "ball"
   cameraMode: "/cameras/mode", // POST {mode: calibrate | game}: auto exposure for calibrating, pinned for judging
+  serveClips: "/serve-clips", // GET {recording, seconds, clips: [{name, sides, label, note}]}, newest first
+  serveClipsRecord: "/serve-clips/record", // POST {action: start | stop}: record both cameras
+  serveClipVideo: (name, side) => `/serve-clips/${encodeURIComponent(name)}/${side}.mp4`,
+  serveClipLabel: (name) => `/serve-clips/${encodeURIComponent(name)}/label`, // POST {label: LEGAL | FAULT | NOT_A_SERVE, note}
   cameraClip: (serveId, side) => `/serves/${encodeURIComponent(serveId)}/clip/${side}.mp4`,
-  requestRender: (serveId) => `/serves/${encodeURIComponent(serveId)}/replay`,
-  rendered: (serveId) => `/serves/${encodeURIComponent(serveId)}/replay.mp4`,
+  judgingClip: (serveId, side) => `/serves/${encodeURIComponent(serveId)}/preview/${side}.mp4`,
 });
 
 /** GET a JSON endpoint; null when it does not exist yet, fails or is unreachable. */
@@ -44,15 +47,6 @@ export async function setWatching(isWatching) {
   }
 }
 
-/** Ask the server to build the 3D replay of a serve (it takes about 15 s). True once the video is ready to play. */
-export async function requestRender(serveId) {
-  try {
-    const response = await fetch(SOURCES.requestRender(serveId), { method: "POST" });
-    return response.ok;
-  } catch {
-    return false;
-  }
-}
 
 /**
  * Switch every camera's exposure: "calibrate" (auto, bright) or "game" (pinned, short, for judging).

@@ -1,37 +1,38 @@
 // The umpire app's shell: reads the route, gathers what the pages show, draws the page and carries out taps.
-// Routes are hash links: #welcome, #setup, #cameras, #lens/left, #position, #start, #call (the umpire screen;
-// #live is the same), #replay/<both|3d>/<serve id> (a replay on the umpire screen) and #serves.
+// Routes are hash links: #welcome, #setup, #cameras, #lens/left, #position, #record (record and label serves), #start, #call (the umpire screen;
+// #live is the same), #replay/both/<serve id> (a replay on the umpire screen) and #serves.
 import * as welcome from "./pages/welcome.js";
 import * as setup from "./pages/setup.js";
 import * as ballPage from "./pages/ball.js";
+import * as recordServes from "./pages/recordServes.js";
 import * as umpire from "./pages/umpire.js";
 import * as servesPage from "./pages/serves.js";
 import { appMenu, watchFeeds } from "./pages/parts.js";
 import { setupProgress } from "./checks.js";
 import { finalCall } from "./call.js";
 import { sendUmpireCall, watchServer } from "./feed.js";
-import { SOURCES, fetchJson, requestRender, setCameraMode, setWatching } from "./sources.js";
+import { SOURCES, fetchJson, setCameraMode, setWatching } from "./sources.js";
 import { dismissServe, loadDismissed, loadOverlays, loadReplaySpeed, loadServeNumber, loadServes, recordServe, saveOverlays, saveReplaySpeed, setUmpireCall } from "./store.js";
 import { drawModels } from "./models.js";
 import { fitStage } from "./stage.js";
 
-const PAGES = { welcome, setup, cameras: setup, lens: setup, ball: ballPage, position: setup, start: setup, call: umpire, live: umpire, replay: umpire, serves: servesPage };
+const PAGES = { welcome, setup, cameras: setup, lens: setup, ball: ballPage, record: recordServes, position: setup, start: setup, call: umpire, live: umpire, replay: umpire, serves: servesPage };
 const UMPIRE_ROUTES = ["call", "live"]; // the live umpire screen; a replay is left alone so its clips keep playing
 const STATUS_REFRESH_MS = 2000;
 const WATCH_REFRESH_MS = 500;
 const page = document.querySelector("#page");
 const menu = document.querySelector("#menu");
-const MENU_ROUTE = { cameras: "setup", lens: "setup", ball: "setup", position: "setup", start: "setup", live: "call", replay: "call" }; // setup steps light up Setup
+const MENU_ROUTE = { cameras: "setup", lens: "setup", ball: "setup", record: "setup", position: "setup", start: "setup", live: "call", replay: "call" }; // setup steps light up Setup
 
-const app = { link: "connecting", status: null, calibration: null, watching: null, renders: {} }; // renders: serve id → "building" | "ready" | "unavailable"
+const app = { link: "connecting", status: null, calibration: null, watching: null };
 
 /** Everything a page needs to draw itself, read fresh each time. */
 function currentState() {
   const [route, side, serveId] = location.hash.slice(1).split("/").map(decodeURIComponent);
   return {
     route: Object.hasOwn(PAGES, route) ? route : "welcome", side: side || "left", serveId,
-    isLinked: app.link === "connected", isWatching: app.watching !== false, watchStage: app.watchStage, sightings: app.sightings, ball: app.ball, judged: app.judged, toJudge: app.toJudge, dismissed: loadDismissed(), serves: loadServes(), serveNumber: loadServeNumber(), overlays: loadOverlays(), replaySpeed: loadReplaySpeed(),
-    status: app.status, serverPingMs: app.serverPingMs, calibration: app.calibration, progress: setupProgress(app.status, app.calibration), renders: app.renders,
+    isLinked: app.link === "connected", isWatching: app.watching !== false, watchStage: app.watchStage, sightings: app.sightings, ball: app.ball, judged: app.judged, toJudge: app.toJudge, judgingId: app.judgingId, dismissed: loadDismissed(), serves: loadServes(), serveNumber: loadServeNumber(), overlays: loadOverlays(), replaySpeed: loadReplaySpeed(),
+    status: app.status, serverPingMs: app.serverPingMs, calibration: app.calibration, progress: setupProgress(app.status, app.calibration),
     nowS: Date.now() / 1000,
   };
 }
@@ -39,6 +40,7 @@ function currentState() {
 function draw() {
   const state = currentState();
   const playing = playingFeeds();
+  const clips = playingClips();
   document.body.dataset.page = state.route;
   page.innerHTML = PAGES[state.route].render(state);
   document.body.dataset.scene = page.querySelector("[data-scene]")?.dataset.scene ?? ""; // tints the sky for each call moment
@@ -47,6 +49,7 @@ function draw() {
   watchFeeds(page);
   umpire.setReplaySpeed(page, state.replaySpeed);
   keepPlaying(playing);
+  keepClips(clips);
   drawModels(page).finally(() => startStreams(page));
 }
 
@@ -62,6 +65,16 @@ function startStreams(root) {
  * server's overlay, and the skeleton overlay loads its pose model again on every connection. */
 const playingFeeds = () => new Map([...page.querySelectorAll("img[data-stream]")]
   .filter((stream) => stream.getAttribute("src") === stream.dataset.stream).map((stream) => [stream.dataset.stream, stream.closest(".feed")]));
+
+/** The judging replay clips now playing, by source: a redraw (each progress tick) must not restart them. */
+const playingClips = () => new Map([...page.querySelectorAll("video[data-judging]")].map((video) => [video.getAttribute("src"), video.closest(".feed")]));
+
+function keepClips(playing) {
+  for (const video of page.querySelectorAll("video[data-judging]")) {
+    const feed = playing.get(video.getAttribute("src"));
+    if (feed) video.closest(".feed").replaceWith(feed);
+  }
+}
 
 /** Put each still-playing picture back in place of the new copy of its feed, and close the rest:
  * Chrome keeps a removed picture's stream open until memory clean-up, and each holds one of six. */
@@ -96,13 +109,6 @@ async function applyUmpireCall(serve, call) {
 
 const OPPOSITE = { LEGAL: "FAULT", FAULT: "LEGAL" };
 
-async function buildRender(serveId) {
-  app.renders[serveId] = "building";
-  draw();
-  app.renders[serveId] = (await requestRender(serveId)) ? "ready" : "unavailable";
-  draw();
-}
-
 /** Arm (Ready) or cancel watching for the serve at once on screen; put it back and say so if the server does not take it. */
 async function changeWatching(isWatching) {
   app.watching = isWatching;
@@ -135,7 +141,6 @@ page.addEventListener("click", (event) => {
   const action = target.dataset.action;
   if (target.dataset.call && serve) applyUmpireCall(serve, target.dataset.call === "undo" ? null : target.dataset.call);
   if (action === "overrule" && serve) applyUmpireCall(serve, OPPOSITE[finalCall(serve)] ?? null);
-  if (action === "request-render") buildRender(target.dataset.id);
   if (action === "export-csv") downloadCsv(state.serves);
   if (action === "reconnect") connect();
   if (action === "pause" || action === "resume") changeWatching(action === "resume");
@@ -176,7 +181,7 @@ async function refreshReadings() {
   const [[status, serverPingMs], calibration, recording] = await Promise.all([timedStatus, fetchJson(SOURCES.calibration), fetchJson(SOURCES.watching)]);
   const watching = recording?.watching ?? null; // null until the server says: today it always records
   const changed = JSON.stringify([status, calibration]) !== JSON.stringify([app.status, app.calibration]);
-  const progress = { watchStage: recording?.stage ?? null, sightings: recording?.sightings ?? 0, ball: recording?.ball ?? null, judged: recording?.judged ?? 0, toJudge: recording?.to_judge ?? 0 };
+  const progress = { watchStage: recording?.stage ?? null, sightings: recording?.sightings ?? 0, ball: recording?.ball ?? null, judged: recording?.judged ?? 0, toJudge: recording?.to_judge ?? 0, judgingId: recording?.serve_id ?? null };
   const watchingChanged = watching !== app.watching || Object.entries(progress).some(([key, value]) => app[key] !== value);
   const camerasChanged = JSON.stringify(status?.cameras && Object.keys(status.cameras).map((side) => status.cameras[side]?.fps > 0))
     !== JSON.stringify(app.status?.cameras && Object.keys(app.status.cameras).map((side) => app.status.cameras[side]?.fps > 0));

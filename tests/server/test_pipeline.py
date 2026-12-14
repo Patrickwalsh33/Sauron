@@ -7,8 +7,9 @@ import numpy as np
 
 from lib.camera import planned_cameras
 from lib.config import load_judge_config
-from lib.contracts import Joint, Skeleton3D, VerdictResult
-from server.pipeline import run_serve
+from lib.contracts import CameraId, Contact, ContactMethod, Joint, Skeleton3D, VerdictResult
+from server.pipeline import hit_decision, run_serve
+from server.segment.serve_machine import Hit, ServeSeen
 from tests.generators.synthetic_serve import (
     CaptureSettings,
     Finish,
@@ -24,7 +25,9 @@ HIP_TO_SHOULDER_M = 0.5
 WRIST_FROM_CONTACT_M = np.array([0.0, -0.3, -0.45])
 ANKLE_ON_FLOOR_M = 0.1
 ANKLE_IN_A_JUMP_M = 0.4
-WAIST_CLEARANCE_M = 0.1
+WAIST_CLEARANCE_M = (
+    0.2  # a clear call: past the seen hit's ~0.1 m margin (the ball moves ~3 cm a frame)
+)
 
 
 def projections():
@@ -76,7 +79,8 @@ class RunServeTest(unittest.TestCase):
     def test_contact_below_the_waist_is_legal(self):
         serve, record = run()
         self.assertEqual(record.verdict.result, VerdictResult.LEGAL, record.verdict.reasons)
-        self.assertAlmostEqual(record.contact.height_m, serve.contact_position[2], delta=0.01)
+        # within the ~3 cm the ball moves in a frame: the cameras time the hit to a frame
+        self.assertAlmostEqual(record.contact.height_m, serve.contact_position[2], delta=0.03)
         self.assertTrue(record.verdict.foot_on_ground)
 
     def test_contact_above_the_waist_is_a_fault(self):
@@ -127,3 +131,15 @@ class RunServeTest(unittest.TestCase):
         self.assertGreater(len(record.detections), 0)
         self.assertGreaterEqual(len(record.segments), 3)
         self.assertGreater(len(record.skeletons), 0)
+
+
+class HitDecisionTest(unittest.TestCase):
+    def test_the_contact_is_the_ball_where_the_cameras_saw_the_hit(self):
+        hit = Hit(1_000_000_000, (500.0, 500.0), 400_000_000, False, True, ("speed_jump",))
+        seen = ServeSeen({CameraId.SIDE_RIGHT: hit}, {})
+        at_hit = Contact(1_000_000_000, np.zeros(3), 0.64, 0.04, ContactMethod.SEEN_HIT)
+        _, contact = hit_decision(seen, None, 70_000_000, at_hit)
+        self.assertIs(contact, at_hit)
+        decision, contact = hit_decision(seen, None, 70_000_000, None)
+        self.assertIsNone(contact)  # a camera lost the ball at the hit: no 3D stand-in
+        self.assertTrue(decision.is_hit)

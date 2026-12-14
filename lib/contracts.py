@@ -44,6 +44,7 @@ class ContactMethod(StrEnum):
     FRAME_WINDOW = "frame_window"
     VELOCITY_JUMP = "velocity_jump"
     SEEN_HIT = "seen_hit"  # the ball where the serve state machines saw the hit
+    ONE_CAMERA = "one_camera"  # the same, from the one camera that still saw the ball
 
 
 class VerdictResult(StrEnum):

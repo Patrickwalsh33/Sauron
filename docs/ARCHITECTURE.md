@@ -29,7 +29,7 @@ Each verdict comes with the contact height, waist height, margin, uncertainty an
 | Ball modelling | One ballistic curve fitted through detections from both cameras, using each camera's timestamps |
 | Contact | Where the incoming and outgoing ball paths meet |
 | Waist | Hip midpoint from a 3D skeleton, plus a per-player offset |
-| Racket | Not modelled. The hit is found from ball physics alone (the velocity jump after the bounce). Racket is a stretch goal for the replay |
+| Racket | Not modelled. The hit is found from the ball alone: the serve state machine sees it in each camera's picture. Racket is a stretch goal for the replay |
 | Processing | All detection, fitting and judging on the server. Pis only capture and stream |
 
 ## 3. System overview
@@ -250,7 +250,7 @@ Sauron/
 │   ├── segment/           # stage 3
 │   ├── detect/            # stage 4: ball + pose (pose-model-comparison.md)
 │   ├── fuse/              # stage 5: ballistic fit, skeleton, waist (waist-definition.md)
-│   ├── contact/           # stage 6: the hit as a velocity jump, and the contact
+│   ├── contact/           # stage 6: the ball in 3D where the cameras saw the hit
 │   ├── judge/             # stage 7
 │   ├── publish/           # stage 8: storage, umpire screen (SSE)
 │   ├── calib/             # lens maths (ChArUco) and the guided lens page's live session

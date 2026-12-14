@@ -6,7 +6,6 @@ import logging
 from lib.ballistics import position_at
 from lib.contracts import Contact
 from server.contact.rule_results import HitDecision
-from server.contact.velocity_jump import VelocityJump
 from server.fuse.track_split import Z_AXIS, TrackSplit
 
 log = logging.getLogger(__name__)
@@ -33,22 +32,6 @@ def log_track(serve_id: str, track: TrackSplit) -> None:
     unfitted = len(track.unfitted_detections)
     log.info(
         "%s: %d flights (%s), %d sightings unfitted", serve_id, len(track.segments), kinds, unfitted
-    )
-
-
-def log_jump(serve_id: str, jump: VelocityJump | None, seen_hit_ns: int | None) -> None:
-    """Log the hit the ball's velocity jump shows, or that there is none."""
-    seen = "seen live" if seen_hit_ns is not None else "not seen live"
-    if jump is None:
-        log.info("%s: no velocity jump after a bounce in 3D (hit %s)", serve_id, seen)
-        return
-    log.info(
-        "%s: hit at %.2f m: velocity jumped %.1f m/s, two curves fit %.0fx better (hit %s)",
-        serve_id,
-        jump.position_m[Z_AXIS],
-        jump.jump_m_per_s,
-        jump.fit_gain,
-        seen,
     )
 
 

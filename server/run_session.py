@@ -34,6 +34,7 @@ from server.publish.store import (
     save_serve,
 )
 from server.segment.segment import find_serves
+from server.segment.serve_machine import Player
 from server.session_frames import (
     arrival_offsets_ns,
     ball_detections_on_shared_clock,
@@ -53,6 +54,9 @@ Window = dict[CameraId, tuple[int, int]]
 # still sees every frame: the path splits at 2 missed frames in a row (track_split), so skipping
 # frames would break every flight into scraps.
 POSE_S = 0.5
+# The state machine's running skeleton: every Nth frame of each camera over the whole clip,
+# ~5 a second at 46 fps like the live one (held near a wrist, the floor from the ankles).
+MACHINE_POSE_EVERY_N = 9
 PROGRESS_FRAMES = 24  # judging reports progress this often
 
 
@@ -64,6 +68,18 @@ def replay_window(window: Window, config: JudgeConfig) -> Window:
         camera_id: replay_window_ns(start_ns + before_ns, end_ns - after_ns, config.storage)
         for camera_id, (start_ns, end_ns) in window.items()
     }
+
+
+def every_nth(clip: Sequence[Frame], n: int) -> list[Frame]:
+    """Every nth frame of each camera, in clip order."""
+    counts: dict = {}
+    picked = []
+    for frame in clip:
+        camera_id = frame.header.camera_id
+        if counts.get(camera_id, 0) % n == 0:
+            picked.append(frame)
+        counts[camera_id] = counts.get(camera_id, 0) + 1
+    return picked
 
 
 def log_sightings(serve_id: str, clip, detections, pose_frames: int) -> None:
@@ -117,12 +133,17 @@ class SessionJudge:
             clip, raw_detections, self.cameras, self.offsets_ns
         )
         seen_hit_ns = focus_ns
-        if focus_ns is None:
-            focus_ns = strike_time_ns(detections, self.config)
-        pose_frames = self.frames_near(clip, focus_ns)
+        # The skeleton is wanted at the contact, so centre on the hit found in the pictures. The
+        # live trigger's hit can be a second early (2026-12-14), which left no body at the contact.
+        found_ns = strike_time_ns(detections, self.config)
+        focus_ns = found_ns if found_ns is not None else seen_hit_ns
+        near_hit = self.frames_near(clip, focus_ns)
+        taken = {id(frame) for frame in near_hit}
+        sparse = [f for f in every_nth(clip, MACHINE_POSE_EVERY_N) if id(f) not in taken]
+        pose_frames = sorted(near_hit + sparse, key=lambda f: shared_time_ns(f, self.offsets_ns))
         log_sightings(serve_id, clip, detections, len(pose_frames))
         total = len(clip) + (len(pose_frames) if self.pose_models else 0)
-        skeletons = []
+        skeletons, players = [], {}
         if self.pose_models:
             keypoints = {camera_id: [] for camera_id in self.pose_models}
             for start in range(0, len(pose_frames), PROGRESS_FRAMES):
@@ -131,7 +152,15 @@ class SessionJudge:
                 for camera_id, each in found.items():
                     keypoints[camera_id] += each
                 on_progress(len(clip) + min(start + PROGRESS_FRAMES, len(pose_frames)), total)
-            skeletons = serve_skeletons(keypoints, camera_projections, self.config)
+            # 3D only from the dense frames round the hit: the sparse ones would break smoothing.
+            near_ns = {shared_time_ns(f, self.offsets_ns) for f in near_hit}
+            dense = {cam: [k for k in each if k.t_ns in near_ns] for cam, each in keypoints.items()}
+            skeletons = serve_skeletons(dense, camera_projections, self.config)
+            min_confidence = self.config.skeleton.min_joint_confidence
+            players = {
+                camera_id: [(k.t_ns, Player.from_joints(k.points, min_confidence)) for k in each]
+                for camera_id, each in keypoints.items()
+            }
         log.info("%s: %d skeleton frames triangulated", serve_id, len(skeletons))
         return run_serve(
             serve_id,
@@ -140,6 +169,7 @@ class SessionJudge:
             camera_projections,
             self.config,
             seen_hit_ns,
+            players,
         )
 
     def frames_near(self, clip: Sequence[Frame], focus_ns: int | None) -> list[Frame]:
@@ -183,10 +213,19 @@ def run_session(
 
 
 def load_ball_detector() -> BallDetector:
-    """Return WASB with our fine-tuned weights, on the fastest device here, marking every frame."""
-    from server.detect.wasb import fastest_torch_device, finetuned_detector  # needs torch
+    """Return WASB with our fine-tuned weights, on the fastest device here, marking every frame.
 
-    return finetuned_detector(fastest_torch_device(), is_every_frame=True)
+    The Neural Engine when there is one: a 339-frame serve took 9 s there against 21 s on the
+    GPU, same sightings (2026-12-14); on the GPU it also fought the browser, 69 s in the server.
+    """
+    from server.detect.wasb import (  # needs torch
+        fastest_torch_device,
+        finetuned_detector,
+        has_neural_engine,
+    )
+
+    device = "neural_engine" if has_neural_engine() else fastest_torch_device()
+    return finetuned_detector(device, is_every_frame=True)
 
 
 def load_pose_models(

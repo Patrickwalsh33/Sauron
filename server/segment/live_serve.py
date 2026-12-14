@@ -47,6 +47,10 @@ class LiveServe:
         states = [machine.state for machine in self.machines.values()]
         return max(states, key=ORDER.index, default=State.IDLE)
 
+    def see(self, camera_id: CameraId, player) -> None:
+        """The server's latest skeleton in one camera, for that camera's machine (a Player)."""
+        self.machines.setdefault(camera_id, ServeMachine(self.machine_settings)).see(player)
+
     def add(self, sighting: BallDetection2D, now_s: float) -> None:
         """Feed one sighting (on its camera's own clock); now_s is monotonic."""
         previous = self.last_by_camera.get(sighting.camera_id)
@@ -95,7 +99,9 @@ class LiveServe:
         """Let time pass for cameras that have stopped seeing the ball (it left the picture), so
         a hit waiting for its last frames is decided."""
         for camera_id, machine in self.machines.items():
-            last = self.last_by_camera[camera_id]
+            last = self.last_by_camera.get(camera_id)
+            if last is None:
+                continue  # a skeleton came before any ball: no time to let pass yet
             waited_ns = round((now_s - self.added_at_s[camera_id]) * NANOSECONDS_PER_SECOND)
             self.took(machine.wait_until(last.t_ns + waited_ns), last, now_s)
 
