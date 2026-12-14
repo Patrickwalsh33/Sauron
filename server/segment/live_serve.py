@@ -99,7 +99,9 @@ class LiveServe:
         """Let time pass for cameras that have stopped seeing the ball (it left the picture), so
         a hit waiting for its last frames is decided."""
         for camera_id, machine in self.machines.items():
-            last = self.last_by_camera[camera_id]
+            last = self.last_by_camera.get(camera_id)
+            if last is None:
+                continue  # a skeleton came before any ball: no time to let pass yet
             waited_ns = round((now_s - self.added_at_s[camera_id]) * NANOSECONDS_PER_SECOND)
             self.took(machine.wait_until(last.t_ns + waited_ns), last, now_s)
 

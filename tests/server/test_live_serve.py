@@ -55,6 +55,11 @@ class LiveServeTest(unittest.TestCase):
         serve, _ = feed(sim)
         self.assertEqual(serve.ball_state(), State.DROPPED)
 
+    def test_a_skeleton_before_any_ball_is_fine(self):
+        serve = LiveServe(CONFIG.live_serve, CONFIG.serve_machine)
+        serve.see(CameraId.SIDE_LEFT, None)  # the live skeleton arrives before the first ball
+        self.assertFalse(serve.is_over(1.0))
+
     def test_a_ball_lying_still_never_starts_a_serve(self):
         serve = LiveServe(CONFIG.live_serve, CONFIG.serve_machine)
         for number in range(50):
