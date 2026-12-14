@@ -26,6 +26,16 @@
     },
     {
       "camera_id": "side_right",
+      "frame_number": 18,
+      "sensor_timestamp_ns": 16151243737000,
+      "uv": [
+        641.6,
+        422.7
+      ],
+      "radius_px": null
+    },
+    {
+      "camera_id": "side_right",
       "frame_number": 27,
       "sensor_timestamp_ns": 16151439338000,
       "uv": null,
@@ -58,7 +68,7 @@
       "sensor_timestamp_ns": 16152221754000,
       "uv": [
         521.3,
-        365
+        365.0
       ],
       "radius_px": null
     },
@@ -128,7 +138,7 @@
       "sensor_timestamp_ns": 16152417357000,
       "uv": [
         497.9,
-        683
+        683.0
       ],
       "radius_px": null
     },
@@ -287,7 +297,7 @@
       "frame_number": 104,
       "sensor_timestamp_ns": 16153112837000,
       "uv": [
-        454,
+        454.0,
         303.4
       ],
       "radius_px": null
@@ -348,7 +358,7 @@
       "sensor_timestamp_ns": 16153286714000,
       "uv": [
         444.3,
-        476
+        476.0
       ],
       "radius_px": null
     },
@@ -357,7 +367,7 @@
       "frame_number": 113,
       "sensor_timestamp_ns": 16153308442000,
       "uv": [
-        436,
+        436.0,
         488.2
       ],
       "radius_px": null
