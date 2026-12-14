@@ -48,29 +48,37 @@ def clip_mp4(serve_folder: pathlib.Path, side: str) -> pathlib.Path:
 
 
 def preview_mp4(serve_folder: pathlib.Path, side: str) -> pathlib.Path:
-    """The camera's clip of a serve still being judged: the pictures only, labelled Judging."""
+    """The camera's pictures of a serve, one video frame per picture and nothing drawn on: shown
+    while it is judged, and under the judging replay's drawing after."""
     path = serve_folder / f"preview_{side}.mp4"
     with lock:
         if not path.exists():
-            make_clip(serve_folder, CameraId(f"side_{side}"), path)
+            make_clip(serve_folder, CameraId(f"side_{side}"), path, is_pictures_only=True)
     return path
 
 
 JUDGING = {"detections": [], "contact": None, "verdict": {"result": "JUDGING", "reasons": []}}
 
 
-def make_clip(serve_folder: pathlib.Path, camera_id: CameraId, path: pathlib.Path) -> None:
-    serve_file = serve_folder / SERVE_FILE
-    record = json.loads(serve_file.read_text()) if serve_file.exists() else JUDGING
-    recording = serve_folder / "replay"
+def serve_offsets_ns(serve_folder: pathlib.Path) -> dict[CameraId, int]:
+    """Each camera's clock offset the judge used for this serve."""
     offsets_file = serve_folder / OFFSETS_FILE
     if offsets_file.exists():
-        offsets_ns = {
-            CameraId(key): value for key, value in json.loads(offsets_file.read_text()).items()
-        }
-    else:  # a serve judged before offsets were saved: estimate them again from the clip
-        headers = [message.header for message in replay(recording)]
-        offsets_ns = arrival_offsets_ns(headers, sorted({each.camera_id for each in headers}))
+        saved = json.loads(offsets_file.read_text())
+        return {CameraId(key): value for key, value in saved.items()}
+    # a serve judged before offsets were saved: estimate them again from the clip
+    headers = [message.header for message in replay(serve_folder / "replay")]
+    return arrival_offsets_ns(headers, sorted({each.camera_id for each in headers}))
+
+
+def make_clip(
+    serve_folder: pathlib.Path, camera_id: CameraId, path: pathlib.Path, is_pictures_only=False
+) -> None:
+    serve_file = serve_folder / SERVE_FILE
+    is_judged = serve_file.exists() and not is_pictures_only
+    record = json.loads(serve_file.read_text()) if is_judged else JUDGING
+    recording = serve_folder / "replay"
+    offsets_ns = serve_offsets_ns(serve_folder)
     camera = load_camera_configs()[camera_id]
     found = [each for each in record["detections"] if each["camera_id"] == camera_id]
     raw_uv = distort(camera, [each["uv"] for each in found]) if found else []
@@ -99,7 +107,8 @@ def make_clip(serve_folder: pathlib.Path, camera_id: CameraId, path: pathlib.Pat
                 picture, Trail(tuple(recent), now_ns), picture.shape[1] / frame.image.shape[1]
             )
         is_contact = contact_ns is not None and not held and now_ns >= contact_ns
-        label(picture, words, reason, "Contact" if is_contact else None)
+        if not is_pictures_only:
+            label(picture, words, reason, "Contact" if is_contact else None)
         if container is None:  # PyAV's libx264: OpenCV has no H.264 encoder on Linux
             # faststart: the index goes first, so the browser can start playing at once
             container = av.open(str(partial), "w", options={"movflags": "+faststart"})

@@ -19,7 +19,8 @@ from lib.contracts import CameraId
 from server.detect.live import LiveDetector
 from server.ingest.feeds import SIDES, CameraFeeds
 from server.ingest.ingest import frames_from, replay
-from server.publish.clips import OFFSETS_FILE, clip_mp4
+from server.publish.clips import OFFSETS_FILE, preview_mp4
+from server.publish.judging_view import judging_view_json
 from server.publish.store import save_replay_clip, save_serve
 from server.segment.live_serve import LiveServe
 from server.session_frames import arrival_offsets_ns, serve_clips
@@ -171,8 +172,8 @@ class LiveJudge:
         (self.serves / serve_id / OFFSETS_FILE).write_text(json.dumps(offsets))  # for the clips
         (self.serves / serve_id / LIVE_HIT_FILE).write_text(json.dumps({"t_ns": focus_ns}))
         save_serve(record, self.serves / serve_id)  # last: the screens show it once it exists
-        # Both camera clips now, while the umpire reads the verdict, so Replay opens at once.
-        threading.Thread(target=make_clips, args=(self.serves / serve_id,), daemon=True).start()
+        # The replay now, while the umpire reads the verdict, so Replay opens at once.
+        threading.Thread(target=make_replay, args=(self.serves / serve_id,), daemon=True).start()
         took_s = time.monotonic() - started_s
         seen = "hit seen" if focus_ns is not None else "no hit seen"
         found = f"{len(clip)} frames, {seen}, {took_s:.1f} s"
@@ -185,13 +186,15 @@ class DiscardedError(Exception):
     """The umpire discarded the serve while it was being judged."""
 
 
-def make_clips(serve_folder: pathlib.Path) -> None:
-    """Make each camera's replay clip of a judged serve, so it is ready before anyone asks."""
+def make_replay(serve_folder: pathlib.Path) -> None:
+    """Make a judged serve's replay before anyone asks: each camera's pictures (already made if
+    a screen watched the judging) and the judging drawn over them."""
     for side in SIDES:
         try:
-            clip_mp4(serve_folder, side)
+            preview_mp4(serve_folder, side)
         except (OSError, KeyError, ValueError):  # a camera with no frames: Replay says so itself
-            log.warning("%s: no %s replay clip", serve_folder.name, side, exc_info=True)
+            log.warning("%s: no %s replay pictures", serve_folder.name, side, exc_info=True)
+    judging_view_json(serve_folder, load_camera_configs())
 
 
 def save_sightings(serve: LiveServe, folder: pathlib.Path) -> None:
