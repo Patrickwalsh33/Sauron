@@ -8,6 +8,7 @@ that room without forgetting what it learnt before.
 import io
 import os
 import pathlib
+import re
 import subprocess
 import sys
 import threading
@@ -90,6 +91,33 @@ def training_summary(clips: list[TrainingClip]) -> dict:
         "cells": colab_cells(clips, today) if clips else [],
         "ready": bool(clips) and TRAINING_SCRIPT.is_file() and LIVE_MODEL.is_file(),
     }
+
+
+TEAMMATE_CLIP = re.compile(r"repo/clips/([\w-]+)\.(mp4|json)")
+
+
+def import_clips(
+    bundle_bytes: bytes, clips_folder: pathlib.Path, labels_folder: pathlib.Path
+) -> list[str]:
+    """Add the labelled clips from a teammate's zip (saved from their Train view) to this
+    computer's: each video to <clips>/<name>/video.mp4, its labels to <labels>/ball-<name>.json.
+    Clips already here are skipped. Returns the names added."""
+    with zipfile.ZipFile(io.BytesIO(bundle_bytes)) as bundle:
+        found = {}
+        for member in bundle.namelist():
+            if match := TEAMMATE_CLIP.fullmatch(member):  # nothing else in the zip is written
+                found.setdefault(match[1], {})[match[2]] = member
+        added = []
+        for name, members in sorted(found.items()):
+            folder = clips_folder / name
+            if set(members) != {"mp4", "json"} or folder.exists():
+                continue
+            folder.mkdir(parents=True)
+            (folder / "video.mp4").write_bytes(bundle.read(members["mp4"]))
+            labels_folder.mkdir(parents=True, exist_ok=True)
+            (labels_folder / f"ball-{name}.json").write_bytes(bundle.read(members["json"]))
+            added.append(name)
+    return added
 
 
 class LocalTraining:

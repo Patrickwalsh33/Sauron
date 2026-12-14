@@ -15,6 +15,7 @@ export const SOURCES = Object.freeze({
   ballTrainingZip: "/calibration/ball/training.zip", // GET the zip to upload to Colab
   ballTrainLocal: "/calibration/ball/training/local", // POST: train on this computer instead of Colab
   ballTrainStop: "/calibration/ball/training/stop", // POST: stop that training; saved epochs stay
+  ballImport: "/calibration/ball/training/import", // POST a teammate's zip: adds their labelled clips
   ballLabels: (side) => `/calibration/ball/${side}/labels`, // POST {labels: {frame index: [u, v, radius] or null}}
   positionAction: "/calibration/position", // POST {action: start | accept | reset, height_cm}
   liveCamera: (side, overlays = []) => `/cameras/${side}/live.mjpg${overlays.length ? `?${overlays.join("&")}` : ""}`, // overlays: "pose", "ball"

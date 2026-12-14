@@ -15,6 +15,7 @@ import sys
 import threading
 import time
 import urllib.parse
+import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from lib.config import load_judge_config
@@ -95,6 +96,8 @@ class UmpireHandler(BaseHTTPRequestHandler):
         if path == "/calibration/ball/training/local":  # the screen warns about the battery first
             self.local_training.start(self.labelling.training_clips())
             return self.send_json(self.local_training.snapshot())
+        if path == "/calibration/ball/training/import":  # a teammate's zip from their Train view
+            return self.import_clips()
         if path == "/calibration/ball/training/stop":
             self.local_training.stop()
             return self.send_json(self.local_training.snapshot())
@@ -279,6 +282,17 @@ class UmpireHandler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
         return None
+
+    def import_clips(self):
+        """Add the labelled clips in a teammate's zip; answers with the names added."""
+        body = self.rfile.read(int(self.headers.get("Content-Length") or 0))
+        try:
+            added = ball_training.import_clips(
+                body, self.labelling.clips_folder, self.labelling.labels_folder
+            )
+        except zipfile.BadZipFile:
+            return self.send_error(400, "that is not a zip saved from the Train page")
+        return self.send_json({"added": added})
 
     def ui_file(self):
         name = self.path.split("?", 1)[0].lstrip("/") or "index.html"
