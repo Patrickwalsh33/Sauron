@@ -15,7 +15,7 @@ from server.publish.store import (
     NANOSECONDS_PER_SECOND,
 )
 from server.sync.arrival import arrival_offsets_ns as arrival_offsets_ns
-from server.sync.sync import frame_time_ns
+from server.sync.sync import detection_time_ns, frame_time_ns
 
 Window = dict[CameraId, tuple[int, int]]
 
@@ -46,14 +46,20 @@ def ball_detections_on_shared_clock(
     detections: Sequence[BallDetection2D | None],
     cameras: Mapping[CameraId, CameraConfig],
     offsets_ns: Mapping[CameraId, int],
+    line_time_ns: float,
 ) -> list[BallDetection2D]:
-    """Return the found detections with shared-clock times and undistorted pixels, as P needs."""
+    """Return the found detections with shared-clock times and undistorted pixels, as P needs.
+
+    Each time is when the ball's own row was exposed: the rolling shutter reads the rows
+    line_time_ns apart, so a ball low in the picture is seen up to ~20 ms after the top row."""
     converted = []
     for frame, detection in zip(frames, detections, strict=True):
         if detection is None:
             continue
         pixel = undistort(cameras[detection.camera_id], [detection.uv])[0]
-        t_ns = shared_time_ns(frame, offsets_ns)
+        raw_row = detection.uv[1]  # the sensor reads raw rows: before undistortion
+        offset_ns = offsets_ns[detection.camera_id]
+        t_ns = detection_time_ns(frame.header, raw_row, offset_ns, line_time_ns)
         converted.append(replace(detection, t_ns=t_ns, uv=(float(pixel[0]), float(pixel[1]))))
     return converted
 

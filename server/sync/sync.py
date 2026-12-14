@@ -40,6 +40,11 @@ def load_settings(path=CONFIG_DIR / "sync.yaml") -> dict:
     return read_yaml(path)
 
 
+def load_line_time_ns(path=CONFIG_DIR / "sync.yaml") -> float:
+    """The time between one sensor row and the next (line_time_us in config/sync.yaml)."""
+    return load_settings(path)["line_time_us"] * NS_PER_US
+
+
 def session_path(jsonl: pathlib.Path) -> pathlib.Path:
     """<camera>_<date>_<time>_NNNN.jsonl (a segment) -> <camera>_<date>_<time>.session.json."""
     stem = re.sub(r"_\d{4}$", "", jsonl.stem)
