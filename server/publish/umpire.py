@@ -15,7 +15,6 @@ import sys
 import threading
 import time
 import urllib.parse
-import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from lib.config import load_judge_config
@@ -68,14 +67,15 @@ class UmpireHandler(BaseHTTPRequestHandler):
         if path == "/calibration":
             return self.send_json({**self.calibration.snapshot(), "ball": self.labelling.summary()})
         if match := BALL_LABELS.fullmatch(path):
-            return self.send_json(self.labelling.snapshot(match[1]))
+            return self.send_json(self.labelling.snapshot(match[1], self.query("clip")))
         if path == "/calibration/ball/training":
             summary = ball_training.training_summary(self.labelling.training_clips())
             return self.send_json({**summary, "local": self.local_training.snapshot()})
         if path == "/calibration/ball/training.zip":
             return self.training_zip()
         if match := BALL_FRAME.fullmatch(path):
-            return self.send_file(self.labelling.frame_path(match[1], int(match[2])))
+            clip = self.query("clip")
+            return self.send_file(self.labelling.frame_path(match[1], clip, int(match[2])))
         if path == "/status":
             return self.send_json(self.calibration.feeds.status())
         if match := LIVE.fullmatch(path):
@@ -96,8 +96,6 @@ class UmpireHandler(BaseHTTPRequestHandler):
         if path == "/calibration/ball/training/local":  # the screen warns about the battery first
             self.local_training.start(self.labelling.training_clips())
             return self.send_json(self.local_training.snapshot())
-        if path == "/calibration/ball/training/import":  # a teammate's zip from their Train view
-            return self.import_clips()
         if path == "/calibration/ball/training/stop":
             self.local_training.stop()
             return self.send_json(self.local_training.snapshot())
@@ -257,15 +255,15 @@ class UmpireHandler(BaseHTTPRequestHandler):
     def ball_action(self, side, action):
         """Ball labelling: record 30 s, take an uploaded video, or save the labels."""
         body = self.rfile.read(int(self.headers.get("Content-Length") or 0))
-        query = urllib.parse.parse_qs(self.path.partition("?")[2])
         try:
-            frames = checked_frames_to_label(query.get("frames", [FRAMES_TO_LABEL])[0])
+            frames = checked_frames_to_label(self.query("frames") or FRAMES_TO_LABEL)
             if action == "record":
                 self.labelling.record(side, frames)
                 return self.send_json(self.labelling.snapshot(side))
             if action == "upload":
                 return self.send_json(self.labelling.upload(side, body, frames))
-            return self.send_json(self.labelling.save(side, json.loads(body)["labels"]))
+            labels = json.loads(body)["labels"]
+            return self.send_json(self.labelling.save(side, self.query("clip"), labels))
         except (ValueError, KeyError, TypeError) as error:
             return self.send_error(400, str(error))
 
@@ -283,16 +281,9 @@ class UmpireHandler(BaseHTTPRequestHandler):
         self.wfile.write(body)
         return None
 
-    def import_clips(self):
-        """Add the labelled clips in a teammate's zip; answers with the names added."""
-        body = self.rfile.read(int(self.headers.get("Content-Length") or 0))
-        try:
-            added = ball_training.import_clips(
-                body, self.labelling.clips_folder, self.labelling.labels_folder
-            )
-        except zipfile.BadZipFile:
-            return self.send_error(400, "that is not a zip saved from the Train page")
-        return self.send_json({"added": added})
+    def query(self, name):
+        """One value from the URL's query string, or None."""
+        return urllib.parse.parse_qs(self.path.partition("?")[2]).get(name, [None])[0]
 
     def ui_file(self):
         name = self.path.split("?", 1)[0].lstrip("/") or "index.html"

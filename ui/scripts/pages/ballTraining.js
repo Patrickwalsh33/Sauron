@@ -38,25 +38,23 @@ function laptop(training) {
     ${local.output ? `<pre class="local-output">${escapeHtml(local.output)}</pre>` : ""}</section>`;
 }
 
-/** Teammates label on their own laptops (Ball → Upload video), save their zip here, and send it over. */
-function teammates(note) {
-  return `<section class="training-way teammates"><h2>From teammates <small>label on any laptop</small></h2>
-    <p class="instruction">A teammate runs <b>python main.py umpire</b>, opens <b>Ball → Upload video</b>, labels, presses <b>Save</b>, then <b>Train → Save zip</b> and sends it to you.</p>
-    <p class="local-actions"><label class="button">Add a teammate's zip<input type="file" accept=".zip" hidden data-import></label><span class="local-state">${escapeHtml(note)}</span></p></section>`;
-}
+/** Teammates record and label on their own laptops and push ball-clips/; a pull brings their clips here. */
+const teammates = () => `<section class="training-way teammates"><h2>The team's clips <small>everyone labels, git keeps them</small></h2>
+  <p class="instruction">Everyone records and labels on the Ball page, then runs <b>git add ball-clips && git commit -m "Ball clips" && git push</b>.
+  Run <b>git pull</b> before training: every labelled clip in <b>ball-clips/</b> trains, whoever made it.</p></section>`;
 
 /** Both ways to train and the teammates' clips; until a clip is labelled, what to do first. */
-function panel(training, note) {
+function panel(training) {
   if (!training) return `<p class="instruction">The server did not answer. Is it still running?</p>`;
-  if (!training.clips.length) return `<p class="instruction">No labelled clip yet. <b>Record 30 s</b> on the Ball page, label every frame and press <b>Save</b>; each saved clip comes here.</p>${teammates(note)}`;
+  if (!training.clips.length) return `<p class="instruction">No labelled clip yet. <b>Record 30 s</b> on the Ball page, label every frame and press <b>Save</b>; each saved clip comes here.</p>${teammates()}`;
   return `<div class="feedback three">${metric("Clips", `${training.clips.length}`, "good", training.clips.join(" · "))}
       ${metric("Starts from", "Live model", "", training.start)}${metric("Epochs", `${training.epochs}`, "", "each one saved")}</div>
-    <div class="training-ways">${colab(training)}${laptop(training)}</div>${teammates(note)}`;
+    <div class="training-ways">${colab(training)}${laptop(training)}</div>${teammates()}`;
 }
 
-async function post(url, body = "{}", type = "application/json") {
+async function post(url) {
   try {
-    const response = await fetch(url, { method: "POST", headers: { "Content-Type": type }, body });
+    const response = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
     return response.ok ? await response.json() : null;
   } catch {
     return null;
@@ -68,22 +66,12 @@ export async function setup(root) {
   clearInterval(pollTimer);
   const holder = root.querySelector("[data-training]");
   if (!holder) return;
-  let training = null, note = "";
+  let training = null;
   const refresh = async () => {
     if (!holder.isConnected) return clearInterval(pollTimer);
     training = await fetchJson(SOURCES.ballTraining);
-    holder.innerHTML = panel(training, note);
+    holder.innerHTML = panel(training);
   };
-  holder.addEventListener("change", async (event) => {
-    const file = event.target.matches("[data-import]") && event.target.files[0];
-    if (!file) return;
-    note = "Adding…";
-    holder.querySelector(".teammates .local-state").textContent = note;
-    const answer = await post(SOURCES.ballImport, file, "application/zip");
-    note = !answer ? "Not added: is it a zip saved from the Train page?"
-      : answer.added.length ? `Added ${answer.added.length} clip${answer.added.length > 1 ? "s" : ""} ✓` : "Those clips are already here";
-    refresh();
-  });
   holder.addEventListener("click", async (event) => {
     const copy = event.target.closest("[data-copy]");
     if (copy) {

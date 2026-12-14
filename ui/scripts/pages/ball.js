@@ -38,7 +38,7 @@ function frameFeed(page) {
   const mark = label ? ring(label, width, height)
     : label === null ? `<span class="no-ball">No ball in this frame</span>` : "";
   return `<figure class="feed ready"><div class="label-frame" style="aspect-ratio:${width} / ${height}">
-    <img src="${SOURCES.ballFrame(page.side, page.index)}" alt="" data-frame draggable="false">${mark}</div>
+    <img src="${SOURCES.ballFrame(page.side, page.index, page.server.clip)}" alt="" data-frame draggable="false">${mark}</div>
     <span class="tag">Frame ${page.index + 1} of ${frames}</span></figure>`;
 }
 
@@ -68,13 +68,12 @@ function recordPanel(page) {
   const recording = viewOf(page) === "recording";
   const words = page.server?.phase === "countdown" ? "Get ready…" : recording ? "<b>Recording</b> Keep the ball moving all round the picture"
     : "Pick how many frames to label, then move the ball <b>all round the picture</b> for 30 s: near, far, fast and slow. Or upload a video from this camera.";
-  const lastClip = page.server?.clip ? `${Object.keys(page.labels).length} of ${page.server.frames} labelled` : "";
-  const actions = `${backButton(BACK[page.side])}${lastClip ? button("back-to-labels", `Continue last clip · ${lastClip}`, { enabled: !recording }) : ""}
+  const actions = `${backButton(BACK[page.side])}
     <label class="button ${recording ? "disabled" : ""}">Upload video<input type="file" accept="video/*" hidden data-upload></label>
     ${button("record", "Record 30 s", { primary: true, enabled: !recording && !page.busy })}<a class="button" href="#ball/train">Train</a>${nextLink(page.side, false)}`;
   const options = FRAME_CHOICES.map((count) => `<option ${count === page.framesToLabel ? "selected" : ""}>${count}</option>`).join("");
   return `<div class="feedback six"><div class="instruction">${page.busy ? "Reading the video…" : words}${toastHtml(page)}</div>
-    <label class="frames-choice">Frames to label<select data-frames ${recording ? "disabled" : ""}>${options}</select><small>spread evenly over the video</small></label>
+    ${clipList(page, recording)}<label class="frames-choice">Frames to label<select data-frames ${recording ? "disabled" : ""}>${options}</select><small>spread evenly over the video</small></label>
     ${metric("Time", `≈ ${Math.round((page.framesToLabel * SECONDS_PER_LABEL) / 60)} min`, "", `${SECONDS_PER_LABEL} s a frame`)}</div>
     <footer class="actions">${actions}</footer>`;
 }
@@ -92,6 +91,15 @@ function labelPanel(page) {
       ${button("prev", "‹ Previous frame", { key: "A" })}${button("none", "No ball", { key: "N" })}${button("next", "Next frame ›", { key: "D" })}
       ${button("clear", "Clear", { key: "X" })}${button("save", "Save", { primary: !finished || page.unsaved > 0, key: "S", enabled: page.unsaved > 0 })}
       ${nextLink(page.side, finished && !page.unsaved)}</footer>`;
+}
+
+/** Every clip of this camera, the team's included once pulled: pick one to label or check it. */
+function clipList(page, recording) {
+  const clips = page.server?.clips ?? [];
+  if (!clips.length) return "";
+  const rows = clips.map((clip) => `<a class="clip-row ${clip.labelled >= clip.frames ? "done" : ""} ${recording ? "disabled" : ""}" data-clip="${clip.name}">
+    <span>${clip.name}</span><b>${clip.labelled} of ${clip.frames}</b></a>`).join("");
+  return `<div class="clip-list"><span>Clips · pick one to label</span>${rows}</div>`;
 }
 
 const BACK = { left: "#lens/right", right: "#ball/left" };
@@ -136,7 +144,7 @@ function receive(page, server) {
   if (newClip && server.clip) {
     page.labels = { ...server.labels };
     page.unsaved = 0;
-    page.isLabelling = page.hasLoaded; // a clip just recorded or uploaded opens for labelling; the saved one waits for Continue
+    page.isLabelling = page.hasLoaded; // a clip just recorded or uploaded opens for labelling; a saved one waits to be picked from the list
     page.index = Math.min(Object.keys(page.labels).length, server.frames - 1);
   }
   page.hasLoaded = true;
@@ -155,10 +163,10 @@ async function act(page, action) {
   if (action === "next") page.index = Math.min(page.index + 1, page.server.frames - 1);
   if (action === "clear" && page.index in page.labels) { delete page.labels[page.index]; page.unsaved += 1; }
   if (action === "new-clip") page.isLabelling = false;
-  if (action === "back-to-labels") page.isLabelling = true;
+  if (action === "record") page.clipName = null; // the newest clip: the one being recorded
   if (action === "record") receive(page, await post(SOURCES.ballRecord(page.side, page.framesToLabel), "{}"));
   if (action === "save" && page.unsaved) {
-    const answer = await post(SOURCES.ballLabels(page.side), JSON.stringify({ labels: page.labels }));
+    const answer = await post(SOURCES.ballLabels(page.side, page.server.clip), JSON.stringify({ labels: page.labels }));
     if (answer.error) say("fix", `Not saved: ${answer.error}`);
     else { say("good", `Saved ${Object.keys(page.labels).length} labels ✓`); page.unsaved = 0; }
   }
@@ -171,7 +179,7 @@ async function upload(page, file) {
   const answer = await post(SOURCES.ballUpload(page.side, page.framesToLabel), file, file.type || "application/octet-stream");
   page.busy = false;
   if (answer.error) page.toast = { kind: "fix", text: `Upload failed: ${answer.error}`, until: Date.now() + TOAST_MS };
-  else receive(page, answer);
+  else { receive(page, answer); page.clipName = answer.clip; }
   draw(page);
 }
 
@@ -218,7 +226,14 @@ export function setup(root) {
   const panel = container.querySelector("[data-ball-panel]");
   const page = { side: panel.dataset.ballPanel, labels: {}, index: 0, unsaved: 0, framesToLabel: DEFAULT_FRAMES, feed: container.querySelector("[data-ball-feed]"), panel };
   container.addEventListener("pointerdown", (event) => event.target.matches("[data-frame]") && drawCircle(page, event.target, event));
-  container.addEventListener("click", (event) => {
+  container.addEventListener("click", async (event) => {
+    const picked = event.target.closest("[data-clip]");
+    if (picked && !picked.classList.contains("disabled")) {
+      page.clipName = picked.dataset.clip;
+      receive(page, await fetchJson(SOURCES.ballLabelling(page.side, page.clipName)));
+      page.isLabelling = true;
+      return draw(page);
+    }
     const go = event.target.closest("[data-go]");
     if (go) { page.index = Number(go.dataset.go); return draw(page); }
     const pressed = event.target.closest("[data-ball]");
@@ -236,7 +251,7 @@ export function setup(root) {
   document.addEventListener("keydown", onKey);
   const refresh = async () => {
     if (!container.isConnected) return clearInterval(pollTimer);
-    receive(page, await fetchJson(SOURCES.ballLabelling(page.side)));
+    receive(page, await fetchJson(SOURCES.ballLabelling(page.side, page.clipName)));
     if (page.server) draw(page);
   };
   refresh();
