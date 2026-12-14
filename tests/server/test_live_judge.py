@@ -5,12 +5,13 @@ import tempfile
 import threading
 import time
 import unittest
+from unittest import mock
 
 from lib.config import load_judge_config
 from lib.contracts import BallDetection2D, CameraId
 from server.detect.live_ball import Trail
 from server.ingest.feeds import CameraFeeds
-from server.publish.live_judge import LiveJudge
+from server.publish.live_judge import LiveJudge, session_judge_maker
 
 FRAME_NS = 21_739_130
 
@@ -89,3 +90,19 @@ class LiveJudgeTest(unittest.TestCase):
             time.sleep(0.05)  # let the watch thread write its files
             self.assertEqual(judged, [])
             self.assertEqual(list(pathlib.Path(folder).glob("live_*")), [])
+
+
+class CameraPositionsTest(unittest.TestCase):
+    def test_each_serve_is_judged_with_the_camera_positions_saved_now(self):
+        """The camera position page rewrites config/cameras while the umpire runs."""
+        on_disk = {"walk": 1}
+        with (
+            mock.patch("server.publish.live_judge.load_camera_configs", lambda: dict(on_disk)),
+            mock.patch("server.run_session.load_ball_detector"),
+            mock.patch("server.run_session.load_pose_models"),
+            mock.patch("server.run_session.SessionJudge", side_effect=lambda cameras, *_: cameras),
+        ):
+            make_judge = session_judge_maker(load_judge_config())
+            first_serve = make_judge({})
+            on_disk["walk"] = 2  # a body walk between serves
+            self.assertEqual([first_serve, make_judge({})], [{"walk": 1}, {"walk": 2}])
