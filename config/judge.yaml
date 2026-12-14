@@ -26,8 +26,8 @@ live_serve:
   hit_min_px_s: 800.0     # a soft serve leaves the bounce at ~1000 px/s
   hit_speedup: 2.0
   hit_max_turn_deg: 30.0
-  seconds_before_hit: 1.2
-  seconds_after_hit: 0.3
+  seconds_before_hit: 2.0     # wider for testing: room for the drop and bounce
+  seconds_after_hit: 1.5      # wider for testing: frames still in flight when the hit is seen live, and the outgoing flight
 
 ball_detection:
   # OpenCV HSV, hue 0-179. A first guess at ball yellow; tune on the dev clips (#17).
@@ -74,7 +74,8 @@ skeleton:
 velocity_jump:
   # The hit is where the ball's velocity jumps after the bounce, found in 3D from both cameras.
   max_pair_gap_s: 0.025     # pair a sighting with the other camera's sightings either side of it
-  max_pair_miss_px: 15.0    # farther from either pixel: the cameras saw two different things
+  max_pair_miss_px: 25.0    # farther from either pixel: the cameras saw two different things. 15 px dropped the falling ball just before the hit (rough clock alignment, 2026-12-14)
+  max_ball_speed_m_per_s: 60.0  # a 3D point this fast from both its neighbours is a wrong pair (serves reach ~40)
   min_fall_m: 0.3           # the drop before the bounce
   min_points_each_side: 4   # sightings on each side of the hit, so each curve is a real fit
   min_jump_m_per_s: 4.0     # a racket changes the ball's velocity by 5-9 m/s; noise by under 1

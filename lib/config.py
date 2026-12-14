@@ -177,6 +177,7 @@ class VelocityJumpSettings(JsonRecord):
 
     max_pair_gap_s: float
     max_pair_miss_px: float
+    max_ball_speed_m_per_s: float
     min_fall_m: float
     min_points_each_side: int
     min_jump_m_per_s: float

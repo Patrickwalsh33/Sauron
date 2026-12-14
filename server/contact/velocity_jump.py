@@ -81,7 +81,22 @@ def ball_path(
         if max_miss_px(cameras, point_m, [sighting.uv, other_pixel]) <= settings.max_pair_miss_px:
             times.append(sighting.t_ns)
             positions.append(point_m)
-    return BallPath(np.array(times, dtype=np.int64), np.array(positions).reshape(-1, 3))
+    path = BallPath(np.array(times, dtype=np.int64), np.array(positions).reshape(-1, 3))
+    return without_impossible_jumps(path, settings.max_ball_speed_m_per_s)
+
+
+def without_impossible_jumps(path: BallPath, max_speed_m_per_s: float) -> BallPath:
+    """Drop each point the ball would need to outrun max_speed_m_per_s to reach from both its
+    neighbours: a wrong pair. A real point always has one neighbour it is close to."""
+    if len(path.times_ns) < 2:
+        return path
+    seconds = np.diff(path.times_ns) / NANOSECONDS_PER_SECOND
+    speeds = np.linalg.norm(np.diff(path.positions_m, axis=0), axis=1) / seconds
+    too_fast = speeds > max_speed_m_per_s
+    from_before = np.concatenate([[True], too_fast])  # nothing before the first point
+    to_after = np.concatenate([too_fast, [True]])
+    keep = ~(from_before & to_after)
+    return BallPath(path.times_ns[keep], path.positions_m[keep])
 
 
 def bounce_index(path: BallPath, settings: VelocityJumpSettings) -> int | None:

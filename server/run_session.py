@@ -117,8 +117,9 @@ class SessionJudge:
             clip, raw_detections, self.cameras, self.offsets_ns
         )
         seen_hit_ns = focus_ns
-        if focus_ns is None:
-            focus_ns = strike_time_ns(detections, camera_projections, self.config)
+        # The skeleton is wanted at the contact, so centre on the hit found in 3D. The live
+        # trigger's hit can be a second early (2026-12-14), which left no body at the contact.
+        focus_ns = strike_time_ns(detections, camera_projections, self.config) or seen_hit_ns
         pose_frames = self.frames_near(clip, focus_ns)
         log_sightings(serve_id, clip, detections, len(pose_frames))
         total = len(clip) + (len(pose_frames) if self.pose_models else 0)
