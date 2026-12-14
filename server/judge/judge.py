@@ -57,7 +57,7 @@ def judge_serve(
             serve_id, VerdictResult.NOT_A_SERVE, None, None, None, None, None, hit.reasons
         )
     if contact is None:
-        return unmeasured_verdict(serve_id, hit, "contact point (too few outgoing frames)")
+        return unmeasured_verdict(serve_id, hit, "ball height at the hit")
     if waist_height_m is None:
         return unmeasured_verdict(serve_id, hit, "waist height")
     # A fixed band, not the measured spread: 2 sigma (±0.15-0.3 m) called most serves UNCERTAIN.

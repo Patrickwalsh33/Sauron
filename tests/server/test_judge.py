@@ -81,7 +81,7 @@ class MissingMeasurementTest(unittest.TestCase):
     def test_uncertain_without_a_contact_point(self):
         verdict = judge(None)
         self.assertEqual(verdict.result, VerdictResult.UNCERTAIN)
-        self.assertIn("contact", verdict.reasons[-1])
+        self.assertEqual(verdict.reasons[-1], "UNCERTAIN ball height at the hit not measured")
 
     def test_uncertain_without_a_waist_height(self):
         verdict = judge(contact_at(0.8), waist_height_m=None)
