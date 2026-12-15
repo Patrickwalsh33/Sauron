@@ -6,7 +6,8 @@ keeps only the middle mark, true on every frame at 3 times the cost; live keeps 
 Live runs on Apple's Neural Engine where there is one (NeuralEngineWasb), leaving the GPU free.
 
 Each frame is scaled (aspect kept, padded) to 512x288, the network gives one heatmap per frame,
-and the ball is the weighted centre of the strongest blob above the score threshold.
+and each blob above the score threshold is a mark at its weighted centre. The ball is the strongest
+mark or, with has_ball_checks, the yellow one on the ball's path (ball_path.py).
 """
 
 import collections
@@ -18,6 +19,7 @@ import torch
 
 from lib.config import CONFIG_DIR
 from lib.contracts import BallDetection2D, CameraId, Frame
+from server.detect.ball_path import BallPath, Mark, is_yellow
 from server.detect.still_spots import StillSpots
 from server.detect.wasb_network import FRAMES_IN, WasbNetwork
 
@@ -74,22 +76,25 @@ def to_image_uv(uv: tuple[float, float], transform: np.ndarray) -> tuple[float, 
     return float(u), float(v)
 
 
-def detection_from_heatmap(
-    frame, heatmap, transform, min_score, still_spots: StillSpots
-) -> BallDetection2D | None:
-    """Return the strongest blob that is not a spot that never moves, or None."""
+def marks_from_heatmap(
+    frame: Frame, heatmap, transform, min_score, still_spots: StillSpots
+) -> list[Mark]:
+    """Return the blobs that are not spots that never move, strongest first."""
     blobs = ball_blobs(heatmap, min_score)
     moving = still_spots.moving_spots(frame.header.camera_id, [(u, v) for u, v, _ in blobs])
-    found = next(((u, v, peak) for u, v, peak in blobs if (u, v) in moving), None)
-    if found is None:
+    return [Mark(to_image_uv((u, v), transform), peak) for u, v, peak in blobs if (u, v) in moving]
+
+
+def detection_of(frame: Frame, mark: Mark | None) -> BallDetection2D | None:
+    """Return the chosen mark as the frame's ball, or None without one."""
+    if mark is None:
         return None
-    u, v, confidence = found
     return BallDetection2D(
         camera_id=frame.header.camera_id,
         # The session runner converts sensor time to the shared clock.
         t_ns=frame.header.sensor_timestamp_ns,
-        uv=to_image_uv((u, v), transform),
-        confidence=confidence,
+        uv=mark.uv,
+        confidence=mark.confidence,
         blur_vec=None,
     )
 
@@ -125,7 +130,12 @@ class WasbBallDetector:
     """BallDetector using the WASB network; each camera's frames are taken 3 at a time."""
 
     def __init__(
-        self, network: WasbNetwork, min_score: float, device: str, is_every_frame: bool = False
+        self,
+        network: WasbNetwork,
+        min_score: float,
+        device: str,
+        is_every_frame: bool = False,
+        has_ball_checks: bool = False,
     ):
         self.network = network
         self.is_every_frame = is_every_frame  # slide on one frame at a time, not 3
@@ -134,6 +144,8 @@ class WasbBallDetector:
         # float16 when the network was halved
         self.dtype = getattr(network, "dtype", None) or next(network.parameters()).dtype
         self.still_spots = StillSpots()
+        self.has_ball_checks = has_ball_checks
+        self.paths: dict[CameraId, BallPath] = collections.defaultdict(BallPath)
 
     def heatmaps(self, images: list[np.ndarray], transform: np.ndarray) -> np.ndarray:
         """Return the 3 ball heatmaps (0-1) for 3 consecutive images."""
@@ -142,29 +154,45 @@ class WasbBallDetector:
             logits = self.network(inputs)
         return logits.sigmoid()[0].float().cpu().numpy()
 
+    def balls(self, frames: list[Frame], marks: list[list[Mark]]) -> list[BallDetection2D | None]:
+        """Return the ball in each of one camera's frames, chosen from that frame's marks."""
+        if self.has_ball_checks:
+            yellow = [
+                [mark for mark in each if is_yellow(frame.image, mark.uv)]
+                for frame, each in zip(frames, marks, strict=True)
+            ]
+            times_ns = [frame.header.sensor_timestamp_ns for frame in frames]
+            chosen = self.paths[frames[0].header.camera_id].follow(times_ns, yellow)
+        else:
+            chosen = [each[0] if each else None for each in marks]
+        return [detection_of(frame, mark) for frame, mark in zip(frames, chosen, strict=True)]
+
     def detect_camera(self, frames: list[Frame]) -> list[BallDetection2D | None]:
         """Return the ball in each of one camera's frames, in order."""
         height_px, width_px = frames[0].image.shape[:2]
         transform = input_transform(width_px, height_px)
-        detections: list[BallDetection2D | None] = [None] * len(frames)
+        marks: list[list[Mark]] = [[] for _ in frames]
         if self.is_every_frame:  # judging: each frame centred in its own 3, the most accurate
+            if len(frames) < FRAMES_IN:
+                return [None] * len(frames)
             for start in range(len(frames) - 2):
                 group = frames[start : start + FRAMES_IN]
                 heatmap = self.heatmaps([each.image for each in group], transform)[MIDDLE]
-                detections[start + MIDDLE] = detection_from_heatmap(
+                marks[start + MIDDLE] = marks_from_heatmap(
                     group[MIDDLE], heatmap, transform, self.min_score, self.still_spots
                 )
-            return detections
+            # The outer two have no marks here; the judge's next piece looks at them again.
+            return [None, *self.balls(frames[1:-1], marks[1:-1]), None]
         # Live: all 3 of each run. The outer two sit a few px off, but live needs the sightings:
         # with only the middle one it got ~5 a second, too few to see a drop (2026-12-13).
         for start in window_starts(len(frames)):
             group = frames[start : start + FRAMES_IN]
             heatmaps = self.heatmaps([each.image for each in group], transform)
             for offset, (frame, heatmap) in enumerate(zip(group, heatmaps, strict=True)):
-                detections[start + offset] = detection_from_heatmap(
+                marks[start + offset] = marks_from_heatmap(
                     frame, heatmap, transform, self.min_score, self.still_spots
                 )
-        return detections
+        return self.balls(frames, marks)
 
     def detect(self, frames: list[Frame]) -> list[BallDetection2D | None]:
         """Return the ball in each frame, in the order given; cameras are run separately."""
@@ -217,13 +245,14 @@ def has_neural_engine() -> bool:
 
 def finetuned_detector(device: str, is_every_frame: bool = False) -> WasbBallDetector:
     """WASB with the weights fine-tuned on our clips; half precision on a GPU (2x faster).
+    Only yellow marks on the ball's path count.
     device "neural_engine" runs it as NeuralEngineWasb."""
     if not FINETUNED_WEIGHTS.exists():  # data/ is not in git: each machine downloads them once
         raise FileNotFoundError(f"WASB weights not found at {FINETUNED_WEIGHTS}")
     if device == "neural_engine":
         network = NeuralEngineWasb(load_wasb_network(str(FINETUNED_WEIGHTS), "cpu"))
-        return WasbBallDetector(network, MIN_SCORE, "cpu", is_every_frame)
+        return WasbBallDetector(network, MIN_SCORE, "cpu", is_every_frame, has_ball_checks=True)
     network = load_wasb_network(str(FINETUNED_WEIGHTS), device)
     if device != "cpu":  # scores move < 0.03
         network = network.half()
-    return WasbBallDetector(network, MIN_SCORE, device, is_every_frame)
+    return WasbBallDetector(network, MIN_SCORE, device, is_every_frame, has_ball_checks=True)
