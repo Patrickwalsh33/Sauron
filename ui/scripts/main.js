@@ -145,8 +145,7 @@ page.addEventListener("click", (event) => {
   if (action === "reconnect") connect();
   if (action === "pause" || action === "resume") changeWatching(action === "resume");
   if (action === "overlay") switchOverlay(state.overlays, target.dataset.overlay, target.dataset.on === "true");
-  if (action === "replay-speed") { saveReplaySpeed(Number(target.dataset.speed)); draw(); } // a replay starts again at that speed
-  if (action === "replay-again") draw();
+  if (action === "replay-speed") { saveReplaySpeed(Number(target.dataset.speed)); umpire.setReplaySpeed(page, Number(target.dataset.speed)); }
   if (action === "start-game") startGame(); // the link itself goes on to the call screen
   if ((action === "dismiss" || action === "next-serve") && serve) putAwayVerdict(serve, action === "next-serve");
 });
@@ -170,10 +169,8 @@ addEventListener("keydown", (event) => {
 
 /** A new verdict from the server: store it and, on screens that show calls, redraw. */
 function receiveVerdict(message) {
-  const state = currentState();
-  const isAwaitedReplay = state.route === "replay" && state.serveId === message.serve_id && !state.serves.some((serve) => serve.serve_id === message.serve_id);
   recordServe(message);
-  if ([...UMPIRE_ROUTES, "serves"].includes(state.route) || isAwaitedReplay) draw(); // a replay link opened before its serve arrived
+  if ([...UMPIRE_ROUTES, "serves"].includes(currentState().route)) draw();
 }
 
 /** Poll the endpoints that are not built yet; each page fills in as soon as one answers.

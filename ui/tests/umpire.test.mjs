@@ -42,11 +42,10 @@ test("a serve Sauron would not call asks the umpire for Legal or Fault", () => {
   assert.ok(page.includes('data-call="LEGAL"') && page.includes('data-call="FAULT"'));
 });
 
-test("a replay plays both cameras' pictures with a canvas for the judging over them", () => {
+test("a replay plays both cameras' clips in the tiles", () => {
   const both = render({ ...base, route: "replay", side: "both", serveId: "live_1", serves: [fault] });
-  for (const side of ["left", "right"]) assert.ok(both.includes(`src="/serves/live_1/preview/${side}.mp4"`));
-  assert.ok(both.includes('data-replay-of="live_1"') && both.includes("<canvas"));
-  assert.ok(both.includes('data-action="replay-again"') && both.includes('href="#call"'));
+  for (const side of ["left", "right"]) assert.ok(both.includes(`src="/serves/live_1/clip/${side}.mp4"`));
+  assert.ok(both.includes('href="#call"'));
 });
 
 

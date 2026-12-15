@@ -23,7 +23,8 @@ export const SOURCES = Object.freeze({
   serveClipsRecord: "/serve-clips/record", // POST {action: start | stop}: record both cameras
   serveClipVideo: (name, side) => `/serve-clips/${encodeURIComponent(name)}/${side}.mp4`,
   serveClipLabel: (name) => `/serve-clips/${encodeURIComponent(name)}/label`, // POST {label: LEGAL | FAULT | NOT_A_SERVE, note}
-  judgingClip: (serveId, side) => `/serves/${encodeURIComponent(serveId)}/preview/${side}.mp4`, // the pictures only, while judging and under Replay
+  cameraClip: (serveId, side) => `/serves/${encodeURIComponent(serveId)}/clip/${side}.mp4`,
+  judgingClip: (serveId, side) => `/serves/${encodeURIComponent(serveId)}/preview/${side}.mp4`,
 });
 
 /** GET a JSON endpoint; null when it does not exist yet, fails or is unreachable. */

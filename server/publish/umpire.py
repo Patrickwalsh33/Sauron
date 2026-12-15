@@ -15,7 +15,7 @@ import time
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from lib.config import load_camera_configs, load_judge_config
+from lib.config import load_judge_config
 from server.calib import ball_training
 from server.calib.ball_labels import FRAMES_TO_LABEL, BallLabelling, checked_frames_to_label
 from server.calib.live import Calibration
@@ -25,7 +25,6 @@ from server.detect.live import LiveDetectors
 from server.ingest import control
 from server.ingest.feeds import small
 from server.publish.clips import clip_mp4, preview_mp4
-from server.publish.judging_view import judging_view_json
 from server.publish.live_judge import LiveJudge, session_judge_maker
 from server.publish.live_pose import pose_overlay, server_body
 from server.publish.store import SERVE_FILE
@@ -41,7 +40,6 @@ HEARTBEAT_S = 15  # a comment line now and then, so a closed screen is noticed a
 LIVE = re.compile(r"/cameras/(left|right)/live\.mjpg")
 CLIP = re.compile(r"/serves/([\w-]+)/clip/(left|right)\.mp4")
 PREVIEW = re.compile(r"/serves/([\w-]+)/preview/(left|right)\.mp4")  # while it is judged
-JUDGING_VIEW = re.compile(r"/serves/([\w-]+)/judging\.json")  # what the replay draws
 LENS = re.compile(r"/calibration/lens/(left|right)")
 LENS_ACTIONS = {"start", "calibrate", "reset"}
 LIVE_DETECTORS = {"ball": live_ball.start}
@@ -91,8 +89,6 @@ class UmpireHandler(BaseHTTPRequestHandler):
             return self.clip(*match.groups())
         if match := PREVIEW.fullmatch(path):
             return self.preview(*match.groups())
-        if match := JUDGING_VIEW.fullmatch(path):
-            return self.judging_view(match[1])
         if path == "/serve-clips":
             return self.send_json(self.serve_clips.snapshot())
         if match := SERVE_CLIP_VIDEO.fullmatch(path):
@@ -241,18 +237,6 @@ class UmpireHandler(BaseHTTPRequestHandler):
             log.warning("%s: no %s preview: %s", serve_id, side, error)
             return self.send_error(404, str(error))
         return self.send_video(body)
-
-    def judging_view(self, serve_id):
-        """What the replay draws over a judged serve's pictures; 404 if it is not judged."""
-        folder = self.verdicts.serves / serve_id
-        if not (folder / SERVE_FILE).is_file() or not (folder / "replay").is_dir():
-            return self.send_error(404)
-        body = judging_view_json(folder, load_camera_configs())
-        self.send_response(200)
-        self.send_header("Content-Type", "application/json")
-        self.send_header("Content-Length", str(len(body)))
-        self.end_headers()
-        self.wfile.write(body)
 
     def send_video(self, body: bytes):
         """An MP4, with byte ranges so the browser can seek and loop it."""

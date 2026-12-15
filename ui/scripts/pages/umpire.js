@@ -1,11 +1,9 @@
 // The umpire screen: both cameras live in the middle, so the umpire always sees the court is in view,
 // one strip below that follows the serve (Ready → Watching → Ball in play → Judging), and the verdict on a
-// card over the cameras until the umpire puts it away. Replay plays in the same tiles (#replay/both/<id>), with
-// the judging drawn over the pictures (judgingReplay.js): the ball slowed down, the hit zoomed in, the waist on the body.
+// card over the cameras until the umpire puts it away. Replay plays in the same tiles (#replay/both/<id>).
 import { describeCall, needleDegrees, serveLabel, umpireMoment, verdictOnScreen, waistText } from "../call.js";
 import { SIDES } from "../checks.js";
 import { SOURCES } from "../sources.js";
-import { playJudging } from "../judgingReplay.js";
 import { cameraFeed, escapeHtml, gauge, sideName } from "./parts.js";
 
 const OVERLAYS = [["pose", "Skeleton"], ["ball", "Ball"]];
@@ -73,28 +71,13 @@ function verdictCard(serve) {
     <p class="saved-note" hidden></p></section>`;
 }
 
-/** One serve played back in the tiles: each camera's pictures under a canvas the judging is drawn on. */
+/** One serve played back in the tiles: both cameras' clips. */
 function replayView(state, serve) {
+  const id = encodeURIComponent(serve.serve_id);
   const words = describeCall({ serve, isLinked: true, serveNumber: serve.serveNumber });
-  const tiles = SIDES.map((side) => `<div class="ump-tile ${side}"><figure class="feed judging-replay"><div class="judging-stage">
-    <video src="${SOURCES.judgingClip(serve.serve_id, side)}" muted playsinline preload="auto" data-media></video><canvas aria-hidden="true"></canvas></div>
-    <p class="waiting"><i class="loading-ring"></i>Making the ${side} replay</p><span class="tag"><i class="dot"></i>${sideName(side)} · replay</span></figure></div>`).join("");
-  return `${tiles}<section class="ump-strip replay" data-replay-of="${escapeHtml(serve.serve_id)}"><div class="ump-now"><h1 data-step-title>Replay</h1>
-    <p data-step-detail>Serve ${serve.number} · ${words.word} · ${escapeHtml(words.reason)}</p></div>
-    <nav class="ump-tabs speed">${speedButtons(state.replaySpeed)}</nav><a class="ump-choice" data-action="replay-again">↺ Again</a><a class="ump-go" href="#call">‹ Back to live</a></section>`;
-}
-
-/** On a replay page, play the judging replay; each step's words go in the strip. */
-export function setup(root, state) {
-  const strip = root.querySelector("[data-replay-of]");
-  if (!strip) return;
-  const show = (step) => {
-    strip.dataset.step = step.kind;
-    strip.querySelector("[data-step-title]").textContent = step.title;
-    strip.querySelector("[data-step-detail]").textContent = step.detail;
-  };
-  playJudging(root, strip.dataset.replayOf, state.replaySpeed ?? 1, show, () => strip.isConnected)
-    .catch(() => show({ kind: "play", title: "Replay", detail: "This serve's replay could not be made" }));
+  const tiles = SIDES.map((side) => `<div class="ump-tile ${side}">${replayClip(SOURCES.cameraClip(serve.serve_id, side), `${sideName(side)} · replay`, `<i class="loading-ring"></i>Making the ${side} clip`)}</div>`).join("");
+  return `${tiles}<section class="ump-strip replay"><div class="ump-now"><h1>Replay</h1><p>Serve ${serve.number} · ${words.word} · ${escapeHtml(words.reason)}</p></div>
+    <nav class="ump-tabs speed">${speedButtons(state.replaySpeed)}</nav><a class="ump-go" href="#call">‹ Back to live</a></section>`;
 }
 
 export const REPLAY_SPEEDS = [0.5, 1, 2];
