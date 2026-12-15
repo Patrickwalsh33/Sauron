@@ -172,6 +172,16 @@ class ServeMachineTest(unittest.TestCase):
         hit = self.assert_contact_at_hit(run(sim), sim)
         self.assertLess(hit.contact_uv[1], WAIST_V)
 
+    def test_blurred_strike_is_timed_between_incoming_and_outgoing_pictures(self):
+        recorded = json.loads((PATHS / "blurred_strike.json").read_text())
+        machine = ServeMachine(load_judge_config().serve_machine)
+        rows = recorded["sightings_t_ns_u_v"]
+        hits = [machine.update(t_ns, (u, v)) for t_ns, u, v in rows]
+        hits.append(machine.finish(rows[-1][0]))
+        (hit,) = [each for each in hits if each]
+        self.assertLessEqual(recorded["last_round_ball_ns"], hit.contact_t_ns)
+        self.assertLessEqual(hit.contact_t_ns, recorded["first_outgoing_ball_ns"])
+
     def test_live_sees_one_frame_in_three_and_still_finds_the_serve(self):
         sim = Sim().hold(30).bounce_then_rise_to(728).hit(-1150, -1610, frames=15)
         # Live's contact is a frame or two off (~70 px at this speed); judging pins it.

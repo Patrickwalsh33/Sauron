@@ -137,6 +137,38 @@ def gravity_fit_error(t: np.ndarray, u: np.ndarray, v: np.ndarray):
     return error, (fit_u[0], np.polyval(rate_v, t[-1])), (fit_u[0], np.polyval(rate_v, t[0]))
 
 
+def incoming_departure(path, fitted_index, trigger_frame, settings):
+    """Time the departure when three consecutive pictures diverge from the incoming arc."""
+    times = np.array([(each.t_ns - path[0].t_ns) / NS_PER_S for each in path])
+    pixels = np.array([(each.u, each.v) for each in path])
+    tolerance_px = settings.kick_min_px_s / settings.frames_per_s
+    for index in range(settings.kick_min_points, min(fitted_index + 1, len(path) - 2)):
+        before, first = path[index - 1], path[index]
+        if abs(before.frame - trigger_frame) > settings.refine_frames:
+            continue
+        if path[index + 2].frame - before.frame != 3:
+            continue
+        horizontal = np.polyfit(times[:index], pixels[:index, 0], 1)
+        vertical = np.polyfit(times[:index], pixels[:index, 1], 2)
+        sample = times[: index + 3]
+        predicted = np.column_stack((np.polyval(horizontal, sample), np.polyval(vertical, sample)))
+        residuals = pixels[: index + 3] - predicted
+        if np.max(np.linalg.norm(residuals[:index], axis=1)) > tolerance_px:
+            continue
+        departures = residuals[index:]
+        distance = np.linalg.norm(departures[0])
+        if distance <= tolerance_px or np.any(np.diff(departures @ departures[0]) <= 0):
+            continue
+        middle = (times[index - 1] + times[index]) / 2
+        return Sighting(
+            before.frame,
+            (before.t_ns + first.t_ns) // 2,
+            float(np.polyval(horizontal, middle)),
+            float(np.polyval(vertical, middle)),
+        )
+    return None
+
+
 def find_kick(path, min_points, min_kick_px_s, min_gain, near_frame=None, window=None):
     """Where two gravity curves fit the path far better than one, with the velocity jumping by
     min_kick_px_s there: (index into path, jump px/s), or None. With near_frame, only splits
@@ -625,6 +657,9 @@ class ServeMachine:
             self.pending = None
             self.bounced_at(fitted, inferred=False, v=fitted.v)
             return None
+        departure = incoming_departure(path, kick[0], contact.frame, s)
+        if departure is not None and not self.near_floor(departure):
+            return departure, (*evidence, "incoming_path")
         if fitted.frame != contact.frame:
             return fitted, (*evidence, "fit")
         return contact, evidence
